@@ -40,6 +40,25 @@ test("drift events and the actions applied by agents and by hand are shown, as c
   expect(screen.getByTestId("overview-drift").textContent).toContain("1 new, 0 missing, 0 type changes, order changed");
 });
 
+test("the open defects are counted by severity with the overdue ones and a link to the Defects page (7.25)", async () => {
+  stubFetch({ "GET /api/amaze/overview?days=7": overview(7, { defects: { by_severity: { critical: 0, high: 2, medium: 0, low: 1 }, total: 3, overdue: 1 } }) });
+  renderWithTheme(<OverviewView devUser="dev-operator" />);
+  const box = await screen.findByTestId("overview-defects");
+  expect(box.textContent).toContain("Open defects: 3 (2 high, 1 low), 1 overdue.");
+  expect((within(box).getByRole("link", { name: "Open the Defects page" }) as HTMLAnchorElement).getAttribute("href")).toBe("#/defects");
+});
+
+test("no defect is said as none, and an answer without the field shows no card", async () => {
+  stubFetch({ "GET /api/amaze/overview?days=7": overview(7, { defects: { by_severity: { critical: 0, high: 0, medium: 0, low: 0 }, total: 0, overdue: 0 } }) });
+  renderWithTheme(<OverviewView devUser="dev-operator" />);
+  expect((await screen.findByTestId("overview-defects")).textContent).toContain("Open defects: none.");
+  cleanup();
+  stubFetch({ "GET /api/amaze/overview?days=7": overview(7) });
+  renderWithTheme(<OverviewView devUser="dev-operator" />);
+  await screen.findByText("Drift and actions");
+  expect(screen.queryByTestId("overview-defects")).toBeNull();
+});
+
 test("exception fixes are counted by agent and by hand, with the open groups and the reruns (7.14)", async () => {
   stubFetch({ "GET /api/amaze/overview?days=7": overview(7, { exceptions: { by_agent: 3, by_hand: 1, open: 2,
     waiting_for_owner: 1, reruns_released: 1, reruns_still_held: 2 } }) });

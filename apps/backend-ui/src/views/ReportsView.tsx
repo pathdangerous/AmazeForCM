@@ -64,6 +64,12 @@ function NumbersBody({ n, devUser }: { n: ReportNumbers; devUser: string }) {
         in the period {n.exceptions.resolved_by_agent} resolved by agent proposals, {n.exceptions.resolved_by_hand} by hand.
         Waivers {n.waivers}; reruns {n.reruns.released} released, {n.reruns.still_held} still held; drift events {n.drift_events}.
       </Text>
+      {n.defects && (
+        <Text data-testid="report-defects">
+          Defects: {n.defects.raised} raised and {n.defects.closed} closed in the period; at its end {n.defects.open_at_end} open
+          ({n.defects.overdue_at_end} overdue). <a href="#/defects">Open the Defects page</a>
+        </Text>
+      )}
       {n.decisions && (
         <Text data-testid="report-decisions">
           Your decisions: {n.decisions.approved} approved, {n.decisions.rejected} rejected

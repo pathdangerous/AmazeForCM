@@ -7,6 +7,7 @@ import {
   type MonitoringSeverity as Severity,
 } from "../api";
 import { formatWhen } from "../theme";
+import { openDefectWords } from "./defectBits";
 
 // Phase 7.24: one row per registered feed for one UTC day (plan docs/plans/phase-7.24.md). Read only. Every status is a fill
 // AND a word (the tokens are pairs in theme.ts, CONTRAST_PAIRS); each cell is a link to the feed page section it comes from.
@@ -122,6 +123,8 @@ export default function MonitoringView({ devUser, people, refreshMs = 60_000 }: 
       <Cell testid="open-exceptions" href={link(r, "exceptions")}>{r.open_exception_groups}</Cell>) },
     { key: "drift", label: "Open drift findings", value: (r) => r.open_drift_findings, numeric: true, render: (r) => (
       <Cell testid="open-drift" href={link(r, "drift")}>{r.open_drift_findings}{r.breaking_drift ? " · breaking" : ""}</Cell>) },
+    { key: "defects", label: "Open defects", value: (r) => r.open_defects?.total ?? 0, numeric: true, render: (r) => (
+      <Cell testid="open-defects" href={link(r, "defects")}>{openDefectWords(r.open_defects)}</Cell>) },
     { key: "pipeline", label: "Last pipeline run", value: (r) => r.pipeline?.outcome ?? "", render: (r) => (
       r.pipeline ? <Cell testid="pipeline" href={link(r, "code")}>{words(r.pipeline.outcome)}</Cell> : <span className="muted">no run yet</span>) },
     { key: "next", label: "Next expected", value: (r) => r.next_expected ?? "", render: (r) => (
@@ -157,6 +160,10 @@ export default function MonitoringView({ devUser, people, refreshMs = 60_000 }: 
       {shown && (
         <>
           {shown.history_note && <Text size="sm" className="muted" mb="xs" data-testid="monitoring-history-note">{shown.history_note}</Text>}
+          {shown.defects && (
+            <Text size="sm" mb="xs" data-testid="monitoring-defects">
+              Open defects: {openDefectWords(shown.defects)}. <a href="#/defects">Open the Defects page</a>
+            </Text>)}
           <Group gap="xs" mb="sm" aria-label="Feeds by status">
             {SEVERITIES.map((s) => (
               <button key={s} type="button" className="amz-button" data-testid={`count-${s}`} aria-pressed={filters.severity === s}

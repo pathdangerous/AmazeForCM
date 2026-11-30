@@ -25,6 +25,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from core.domain.defect import DEFECT_SEVERITIES, OPEN_STATUSES, STATUSES, Defect, DefectEvent, allowed_moves
+from core.domain.report import DefectNumbers
 from core.repositories.defects import DefectRepository
 from core.repositories.errors import DefectNotFound
 from core.repositories.feeds import FeedRepository
@@ -196,13 +197,57 @@ def _row(session: Session, defect: Defect, events: list[DefectEvent], days: dict
                      next_load_passed=next_load_passed(session, defect, events))
 
 
+NO_DEFECTS = OpenCounts(by_severity={s: 0 for s in DEFECT_SEVERITIES}, total=0, overdue=0)
+
+
 def open_defect_counts(session: Session, *, settings: Settings, feed_id: UUID | None = None,
                        now: datetime | None = None) -> OpenCounts:
+    """The open defects by severity and how many are overdue: all of them, or one feed's."""
+    everything, by_feed = open_counts_by_feed(session, settings=settings, now=now)
+    return everything if feed_id is None else by_feed.get(feed_id, NO_DEFECTS)
+
+
+
+def open_counts_by_feed(session: Session, *, settings: Settings, now: datetime | None = None) -> tuple[OpenCounts, dict[UUID, OpenCounts]]:
+    """(all open defects, the open defects of each feed that has any): one read, for Monitoring and the overview. A defect with no
+    feed is in the first only."""
     now = now or datetime.now(UTC)
     days = sla_days(settings)
-    active = [d for d in DefectRepository(session).list_all() if d.status in OPEN_STATUSES and (feed_id is None or d.feed_id == feed_id)]
-    return OpenCounts(by_severity={s: sum(1 for d in active if d.severity == s) for s in DEFECT_SEVERITIES}, total=len(active),
-                      overdue=sum(1 for d in active if now > _due(d, days)))
+    active = [d for d in DefectRepository(session).list_all() if d.status in OPEN_STATUSES]
+
+    def counts(items: list[Defect]) -> OpenCounts:
+        return OpenCounts(by_severity={s: sum(1 for d in items if d.severity == s) for s in DEFECT_SEVERITIES}, total=len(items),
+                          overdue=sum(1 for d in items if now > _due(d, days)))
+
+    return counts(active), {fid: counts([d for d in active if d.feed_id == fid]) for fid in {d.feed_id for d in active if d.feed_id}}
+
+
+def defect_numbers(session: Session, *, subject_id: str, role: str, feed_ids: list[UUID], start: datetime, end: datetime,
+                   settings: Settings) -> DefectNumbers:
+    """A report's defect figures for [start, end) (assumption 19): raised and closed in the period, and the ones open (and overdue,
+    by the severity they had then) at its end. A data steward's report covers every defect; a data owner's, the defects of their
+    feeds and the ones they own. Replayed from the events: nothing is stored."""
+    repo = DefectRepository(session)
+    mine = set(feed_ids)
+    scope = [d for d in repo.list_all() if role == "data_steward" or d.owner == subject_id or d.feed_id in mine]
+    events = repo.events_of([d.id for d in scope])
+    days = sla_days(settings)
+    raised = closed = open_end = overdue_end = 0
+    by_severity = {s: 0 for s in DEFECT_SEVERITIES}
+    for d in scope:
+        evs = events.get(d.id, [])
+        raised += any(e.event == "raised" and start <= e.created_at < end for e in evs)
+        closed += sum(1 for e in evs if e.event == "status" and e.to_value == "closed" and start <= e.created_at < end)
+        before = [e for e in evs if e.created_at < end]
+        status = next((e.to_value for e in reversed(before) if e.event in ("raised", "status", "reopened")), None)
+        if status not in OPEN_STATUSES:
+            continue
+        initial = next((e.from_value for e in evs if e.event == "severity"), d.severity)  # the severity it was raised with
+        severity = next((e.to_value for e in reversed(before) if e.event == "severity"), initial)
+        open_end += 1
+        by_severity[severity] += 1
+        overdue_end += end > d.created_at + timedelta(days=days[severity])
+    return DefectNumbers(raised=raised, closed=closed, open_at_end=open_end, overdue_at_end=overdue_end, by_severity=by_severity)
 
 
 def _counts(everything: list[Defect], settings: Settings, now: datetime) -> Counts:

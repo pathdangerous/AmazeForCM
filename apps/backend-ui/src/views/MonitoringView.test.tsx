@@ -115,6 +115,29 @@ test("the filters narrow the rows by status, owner and schedule kind; a chip is 
   expect(screen.getByTestId("monitoring-empty").textContent).toContain("No feed matches these filters");
 });
 
+const SEV0 = { critical: 0, high: 0, medium: 0, low: 0 };
+
+test("open defects are a column with their words, a link to the feed's Defects tab, and a total above the table (7.25)", async () => {
+  show({ [NOW]: shown([row({ open_defects: { by_severity: { ...SEV0, critical: 1, low: 1 }, total: 2, overdue: 1 } }),
+                        row({ feed_id: "f9", feed_code: "BEST_NONE" })],
+                      { defects: { by_severity: { ...SEV0, critical: 1, low: 1 }, total: 2, overdue: 1 } }) });
+  const first = await screen.findByTestId("monitoring-row-BEST_SEC");
+  const cell = within(first).getByTestId("open-defects");
+  expect(cell.textContent).toBe("2 (1 critical, 1 low), 1 overdue");
+  expect((cell.querySelector("a") as HTMLAnchorElement).getAttribute("href")).toBe("#/feed/f1/defects");
+  expect(within(screen.getByTestId("monitoring-row-BEST_NONE")).getByTestId("open-defects").textContent).toBe("none");
+  const strip = screen.getByTestId("monitoring-defects");
+  expect(strip.textContent).toContain("Open defects: 2 (1 critical, 1 low), 1 overdue");
+  expect((within(strip).getByRole("link") as HTMLAnchorElement).getAttribute("href")).toBe("#/defects");
+});
+
+test("an answer from before 7.25 has no defects strip and its rows say none", async () => {
+  show();
+  await screen.findByTestId("count-red");
+  expect(screen.queryByTestId("monitoring-defects")).toBeNull();
+  expect(within(screen.getByTestId("monitoring-row-BEST_FX")).getByTestId("open-defects").textContent).toBe("none");
+});
+
 test("the owner is shown by name", async () => {
   show();
   expect((await screen.findByTestId("monitoring-row-BEST_FX")).textContent).toContain("Olive Other");

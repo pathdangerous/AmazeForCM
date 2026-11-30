@@ -37,6 +37,7 @@ from core.domain.report import (
 )
 from core.repositories.reports import ReportRepository  # noqa: F401 (the step's own name for it)
 from core.repositories.exception_resolutions import ExceptionResolutionRepository  # noqa: F401
+from core.steps.defect_page import defect_numbers
 from core.steps.exceptions import load_exceptions
 from core.steps.patterns import analyse_failures, referred_groups
 from core.steps.result import StepResult
@@ -164,7 +165,9 @@ def build_numbers(session: Session, *, subject_id: str, role: SubjectRole, perio
                                     resolved_by_agent=total("resolved_by_agent"), resolved_by_hand=total("resolved_by_hand")),
         waivers=total("waivers"), reruns=RerunNumbers(released=total("reruns_released"), still_held=total("reruns_still_held")),
         drift_events=total("drift_events"), patterns=patterns, always_failing=always_failing, referred_groups=referred,
-        decisions=decisions)
+        decisions=decisions,
+        defects=defect_numbers(session, subject_id=subject_id, role=role, feed_ids=ids, start=_start(period.start),
+                               end=_start(period.end), settings=settings))
 
 
 # ---------------------------------------------------------------- the narrative check

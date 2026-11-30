@@ -269,6 +269,19 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.25 (`docs/plans/phase-7.25.md`, migration `0042`): the defect repository. **No defect is ever raised by an agent**: the one
+  new model call is the `DefectDrafterAgent` (A1, `approver_roles ()`, prompt `defect_drafter.v1`), which drafts a title and description
+  from the code-made evidence and returns no proposal; a person presses Raise (`POST /api/amaze/defects/draft` writes only its logged
+  call row). `defects`, `defect_events` and `defect_dismissals` are append-only and have no foreign key to feeds or products (they
+  outlive a deleted feed; `amaze_delete_feed()` is untouched); the current state is the view `defect_current`, derived from the latest
+  events; `trg_defect_events_a_guard` is the lifecycle (open, assigned, in progress, fixed, verified, closed; rejected, duplicate and
+  won't fix from any open state; reopened from fixed, verified or closed) and the one open defect per `(source_kind, source_ref)`.
+  Steps: `core/steps/defect_sources.py` (the evidence of each source, by code), `defects.py` (raise, assign, move, comment, severity,
+  reopen; typed outcomes; notices once to the owner and the assignee), `defect_draft.py`, `defect_suggestions.py` (referred groups,
+  patterns, 2+ missed deliveries in 7 days, a rule failing 3+ loads in a row; hidden while open or dismissed for its marker),
+  `defect_page.py` (list, detail, SLA from `DEFECT_SLA_DAYS_*`, "next load passed", "recurred", counts for Monitoring, the overview and
+  reports). Lock order: advisory locks only, the source lock then the defect lock. Open defects are shown by Monitoring and the
+  overview and never change a feed's severity. Never work around the trigger; reopen, never edit.
 - Phase 7.24 (`docs/plans/phase-7.24.md`, **no migration**): **no model call is added.** `core/steps/exception_manager.py`
   (`GET /api/amaze/exceptions`: one row per exception group of every held scheduled load; status `open`, `fix_proposed`,
   `waiting_owner`, `referred_to_provider`, `resolved`, `rerun_held`, `rerun_released` from `group_status()`; typed `exceptions_found`,

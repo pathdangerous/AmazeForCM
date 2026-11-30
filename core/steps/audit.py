@@ -34,13 +34,14 @@ class AuditRow(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     at: datetime
-    kind: Literal["decision", "rerun", "erasure", "upload", "schedule"]
+    kind: Literal["decision", "rerun", "erasure", "upload", "schedule", "defect"]
     feed_id: UUID | None
     feed_code: str | None
     who: str | None  # None: a rerun made before 0035 recorded who
     role: str | None
-    decision: Literal["approved", "rejected", "started", "erased", "uploaded", "set", "changed"]
-    item: str  # the proposal's kind, "load" for a rerun, "profiles" for an erase (7.16), "glossary_upload" (7.19), "schedule" (7.21)
+    decision: Literal["approved", "rejected", "started", "erased", "uploaded", "set", "changed",
+                      "raised", "assigned", "moved", "severity", "reopened"]  # the last five: a defect's events (7.25)
+    item: str  # the proposal's kind, "load" for a rerun, "profiles" for an erase (7.16), "glossary_upload" (7.19), "schedule" (7.21), "defect" (7.25)
     summary: str
     by: Literal["agent", "manual", "rule", "system"]  # who made the item; `system` when system decided
     agent: str | None
@@ -109,7 +110,31 @@ SELECT s.created_at AS at, s.feed_id, f.code AS feed_code, s.decided_by, s.versi
    AND (CAST(:person AS text) IS NULL OR s.decided_by = CAST(:person AS text))
  ORDER BY s.created_at, s.id
 """)
+DEFECT_EVENTS = text("""
+SELECT e.created_at AS at, e.event, e.from_value, e.to_value, e.actor, e.note, d.number, d.title, d.feed_id, d.feed_code,
+       (SELECT c.version FROM code_versions c WHERE c.feed_id = d.feed_id AND c.created_at <= e.created_at
+         ORDER BY c.version DESC LIMIT 1) AS code_version, rd.number AS related_number
+  FROM defect_events e JOIN defects d ON d.id = e.defect_id LEFT JOIN defects rd ON rd.id = e.related_defect_id
+ WHERE e.event IN ('raised', 'assigned', 'status', 'severity', 'reopened') AND e.created_at >= :start AND e.created_at < :end
+   AND (CAST(:feed AS uuid) IS NULL OR d.feed_id = CAST(:feed AS uuid))
+   AND (CAST(:person AS text) IS NULL OR e.actor = CAST(:person AS text))
+ ORDER BY e.created_at, e.seq
+""")
+DEFECT_DECISION = {"raised": "raised", "assigned": "assigned", "status": "moved", "severity": "severity", "reopened": "reopened"}
 COUNT_ORDER = ("new", "update", "unchanged", "invalid", "alias_conflict", "duplicate_in_file")
+
+
+def _defect_summary(r) -> str:
+    """What one defect event says, in words (phase 7.25): a comment and a linked occurrence are not decisions and are not rows."""
+    if r.event == "raised":
+        return f"{r.number}: {r.title}"
+    if r.event == "assigned":
+        return f"{r.number} assigned to {r.to_value}"
+    if r.event == "status":
+        return f"{r.number} moved from {r.from_value} to {r.to_value}" + (f" (a duplicate of {r.related_number})" if r.related_number else "")
+    if r.event == "severity":
+        return f"{r.number} severity {r.from_value} to {r.to_value}"
+    return f"{r.number} reopened (it was {r.from_value})"
 
 
 def month_bounds(month: str) -> tuple[datetime, datetime]:
@@ -162,6 +187,11 @@ def audit_rows(session: Session, *, month: str, feed_id: UUID | None = None, per
             at=r.at, kind="schedule", feed_id=r.feed_id, feed_code=r.feed_code, who=r.decided_by, role=None,
             decision="set" if r.version == 1 else "changed", item="schedule", summary=f"{described} (version {r.version})",
             by="manual", agent=None, code_version=r.code_version, waiver=False, rerun_of=None, note=r.note))
+    for r in session.execute(DEFECT_EVENTS, params):  # phase 7.25: who raised, assigned, moved, rated and reopened a defect
+        rows.append(AuditRow(
+            at=r.at, kind="defect", feed_id=r.feed_id, feed_code=r.feed_code, who=r.actor, role=None,
+            decision=DEFECT_DECISION[r.event], item="defect", summary=_defect_summary(r), by="manual", agent=None,
+            code_version=r.code_version, waiver=False, rerun_of=None, note=r.note))
     return sorted(rows, key=lambda row: row.at)  # stable: decisions keep their query order within a time
 
 

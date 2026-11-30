@@ -1,4 +1,4 @@
-import { words } from "../api";
+import { words, type OpenDefectCounts } from "../api";
 import type { DefectRowT } from "../defectsApi";
 import { formatWhen } from "../theme";
 
@@ -28,6 +28,13 @@ export function Flags({ row }: { row: DefectRowT }) {
       {row.next_load_passed && <span className="amz-chip amz-chip-good" data-testid="flag-next-load">Next load passed: verify?</span>}
     </>
   );
+}
+
+/** "3 (1 critical, 2 low), 1 overdue": the open defects by severity, in words (Monitoring, the overview). */
+export function openDefectWords(c: OpenDefectCounts | undefined): string {
+  if (!c || c.total === 0) return "none";
+  const by = (["critical", "high", "medium", "low"] as const).filter((s) => c.by_severity[s] > 0).map((s) => `${c.by_severity[s]} ${s}`);
+  return `${c.total} (${by.join(", ")})${c.overdue > 0 ? `, ${c.overdue} overdue` : ""}`;
 }
 
 export const day = (iso: string) => formatWhen(iso);

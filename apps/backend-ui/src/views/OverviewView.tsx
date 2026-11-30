@@ -4,6 +4,7 @@ import { ConfidenceBar, CssDonut, KpiCard, LoadingSkeleton, SectionCard, StatusC
 import type { OperationsOverview } from "../api";
 import { useOverview } from "../hooks/use-overview";
 import { formatWhen } from "../theme";
+import { openDefectWords } from "./defectBits";
 import DeliveriesRanking from "./DeliveriesRanking";
 
 type Load = OperationsOverview["recent_loads"][number];
@@ -112,6 +113,12 @@ export default function OverviewView({ devUser }: { devUser: string }) {
             <p>{`Exception fixes approved in the period: ${data.exceptions.by_agent} resolved by agent proposals, ${data.exceptions.by_hand} by hand.`}</p>
             <p>{`${data.exceptions.open} groups open, ${data.exceptions.waiting_for_owner} waiting for the data owner. Reruns: ${data.exceptions.reruns_released} released, ${data.exceptions.reruns_still_held} still held.`}</p>
             <p><a href="#/exceptions">Open the Exception manager</a></p>
+          </div>
+        </SectionCard>}
+        {data.defects && <SectionCard title="Defects">
+          <div data-testid="overview-defects">
+            <p>{`Open defects: ${openDefectWords(data.defects)}.`}</p>
+            <p><a href="#/defects">Open the Defects page</a></p>
           </div>
         </SectionCard>}
         <DeliveriesRanking devUser={devUser} />

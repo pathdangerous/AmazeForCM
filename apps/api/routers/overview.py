@@ -12,6 +12,7 @@ from apps.api.deps import backend_user, get_app_settings, get_db_session
 from core.repositories.tables import (
     FeedRow, LoadCertificationRow, LoadRow, OnboardingSessionRow, ProposalLogEntry, ProposalRow,
 )
+from core.steps.defect_page import NO_DEFECTS, OpenCounts, open_defect_counts
 from ports.config import Settings
 from ports.identity import User
 
@@ -107,6 +108,7 @@ class Overview(BaseModel):
     quality: Quality | None
     pending_decisions: list[PendingDecision]
     recent_loads: list[RecentLoad]
+    defects: OpenCounts = NO_DEFECTS  # phase 7.25: the open defects by severity and how many are overdue
 
 
 def _confidence(payload: dict) -> float | None:
@@ -217,5 +219,5 @@ def overview(
         onboardings_active=active, loads_count=len(recent),
         average_trust_score=sum(scores) / len(scores) if scores else None,
         release_threshold=settings.trust_release_threshold, quality=quality,
-        pending_decisions=pending, recent_loads=recent,
+        pending_decisions=pending, recent_loads=recent, defects=open_defect_counts(session, settings=settings),
     )

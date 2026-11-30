@@ -34,13 +34,14 @@ export default function DefectsList({ devUser, people, feedId, refresh = 0 }: {
       {counts && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "4px 0 8px" }} aria-label="Counts">
           <Button size="compact-xs" variant={filters.status === "active" ? "filled" : "default"} data-testid="chip-status-active"
-                  onClick={() => set({ status: "active" })}>{`active ${counts.active}`}</Button>
+                  aria-pressed={filters.status === "active"} onClick={() => set({ status: "active" })}>{`active ${counts.active}`}</Button>
           {STATUSES.map((s) => (
             <Button key={s} size="compact-xs" variant={filters.status === s ? "filled" : "default"} data-testid={`chip-status-${s}`}
-                    onClick={() => set({ status: s })}>{`${words(s)} ${counts.by_status[s] ?? 0}`}</Button>
+                    aria-pressed={filters.status === s} onClick={() => set({ status: s })}>{`${words(s)} ${counts.by_status[s] ?? 0}`}</Button>
           ))}
           {SEVERITIES.map((s) => (
             <Button key={s} size="compact-xs" variant={filters.severity === s ? "filled" : "default"} data-testid={`chip-severity-${s}`}
+                    aria-pressed={filters.severity === s}
                     onClick={() => set({ severity: filters.severity === s ? "" : s })}>{`${s} (active) ${counts.by_severity[s]}`}</Button>
           ))}
           <span className={`amz-chip amz-chip-${counts.overdue > 0 ? "attention" : "neutral"}`} data-testid="count-overdue">

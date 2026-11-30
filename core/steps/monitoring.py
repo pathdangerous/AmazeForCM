@@ -31,11 +31,13 @@ from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.products import ProductRepository
 from core.repositories.tables import DeliveryAlertRow, FeedRow, ImpactRecordRow, LoadCertificationRow, LoadRow, PipelineRunRow
+from core.steps.defect_page import NO_DEFECTS, OpenCounts, open_counts_by_feed
 from core.steps.deliveries import DeliveriesShown, OneTimeShown, deliveries_for_feed
 from core.steps.drift import drift_of_feed
 from core.steps.exception_manager import Lineage, managed_groups
 from core.steps.impact import consumers_of_feed
 from core.steps.result import StepResult
+from ports.config import Settings
 
 DeliveryDay = Literal["on_time", "late", "missing", "awaited", "unexpected", "not_due", "not_scheduled", "one_time"]
 Severity = Literal["red", "amber", "green"]
@@ -43,8 +45,8 @@ OPEN_STATES = ("open", "fix_pending", "waiting_for_owner", "referred")  # a grou
 ALERTS_SHOWN = 20
 _DUPLICATES_OF_OTHER_ALERTS = ("load_held", "delivery_missing")  # the same events as the delivery alerts and the held loads
 _SEVERITY_ORDER = {"red": 0, "amber": 1, "green": 2}
-HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they were at the end of this day; fix decisions and "
-                "drift findings are shown as they stand now.")
+HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they were at the end of this day; fix decisions, "
+                "drift findings and open defects are shown as they stand now.")
 
 
 def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held: bool, breaking_drift: bool, open_groups: int,
@@ -115,6 +117,7 @@ class MonitoringRow(BaseModel):
     consumers: int
     severity: Severity
     reasons: list[str]
+    open_defects: OpenCounts = NO_DEFECTS  # phase 7.25: shown, never a reason for red or amber
 
 
 class Counts(BaseModel):
@@ -145,6 +148,7 @@ class MonitoringShown(StepResult):
     rows: list[MonitoringRow]
     alerts: list[Alert]
     history_note: str | None
+    defects: OpenCounts = NO_DEFECTS  # phase 7.25: every open defect, the ones of no feed too
 
 
 class NoRegisteredFeeds(StepResult):
@@ -179,9 +183,12 @@ def _delivery_of_day(shown, *, start: datetime, end: datetime) -> tuple[Delivery
     return DeliveryToday(status=status, unexpected_loads=len(unexpected)), kind, words, nxt
 
 
-def monitoring_for(session: Session, *, day: date | None = None, now: datetime | None = None) -> MonitoringResult:
-    """Read only. `day` is a UTC day, today by default (assumption 15); a day after today is date_in_future."""
+def monitoring_for(session: Session, *, day: date | None = None, now: datetime | None = None,
+                   settings: Settings | None = None) -> MonitoringResult:
+    """Read only. `day` is a UTC day, today by default (assumption 15); a day after today is date_in_future. `settings` gives the
+    SLA the open defects are judged by (phase 7.25)."""
     now = now or datetime.now(UTC)
+    settings = settings or Settings(_env_file=None)
     today = now.astimezone(UTC).date()
     day = day or today
     if day > today:
@@ -194,15 +201,19 @@ def monitoring_for(session: Session, *, day: date | None = None, now: datetime |
     as_of = now if day == today else end
     groups = [g for g in managed_groups(session, now=as_of) if g.received_at <= as_of]
     lineage = Lineage(session, [f.id for f in feeds])
-    rows = [_row(session, feed, start=start, end=end, as_of=as_of, groups=groups, lineage=lineage) for feed in feeds]
+    all_defects, defects_of = open_counts_by_feed(session, settings=settings, now=now)
+    rows = [_row(session, feed, start=start, end=end, as_of=as_of, groups=groups, lineage=lineage,
+                 defects=defects_of.get(feed.id, NO_DEFECTS)) for feed in feeds]
     rows.sort(key=lambda r: (_SEVERITY_ORDER[r.severity], r.feed_code))
     counts = Counts(red=sum(r.severity == "red" for r in rows), amber=sum(r.severity == "amber" for r in rows),
                     green=sum(r.severity == "green" for r in rows))
     return MonitoringShown(date=day, is_today=day == today, as_of=as_of, counts=counts, rows=rows,
-                           alerts=recent_alerts(session, as_of=as_of), history_note=None if day == today else HISTORY_NOTE)
+                           alerts=recent_alerts(session, as_of=as_of), history_note=None if day == today else HISTORY_NOTE,
+                           defects=all_defects)
 
 
-def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datetime, groups, lineage: Lineage) -> MonitoringRow:
+def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datetime, groups, lineage: Lineage,
+         defects: OpenCounts = NO_DEFECTS) -> MonitoringRow:
     delivery, kind, words, next_expected = _delivery_of_day(
         deliveries_for_feed(session, feed.id, window="all", now=as_of), start=start, end=end)
     registration = FeedRegistrationRepository(session).current(feed.id)
@@ -237,7 +248,7 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
             flagged_rows=cert.flagged_rows if cert else None),
         held_loads=len(open_loads), open_exception_groups=open_groups, open_drift_findings=open_drift, breaking_drift=breaking,
         pipeline=None if run is None else LastPipelineRun(outcome=run.outcome, at=run.created_at, run_by=run.run_by),
-        next_expected=next_expected, consumers=len(consumers), severity=severity, reasons=reasons)
+        next_expected=next_expected, consumers=len(consumers), severity=severity, reasons=reasons, open_defects=defects)
 
 
 def recent_alerts(session: Session, *, as_of: datetime) -> list[Alert]:

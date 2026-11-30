@@ -9,7 +9,10 @@ import {
 // page never raises one by itself. The evidence is built and copied by the server; this form only holds the person's words
 // and, if they want one, a severity (otherwise the server defaults it from the 7.23 impact). A source that already has an open
 // defect answers `already_open` with its number and a link; a source the tables no longer hold answers with the reason.
-export type DefectSource = { kind: DefectSourceKind; ref: string | null; title: string; description?: string };
+export type DefectSource = {
+  kind: DefectSourceKind; ref: string | null; title: string; description?: string;
+  feed?: string; // a defect of the person's own: the feed the form starts with
+};
 
 export default function RaiseDefect({ source, devUser, onRaised, label = "Raise defect" }: {
   source: DefectSource; devUser: string; onRaised?: (defect: Defect) => void; label?: string;
@@ -18,7 +21,7 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
   const [title, setTitle] = useState(source.title);
   const [description, setDescription] = useState(source.description ?? "");
   const [severity, setSeverity] = useState<DefectSeverity | "">("");
-  const [feed, setFeed] = useState("");
+  const [feed, setFeed] = useState(source.feed ?? "");
   const [ruleKey, setRuleKey] = useState("");
   const [elementKey, setElementKey] = useState("");
   const [busy, setBusy] = useState(false);

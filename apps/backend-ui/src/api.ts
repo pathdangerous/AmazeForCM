@@ -29,6 +29,7 @@ export type OperationsOverview = {
   // phase 7.14, T4: exception groups resolved by agent proposals and by hand; open and waiting groups; reruns
   exceptions?: { by_agent: number; by_hand: number; open: number; waiting_for_owner: number; reruns_released: number;
                  reruns_still_held: number };
+  defects?: OpenDefectCounts; // phase 7.25: the open defects by severity and how many are overdue
   feeds_live: number;
   feeds_paused: number;
   onboardings_active: number;
@@ -210,12 +211,13 @@ export type MonitoringRow = {
   held_loads: number; open_exception_groups: number; open_drift_findings: number; breaking_drift: boolean;
   pipeline: { outcome: string; at: string; run_by: string } | null; next_expected: string | null; consumers: number;
   severity: MonitoringSeverity; reasons: string[];
+  open_defects?: OpenDefectCounts; // phase 7.25: shown, never a reason for red or amber
 };
 export type MonitoringAlert = { at: string; kind: "delivery_missing" | "load_held" | "impact"; feed_id: string | null;
                                 feed_code: string; severity: string | null; text: string };
 export type MonitoringAnswer =
   | { outcome: "monitoring_shown"; date: string; is_today: boolean; as_of: string; counts: Record<MonitoringSeverity, number>;
-      rows: MonitoringRow[]; alerts: MonitoringAlert[]; history_note: string | null }
+      rows: MonitoringRow[]; alerts: MonitoringAlert[]; history_note: string | null; defects?: OpenDefectCounts }
   | { outcome: "no_registered_feeds" }
   | { outcome: "date_in_future"; date: string; today: string };
 export const getMonitoring = (day: string | null, devUser: string) =>
@@ -244,6 +246,7 @@ export type ReportNumbers = {
   referred_groups: { feed_id: string; feed_code: string; rule_key: string; pattern: string; load_id: string; reason: string;
     decided_by: string; referred_at: string }[];
   decisions: { approved: number; rejected: number; by_kind: Record<string, number> } | null;
+  defects?: { raised: number; closed: number; open_at_end: number; overdue_at_end: number; by_severity: Record<string, number> } | null;
 };
 export type ReportT = ReportRowT & { numbers: ReportNumbers; numbers_sha256: string; narrative: string | null;
   narrative_note: string | null; narrative_log_id: string | null };
@@ -256,9 +259,11 @@ export const makeReport = (body: { kind: string; period_start: string; role: str
   apiPost<{ result: { outcome: string; report_id: string; version: number; reason?: string; figure?: string | null } }>(
     "/api/amaze/reports", body, devUser);
 
-export type AuditRowT = { at: string; kind: "decision" | "rerun" | "erasure" | "upload" | "schedule"; feed_id: string | null;
+export type AuditRowT = { at: string; kind: "decision" | "rerun" | "erasure" | "upload" | "schedule" | "defect"; feed_id: string | null;
   feed_code: string | null; who: string | null; role: string | null;
-  decision: "approved" | "rejected" | "started" | "erased" | "uploaded" | "set" | "changed"; item: string; summary: string;
+  decision: "approved" | "rejected" | "started" | "erased" | "uploaded" | "set" | "changed"
+    | "raised" | "assigned" | "moved" | "severity" | "reopened"; // the last five: a defect's events (phase 7.25)
+  item: string; summary: string;
   by: "agent" | "manual" | "rule" | "system"; agent: string | null; code_version: number | null; waiver: boolean;
   rerun_of: string | null; note: string | null; proposal_id: string | null; load_id: string | null;
   upload_id?: string | null }; // phase 7.19: a glossary upload
@@ -955,6 +960,9 @@ export const getDefectSuggestions = (devUser: string) => apiGet<SuggestionsAnswe
 export const dismissSuggestion = (s: Pick<Suggestion, "source_kind" | "source_ref" | "marker">, devUser: string) =>
   apiPost<{ outcome: "suggestion_dismissed" | "already_dismissed" }>(
     "/api/amaze/defects/suggestions/dismiss", { source_kind: s.source_kind, source_ref: s.source_ref, marker: s.marker }, devUser);
+
+/** The open defects by severity and how many are past their SLA (Monitoring, the overview). */
+export type OpenDefectCounts = { by_severity: Record<DefectSeverity, number>; total: number; overdue: number };
 
 // The DefectDrafterAgent drafts the words from the evidence; it raises nothing (plan, assumption 14).
 export type DraftAnswer =

@@ -72,6 +72,20 @@ test("a recurring pattern shows its dates as evidence, and a referred group appe
   expect(screen.getAllByTestId("report-referred")).toHaveLength(1);
 });
 
+test("a report says the defects raised, closed, open and overdue (7.25), and an old report without them says nothing", async () => {
+  stubFetch({ [`GET /api/amaze/reports/${ID}`]: report({ numbers: numbers({ defects: { raised: 3, closed: 1, open_at_end: 2, overdue_at_end: 1,
+    by_severity: { critical: 1, high: 1, medium: 0, low: 0 } } }) }) });
+  renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={ID} />);
+  const line = await screen.findByTestId("report-defects");
+  expect(line.textContent).toContain("Defects: 3 raised and 1 closed in the period; at its end 2 open (1 overdue).");
+  expect((line.querySelector("a") as HTMLAnchorElement).getAttribute("href")).toBe("#/defects");
+  cleanup();
+  stubFetch({ [`GET /api/amaze/reports/${ID}`]: report() });
+  renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={ID} />);
+  await screen.findByTestId("report-patterns");
+  expect(screen.queryByTestId("report-defects")).toBeNull();
+});
+
 const ALWAYS = [{ feed_id: "f1", feed_code: "syn_security_master", rule_key: "duplicate_key", failing_loads: 21,
   first_on: "2026-11-03", last_on: "2026-11-23" }];
 

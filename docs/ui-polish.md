@@ -95,3 +95,10 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Monitoring (phase 7.24) | The table has 11 columns and scrolls sideways on a phone; the alerts sit below it | Cards below 768 px; the alerts above the table on a phone | open |
 | backend-ui, Monitoring (phase 7.24) | Severity and delivery fills share three colours (red, amber, green are the 7.21 delivery pairs), so a red row with a red delivery cell reads as one block | A thin border on the severity badge, or a distinct red for severity | open |
 | backend-ui, Monitoring (phase 7.24) | A past day cannot be chosen from a calendar of days with a problem | A strip of the last 30 days coloured by the worst severity, as the Deliveries calendar | open |
+| backend-ui, Defects (phase 7.25) | The list has eight columns and scrolls sideways on a phone | Cards below 768 px, with the status and the SLA on top | open |
+| backend-ui, Raise defect (phase 7.25) | The dialog opens inside a table cell, a drawer or a list item and is narrow; the description box is four lines | Open it as a side panel with the evidence shown beside the words | open |
+| backend-ui, Defect detail (phase 7.25) | The evidence is a list of raw keys with JSON for the nested ones; a sample row is not laid out as a table | A readable evidence view for each kind of source | open |
+| backend-ui, Defect detail (phase 7.25) | Assign lists every person, including those who cannot be assigned (the server refuses them in words) | List only the people who use the backend | open |
+| backend-ui, Defects (phase 7.25) | There is no bulk assign or bulk close: ten defects are ten visits | Tick boxes and one action bar, as the Exception manager | open |
+| backend-ui, Suggested (phase 7.25) | A dismissal has no note box and what was dismissed cannot be listed | A note field and a "Dismissed" list | open |
+| backend-ui, Monitoring (phase 7.25) | The Open defects column is the twelfth column of a table that already scrolls sideways | Merge it into the Status cell on a narrow screen | open |

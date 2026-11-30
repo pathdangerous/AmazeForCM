@@ -17,6 +17,22 @@ const row = (over = {}) => ({ at: `${MONTH}-02T10:00:00Z`, kind: "decision", fee
 const view = (rows: unknown[], over = {}) => ({ month: MONTH, count: rows.length, truncated: false, rows, ...over });
 const FEEDS = "GET /api/amaze/feeds";
 
+test("phase 7.25: a defect's events are rows (raised, assigned, moved, severity, reopened) with who did it and the note", async () => {
+  stubFetch({ [AUDIT]: view([
+    row({ kind: "defect", decision: "raised", item: "defect", who: "dev-backend-team", role: null, by: "manual", agent: null,
+          summary: "DEF-0001: BEST_SALES flagged", note: null }),
+    row({ kind: "defect", decision: "moved", item: "defect", who: "dev-data-steward", role: null, by: "manual", agent: null,
+          summary: "DEF-0001 moved from fixed to verified", note: "Next load passed." })]), [FEEDS]: [] });
+  renderWithTheme(<AuditView devUser="dev-data-owner" />);
+  const rows = await screen.findAllByTestId("audit-row");
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain("raised defect");
+  expect(rows[0].textContent).toContain("DEF-0001: BEST_SALES flagged");
+  expect(rows[1].textContent).toContain("moved defect");
+  expect(rows[1].textContent).toContain("DEF-0001 moved from fixed to verified");
+  expect(rows[1].textContent).toContain("Next load passed.");
+});
+
 test("an erase of profiling history is a row: who erased, which versions, and why", async () => {
   stubFetch({ [FEEDS]: [], [AUDIT]: view([row({ kind: "erasure", decision: "erased", item: "profiles", who: "dev-data-owner",
     role: null, summary: "Erased profile versions 2, 3", by: "manual", agent: null, note: "Old files nobody uses.", proposal_id: null })]) });

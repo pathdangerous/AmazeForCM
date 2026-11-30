@@ -264,6 +264,39 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   const manager = page.getByTestId("manager-table");
   await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
   await expect(manager).toContainText("best_sales_not_negative", { timeout: 30_000 });
+  // 7.25: a defect on version 2's BEST_SALES group, raised from here. The agent drafts the title and the description from the
+  // evidence (one logged call, no defect yet); the person reads them and presses Raise. Then it is assigned and work starts.
+  await manager.locator("tbody tr").filter({ hasText: "best_sales_not_negative" }).first().click();
+  const groupDetail = page.getByTestId("manager-detail");
+  await groupDetail.getByRole("button", { name: "Raise defect", exact: true }).click();
+  const raiseDialog = page.getByRole("dialog", { name: "Raise defect", exact: true });
+  await raiseDialog.getByRole("button", { name: "Draft with the agent" }).click();
+  await expect(raiseDialog.getByLabel("Title")).toHaveValue(/best_sales_not_negative flags \d+ rows? of /, { timeout: 60_000 });
+  await expect(raiseDialog.getByTestId("draft-note")).toContainText("the agent raises nothing");
+  await expect(raiseDialog.getByRole("alert")).toHaveCount(0);
+  await raiseDialog.getByRole("button", { name: "Raise", exact: true }).click();
+  const raisedNote = raiseDialog.getByRole("status").filter({ hasText: "Raised DEF-" });
+  await expect(raisedNote).toBeVisible({ timeout: 30_000 });
+  const defectNumber = ((await raisedNote.textContent()) ?? "").match(/DEF-\d+/)![0];
+  const defectId = ((await raisedNote.locator("a").getAttribute("href")) ?? "").replace("#/defects/", "");
+  await page.keyboard.press("Escape");
+  await page.goto(`${BACKEND}#/defects`);
+  const defectRow = page.getByTestId(`defect-row-${defectNumber}`);
+  await expect(defectRow).toContainText("exception group");
+  await expect(defectRow.getByTestId("status-open")).toBeVisible();
+  await defectRow.getByRole("link", { name: defectNumber }).click();
+  const defectPage = page.getByTestId("defect-detail");
+  await expect(defectPage.getByTestId("defect-evidence")).toBeVisible({ timeout: 30_000 });
+  await defectPage.getByLabel("Assign to").selectOption({ label: "Olive Operator" });
+  await defectPage.getByRole("button", { name: "Assign", exact: true }).click();
+  await expect(defectPage.getByTestId("status-assigned")).toBeVisible({ timeout: 30_000 });
+  await defectPage.getByRole("button", { name: "Start work" }).click();
+  await expect(defectPage.getByTestId("status-in_progress")).toBeVisible({ timeout: 30_000 });
+  await page.goto(`${BACKEND}#/exceptions`);
+  await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
+  await expect.poll(() => loadOptions.count(), { timeout: 30_000 }).toBeGreaterThan(2);
+  await page.getByLabel("Load", { exact: true }).selectOption((await loadOptions.last().getAttribute("value"))!);
+  await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
   const all = page.getByLabel("Select all groups on this page");
   await all.check();
   await page.getByRole("button", { name: "Propose fixes" }).click();
@@ -281,6 +314,34 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(watched.getByTestId("severity")).not.toContainText("Red", { timeout: 30_000 }); // green, or amber if the delivery was late
   await expect(watched).not.toContainText("Latest load held");
   await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // the earlier held loads were not touched
+  // 7.25: Monitoring and the overview show the defect while it is open (it is in progress), by severity. The fix is in and the
+  // rerun was released, so the person marks it fixed; the rerun is the next released load of the feed, and the rule flags no row
+  // in it after the waivers: "Next load passed: verify?". A person verifies, then closes. Nothing moved it by itself.
+  await expect(watched.getByTestId("open-defects")).toContainText("1 (");
+  await expect(page.getByTestId("monitoring-defects")).toContainText("Open defects: 1 (");
+  await page.goto(`${BACKEND}#/overview`);
+  await expect(page.getByTestId("overview-defects")).toContainText("Open defects: 1 (", { timeout: 30_000 });
+  await page.goto(`${BACKEND}#/defects/${defectId}`);
+  await expect(defectPage.getByTestId("status-in_progress")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("next-load-passed")).toHaveCount(0); // not fixed yet: no helper
+  await defectPage.getByRole("button", { name: "Mark fixed" }).click();
+  const passed = page.getByTestId("next-load-passed");
+  await expect(passed).toContainText("Next load passed", { timeout: 30_000 });
+  await expect(passed).toContainText("best_sales_not_negative flagged no row in it");
+  await expect(defectPage.getByTestId("status-fixed")).toBeVisible();
+  await passed.getByRole("button", { name: "Mark verified" }).click();
+  await expect(defectPage.getByTestId("status-verified")).toBeVisible({ timeout: 30_000 });
+  await defectPage.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(defectPage.getByTestId("status-closed")).toBeVisible({ timeout: 30_000 });
+  const timeline = page.getByTestId("defect-timeline");
+  await expect(timeline).toContainText("raised it");
+  await expect(timeline).toContainText("assigned it to Olive Operator");
+  await expect(timeline).toContainText("moved it from verified to closed");
+  await page.goto(`${BACKEND}#/feed/${feedId}/defects`); // the feed page's own tab, with the closed ones one chip away
+  await page.getByTestId("chip-status-closed").click();
+  await expect(page.getByTestId(`defect-row-${defectNumber}`)).toContainText("closed", { timeout: 30_000 });
+  await page.goto(`${BACKEND}#/monitoring`);
+  await expect(page.getByTestId("monitoring-defects")).toContainText("Open defects: none", { timeout: 30_000 });
   // the feed page's own Exceptions section is still there, and the deep link from Monitoring reaches it
   await page.goto(`${BACKEND}#/feed/${feedId}/exceptions`);
   await expect(page.getByTestId("section-exceptions")).toBeVisible({ timeout: 30_000 });

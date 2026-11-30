@@ -38,6 +38,17 @@ test("the chips count every defect, in words, and the SLA is stated", async () =
   expect(screen.getByTestId("defects-sla").textContent).toContain("critical 1 day, high 3 days, medium 7 days, low 14 days");
 });
 
+test("a chip says whether it is pressed, and the active one starts pressed", async () => {
+  stubFetch({ [ACTIVE]: found([row()]), "GET /api/amaze/defects?status=closed": found([row({ status: "closed" })]) });
+  renderWithTheme(<DefectsList devUser="dev-backend-team" people={PEOPLE} />);
+  await screen.findByTestId("defect-row-DEF-0001");
+  expect(screen.getByTestId("chip-status-active").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("chip-status-closed").getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(screen.getByTestId("chip-status-closed"));
+  await waitFor(() => expect(screen.getByTestId("chip-status-closed").getAttribute("aria-pressed")).toBe("true"));
+  expect(screen.getByTestId("chip-status-active").getAttribute("aria-pressed")).toBe("false");
+});
+
 test("a row has its number as a link, severity and status in words, the feed, the assignee and the due date", async () => {
   stubFetch({ [ACTIVE]: found([row({ status: "assigned", assignee: "dev-data-steward" })]) });
   renderWithTheme(<DefectsList devUser="dev-backend-team" people={PEOPLE} />);

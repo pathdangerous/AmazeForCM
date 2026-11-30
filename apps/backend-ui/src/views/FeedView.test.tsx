@@ -308,6 +308,22 @@ test("phase 7.21: the feed page has an Overview tab (the page as it was) and a D
   expect(screen.queryByTestId("deliveries-tab")).toBeNull();
 });
 
+test("phase 7.25: the Defects tab lists this feed's defects (read only when it is opened) and a deep link opens it", async () => {
+  const LIST = "GET /api/amaze/defects?status=active&feed=" + FEED_ID;
+  const none = { outcome: "no_defects", reason: "no_defects_raised", sla_days: { critical: 1, high: 3, medium: 7, low: 14 },
+    counts: { by_status: {}, by_severity: { critical: 0, high: 0, medium: 0, low: 0 }, active: 0, overdue: 0 } };
+  const fetchStub = show(feedPage({ loads: [scheduledLoad()] }), {}, USERS[1], { [LIST]: none });
+  await screen.findByTestId("feed-view");
+  expect(fetchStub.mock.calls.some(([u]) => String(u).includes("/api/amaze/defects"))).toBe(false);
+  fireEvent.click(screen.getByTestId("feed-tab-defects"));
+  expect((await screen.findByTestId("defects-none")).textContent).toBe("No defect has been raised yet.");
+  expect(screen.getByTestId("feed-tab-defects").getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("button", { name: "New defect for this feed" })).toBeTruthy();
+  cleanup();
+  show(feedPage({ loads: [scheduledLoad()] }), { section: "defects" }, USERS[1], { [LIST]: none });
+  await vi.waitFor(() => expect(screen.getByTestId("feed-tab-defects").getAttribute("aria-selected")).toBe("true"));
+});
+
 test("phase 7.24: a deep link opens the tab (deliveries, impact) or scrolls to the section it names", async () => {
   const scrolled: string[] = [];
   const original = Element.prototype.scrollIntoView;

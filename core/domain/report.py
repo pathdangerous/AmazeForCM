@@ -103,6 +103,16 @@ class DecisionNumbers(BaseModel):
     by_kind: dict[str, int]
 
 
+class DefectNumbers(BaseModel):
+    """Phase 7.25: the defects of the report's feeds (a steward's report: all of them), replayed from their events."""
+
+    raised: int  # raised in the period
+    closed: int  # moved to closed in the period
+    open_at_end: int  # open at the period's end
+    overdue_at_end: int  # of those, past their SLA by the period's end (the severity they had then)
+    by_severity: dict[str, int]  # the open ones at the end
+
+
 class ReportNumbers(BaseModel):
     subject_id: str
     subject_role: SubjectRole
@@ -117,6 +127,7 @@ class ReportNumbers(BaseModel):
     always_failing: list[AlwaysFailing] = []  # phase 7.16: rules that fail on every load, once each, no pattern
     referred_groups: list[ReferredGroup]  # each once (plan, assumption 5)
     decisions: DecisionNumbers | None  # a data steward's own decisions in the period; None for an owner
+    defects: DefectNumbers | None = None  # phase 7.25: a report made before it has none
 
 
 class ReportSummaryInput(BaseModel):
