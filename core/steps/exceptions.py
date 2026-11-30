@@ -348,10 +348,11 @@ def _held(session: Session, load_id: UUID) -> Load:
     return load
 
 
-def _all_groups(session: Session, load_id: UUID) -> list[ExceptionGroup]:
+def all_groups(session: Session, load_id: UUID, *, rule: str | None = None) -> list[ExceptionGroup]:
+    """Every group of the load, page by page (phase 7.24: the Exception manager and Monitoring read it too)."""
     groups, offset = [], 0
     while True:
-        page = load_exceptions(session, load_id, limit=MAX_PAGE, offset=offset)
+        page = load_exceptions(session, load_id, rule=rule, limit=MAX_PAGE, offset=offset)
         groups += page.groups
         offset += MAX_PAGE
         if offset >= page.total_groups:
@@ -376,7 +377,7 @@ def exception_fix_input(session: Session, *, load_id: UUID, settings: Settings) 
              for t in TransformationRepository(session).current_for_feed(load.feed_id)}
     proposals, fixes = ProposalRepository(session), _fixes(session, load)
     asked, not_asked = [], []
-    for group in _all_groups(session, load_id):
+    for group in all_groups(session, load_id):
         if group.state != OPEN:
             continue
         mapped = {e: fields[e] for e in group.elements if e in fields}
@@ -403,7 +404,7 @@ def _still_open(session: Session, agent_input: ExceptionFixInput) -> None:
     load = LoadRepository(session).get(agent_input.load_id)
     if load.status != "held":
         raise ExceptionGroupChangedMeanwhile(f"Load {load.id} is {load.status} now; the fixes are not written")
-    now = {g.group_key: g for g in _all_groups(session, load.id)}
+    now = {g.group_key: g for g in all_groups(session, load.id)}
     for group in agent_input.groups:
         current = now.get(group.group_key)
         if current is None or current.state != OPEN or current.exceptions != group.exceptions:
@@ -496,7 +497,7 @@ def add_manual_fix(session: Session, *, load_id: UUID, group_key: str, action: L
     load = LoadRepository(session).get(load_id)
     FeedRepository(session).lock(load.feed_id)
     load = _held(session, load_id)
-    group = next((g for g in _all_groups(session, load_id) if g.group_key == group_key), None)
+    group = next((g for g in all_groups(session, load_id) if g.group_key == group_key), None)
     if group is None:
         raise UnknownExceptionGroup(f"Load {load_id} has no exception group {group_key}")
     if group.state != OPEN:
@@ -591,7 +592,7 @@ def decide_exception_fixes(session: Session, *, load_id: UUID, group_keys: Seque
     load = LoadRepository(session).get(load_id)
     FeedRepository(session).lock(load.feed_id)
     _held(session, load_id)
-    groups = {g.group_key: g for g in _all_groups(session, load_id)}
+    groups = {g.group_key: g for g in all_groups(session, load_id)}
     chosen = []
     for key in dict.fromkeys(group_keys):
         group = groups.get(key)
@@ -609,7 +610,7 @@ def decide_exception_fixes(session: Session, *, load_id: UUID, group_keys: Seque
                     decide_exception_fix(session, proposal_id=proposal_id, user=user, decision=decision, note=note)
             except (NotAnApprover, ProposalAlreadyDecided) as exc:
                 raise GroupDecisionRefused(f"Group {key}: {exc}") from exc
-    now = {g.group_key: g for g in _all_groups(session, load_id)}
+    now = {g.group_key: g for g in all_groups(session, load_id)}
     decided = [GroupDecided(group_key=key, proposal_id=pid, state=now[key].state) for pid, key, _ in chosen]
     if notifier is not None and decision == "approved":
         _tell_owner(session, load, notifier, decided)

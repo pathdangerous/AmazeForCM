@@ -24,6 +24,7 @@ from apps.api.deps import (
 from apps.api.jobs import DailyFetch
 from apps.api.transactions import in_transaction, read
 from core.domain.proposal import Proposal
+from core.steps.exception_manager import ExceptionsResult, ManagedStatus, list_exceptions
 from core.steps.exceptions import (
     MAX_PAGE,
     BulkResult,
@@ -49,6 +50,14 @@ FixAgent = Annotated[ExceptionFixAgent, Depends(get_exception_fix_agent)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 Daily = Annotated[DailyFetch, Depends(get_daily_fetch)]
 RequestNotifier = Annotated[Notifier, Depends(get_request_notifier)]
+
+
+@router.get("/exceptions", response_model=ExceptionsResult)
+def exception_manager(session: DbSession, feed: str | None = None, rule: str | None = None,
+                      status: ManagedStatus | None = None, age: Annotated[int | None, Query(ge=0)] = None,
+                      page: Annotated[int, Query(ge=1)] = 1) -> ExceptionsResult:
+    """Phase 7.24: every exception group of every held load, across feeds (read only; the page's actions are the endpoints below)."""
+    return read(session, lambda: list_exceptions(session, feed=feed, rule=rule, status=status, age=age, page=page))
 
 
 @router.get("/loads/{load_id}/exceptions", response_model=LoadExceptions)
