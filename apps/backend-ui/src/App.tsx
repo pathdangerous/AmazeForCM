@@ -2,6 +2,7 @@ import { Anchor, NativeSelect, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
+import DefectsView from "./views/DefectsView";
 import ExceptionManagerView from "./views/ExceptionManagerView";
 import FeedRegistryView from "./views/FeedRegistryView";
 import MonitoringView from "./views/MonitoringView";
@@ -28,6 +29,7 @@ const VIEWS = {
   onboardings: "Onboardings",
   feeds: "Feeds",
   glossary: "Glossary",
+  defects: "Defects",
   status: "Status",
   notifications: "Notifications",
   reports: "Reports",
@@ -42,6 +44,7 @@ function viewFromHash(): View {
   if (name.startsWith("onboarding/")) return "onboarding";
   if (name.startsWith("reports/")) return "reports"; // one report (phase 7.15)
   if (name.startsWith("glossary/")) return "glossary"; // one element (phase 7.22: an element link)
+  if (name.startsWith("defects/")) return "defects"; // one defect (phase 7.25)
   if (name === "onboard" || name === "upload") return "onboard";
   return name in VIEWS ? (name as View) : "overview";
 }
@@ -54,7 +57,7 @@ function onboardingFromHash(): string | null {
 const NAV_OF: Record<View, keyof typeof VIEWS> = {
   overview: "overview", monitoring: "monitoring", exceptions: "exceptions",
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
-  glossary: "glossary", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
+  glossary: "glossary", defects: "defects", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
   settings: "settings",
 };
 
@@ -71,7 +74,7 @@ function reportFromHash(): string | null {
 const NAV_GROUPS: { label: string; items: (keyof typeof VIEWS)[] }[] = [
   { label: "Overview", items: ["overview", "monitoring"] },
   { label: "Onboard", items: ["onboardings", "feeds"] },
-  { label: "Govern", items: ["glossary"] },
+  { label: "Govern", items: ["glossary", "defects"] },
   { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
   { label: "Masters", items: [] },
   { label: "Insights", items: ["reports", "audit"] },
@@ -225,6 +228,7 @@ function App() {
           <GlossaryView devUser={me ? selected : ""} canDecide={!!me && me.roles.includes("glossary_owner")} people={people}
                         changed={changed} onChange={onChange} initialKey={elementKey} />
         )}
+        {view === "defects" && <DefectsView devUser={me ? selected : ""} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (

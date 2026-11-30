@@ -25,9 +25,9 @@ from apps.api.jobs import (
     register_daily_fetch,
     register_report_job,
 )
-from apps.api.routers import (agent_settings, amaze, audit, consumer, defects, dev_identity, exceptions, glossary_upload,
-                              health, impact, monitoring, notifications, onboarding, overview, reports, rule_rows,
-                              schedules, uploads)
+from apps.api.routers import (agent_settings, amaze, audit, consumer, defect_suggestions, defects, dev_identity, exceptions,
+                              glossary_upload, health, impact, monitoring, notifications, onboarding, overview, reports,
+                              rule_rows, schedules, uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
 from ports.identity import get_identity
@@ -139,6 +139,7 @@ app.include_router(overview.router)
 app.include_router(agent_settings.router)
 app.include_router(exceptions.router)
 app.include_router(defects.router)
+app.include_router(defect_suggestions.router)  # before the defect-by-id routes (T5), so "suggestions" is never an id
 app.include_router(monitoring.router)
 app.include_router(rule_rows.router)
 app.include_router(impact.router)

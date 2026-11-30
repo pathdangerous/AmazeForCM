@@ -945,6 +945,17 @@ export type RaiseBody = {
 };
 export const raiseDefect = (body: RaiseBody, devUser: string) => apiPost<RaiseAnswer>("/api/amaze/defects", body, devUser);
 
+// ---- phase 7.25, T4: suggested defects, found by code (no model); Raise is the ordinary raise, Dismiss is recorded
+export type Suggestion = {
+  source_kind: DefectSourceKind; source_ref: string; marker: string; feed_id: string; feed_code: string;
+  rule_key: string | null; title: string; reason: string;
+};
+export type SuggestionsAnswer = { outcome: "suggestions_found"; suggestions: Suggestion[] } | { outcome: "no_suggestions" };
+export const getDefectSuggestions = (devUser: string) => apiGet<SuggestionsAnswer>("/api/amaze/defects/suggestions", devUser);
+export const dismissSuggestion = (s: Pick<Suggestion, "source_kind" | "source_ref" | "marker">, devUser: string) =>
+  apiPost<{ outcome: "suggestion_dismissed" | "already_dismissed" }>(
+    "/api/amaze/defects/suggestions/dismiss", { source_kind: s.source_kind, source_ref: s.source_ref, marker: s.marker }, devUser);
+
 // The DefectDrafterAgent drafts the words from the evidence; it raises nothing (plan, assumption 14).
 export type DraftAnswer =
   | { outcome: "draft_ready"; title: string; description: string; log_id: string }

@@ -94,6 +94,16 @@ async def test_drafting_commits_the_logged_call_and_nothing_else(own_schema, tmp
                                  "(SELECT count(*) FROM proposals WHERE proposal_log_id = :l)", l=drafted["log_id"]) == [(0, 0, 0)]
 
 
+async def test_dismissing_a_suggestion_is_committed(own_schema):
+    """Phase 7.25, T4: the dismissal row rides the endpoint's own commit."""
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        done = await post(client, "defects/suggestions/dismiss",
+                          {"source_kind": "rule_failure", "source_ref": "f|r", "marker": "load-5", "note": "known"})
+    assert done["outcome"] == "suggestion_dismissed"
+    assert committed(own_schema, "SELECT source_kind, source_ref, marker, dismissed_by, note FROM defect_dismissals") == [
+        ("rule_failure", "f|r", "load-5", "dev-backend-team", "known")]
+
+
 async def test_reopening_a_defect_is_committed(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)
