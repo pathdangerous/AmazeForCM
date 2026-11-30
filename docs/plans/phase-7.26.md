@@ -1,0 +1,176 @@
+# Phase 7.26 — Three personas: Operator, Exceptions, User
+
+Owner ask: show three personas in action, each doing its own job. **Operator** (Olive) onboards feeds. **Exceptions** (Eden)
+runs the day after: held loads, exception fixes, reruns, defects. **User** (Riley) consumes. Status: **T0 design, for review.
+Nothing below is built until the owner approves it.** Migration `0043` is the only one.
+
+Rules held: no model call is added; no guard is loosened (a guard gets a new version that names the new role; the old shape
+stays valid, so no row is rewritten); AI proposes, people decide, rules execute; every negative outcome stays typed.
+
+## 1. What exists today (read from the code, not assumed)
+
+- `ports/identity/base.py`: `Role` is a `Literal` of seven roles; `ROLES` feeds three CHECK constraints (see section 6).
+  `dev_users.json` has eight users. `dev-operator` ("Olive Operator") holds six roles and is the only backend persona the picker
+  shows when four-eyes is off (`apps/ui-shared/devPersona.ts`: `["dev-operator", "dev-requester"]`).
+- Exception work needs `data_steward` today: `propose_exception_fixes`, `add_exception_fix`, `rerun_held_load` (router
+  `Steward`), `add_manual_fix()`, `start_rerun()`, and the steward step of `decide_exception_fix()` and of an exception-group
+  `transformation` fix (`decide_transformation()` checks `data_steward`). `ExceptionFixAgent.approver_roles` is
+  `("data_steward", "data_owner")`; `roles_for()` gives a waiver both, everything else the first.
+- The waiver's second step is the feed's **registered owner** (`_may_decide()` in code; `trg_approvals_d_waiver_owner` in 0034).
+- Defects (7.25): raise, assign, move, comment, severity, reopen are open to any backend role ("role limits" were out of scope).
+- Notices: held loads (`s15_certify`), late delivery and resent file (`s12_arrival`), missing delivery (`deliveries`), abandoned
+  load go to `operations` holders; the owner is told through the registration; exception decisions go to the registered owner
+  (`_tell_owner`). Who "decides next" is a role word taken from the proposal (`exception_manager._next()`, the UI's `ROLE` map).
+- With four-eyes **off**, a person holding the next role goes on to the next step (`decide_exception_fix()` loop and the
+  same loop in the onboarding steps). With four-eyes **on**, the database trigger `amaze_approvals_four_eyes` forbids it.
+
+## 2. Assumptions (numbered; correct me now or I proceed with these)
+
+1. One new role, `exception_manager`, is added to `Role` and `ROLES`. No existing role is renamed or removed.
+2. The new dev user is `dev-exceptions`, "Eden Exceptions", `eden.exceptions@example.test`, roles `exception_manager`,
+   `operations`. (`operations` stays because Load now, profile erase, report preview for others, and the "operations" notice
+   recipients are all keyed to it; Eden is the person who holds that job in the story. No second role is invented for it.)
+3. **Olive loses `operations`** and gains nothing new: `backend_team`, `data_owner`, `data_steward`, `checker`,
+   `glossary_owner`. So her bell stops receiving held-load and missing-delivery notices, which is the point of T3.
+   Check made: the onboarding's first load is the daily job's own fetch and load, and `operations` there is only a notice
+   recipient list, so onboarding does not need Olive to hold `operations`. "Load now" on a feed page moves to Eden.
+4. Olive keeps `data_steward` because the onboarding needs it for mappings, transformations and rules (steps 06, 09, 10), and
+   `data_owner` because she is the registration owner of the feeds she onboards. She loses only the **exception** actions.
+5. Eden holds neither `data_steward` nor `data_owner`, so she cannot decide any onboarding step and cannot be the waiver owner.
+6. The other seven dev users stay as they are: `dev-requester` (Riley), `dev-backend-team`, `dev-data-owner`,
+   `dev-data-steward`, `dev-checker`, `dev-glossary-owner`, `dev-operations`. They are the four-eyes-on cast. `dev-data-steward`
+   (Sam) no longer acts on exceptions (see section 4); `dev-operations` (Opal) is unchanged. No fixture is deleted.
+7. `exception_manager` is a backend role (`app == "backend"`): it is not in `CONSUMER_ROLES`.
+8. Existing rows are not rewritten (append-only). A pending `exception_fix` or exception-group `transformation` proposal that
+   already names `data_steward` stays decidable by a data steward. Only proposals made after 0043 name `exception_manager`.
+9. Defect actions get a **code** role check (no database trigger): the raise, assign, move, severity, comment and reopen
+   endpoints need `exception_manager`; the list, detail, evidence and counts stay readable by every backend role. A reader is
+   never hidden data (T2). "Raise defect" buttons that other pages already show (Exceptions, Drift, Loads, Pipeline,
+   Deliveries, Reports) show only to `exception_manager`, and read-only text otherwise. Dismissing a suggested defect is
+   treated like raising one.
+10. The persona picker, with four-eyes off, shows three people: Operator (`dev-operator`), Exceptions (`dev-exceptions`) and
+    User (`dev-requester`). With four-eyes on it shows everyone, with the first role in brackets as today.
+11. Demo flow needs three people only because the waiver has two steps with two people: Eden (step 1) and the registered owner
+    Olive (step 2). With four-eyes off, nobody holds both roles, so no "one person goes on to the next step" ever applies to
+    Eden. The three-person demo therefore runs unchanged with four-eyes off **and** on.
+
+## 3. Roles per persona
+
+| Persona | User | Roles | Does |
+|---|---|---|---|
+| Operator | Olive Operator (`dev-operator`) | `backend_team`, `data_owner`, `data_steward`, `checker`, `glossary_owner` | Onboard a feed (steps 02 to 11, first load), mappings, glossary, go-live as registration owner, the waiver's owner step |
+| Exceptions | Eden Exceptions (`dev-exceptions`) | `exception_manager`, `operations` | Monitoring, Exception manager, propose or add fixes, decide fix steps, rerun, defects, reports, audit, Load now |
+| User | Riley Requester (`dev-requester`) | `requester` | The consumer app only (unchanged) |
+
+## 4. What moves to `exception_manager`, and what stays
+
+Moves (T1), each a code check plus the agent's declared roles:
+
+| Action | Today | After |
+|---|---|---|
+| Propose fixes (`POST .../exceptions/propose`) | `data_steward` | `exception_manager` |
+| Add a manual fix (`add_manual_fix()`) | `data_steward` | `exception_manager` |
+| Rerun a held load (`start_rerun()`) | `data_steward` | `exception_manager` |
+| Steward step of an `exception_fix` (waive, refer) | `data_steward` | `exception_manager` |
+| Steward step of an exception-group `transformation` fix | `data_steward` | `exception_manager` |
+| Bulk decision (Exception manager page) | each proposal's own step | unchanged rule: whoever holds that proposal's role |
+| Defect raise, assign, move, severity, comment, reopen, dismiss | any backend role | `exception_manager` |
+
+How: `ExceptionFixAgent.approver_roles` becomes `("exception_manager", "data_owner")` and its `roles_for()` is unchanged in shape
+(a waiver both roles; everything else the first). Its exception-group `transformation` draft gets `["exception_manager"]` only
+for the proposal that carries `exception_group` (the onboarding's `TransformationAgent` stays `("data_steward",)`). The check
+in `decide_transformation()` reads the proposal's own first role instead of the literal `data_steward`, so an onboarding
+transformation is still decided by a steward and an exception one by an exception manager.
+
+Stays:
+
+- **Waiver owner step**: the feed's registered owner (`data_owner` and `user.id == owner`), in code (`_may_decide`) and in
+  `trg_approvals_d_waiver_owner`. It hands over to **Olive**, because she is the registration owner. Eden cannot decide it.
+- Every onboarding step, go-live (data owner named at registration), glossary (glossary owner), rules (steward then checker),
+  drift actions (`backend_team`), the schedule (`backend_team`).
+- Load now, profile erase, pause and delete: `operations` or the feed owner, as today (Eden, or Olive as owner).
+
+## 5. Four-eyes
+
+- **Off** (the demo): Eden approves the steward-position step as `exception_manager`; she holds no next role, so the loop
+  stops and the waiver waits for Olive ("waiting for the owner"). Olive approves it from her bell. Three people, two decisions.
+- **On**: unchanged: one person never decides two steps of one proposal (the trigger). The same two people work.
+- The e2e stories keep their own settings: `poc_story` runs with four-eyes on, `operator_story` and the demo with it off.
+  The cast of the old stories that exercise exceptions with `dev-operator` change in T4 (see section 8).
+
+## 6. Guards and CHECKs that name a role (what needs a new version in 0043)
+
+Found by reading `ports/identity/base.py`, `core/repositories/tables.py` and every migration that mentions a role:
+
+| Guard | Where | Change |
+|---|---|---|
+| `ck_proposals_known_roles`: `required_approver_roles <@ ROLES` | 0002, tables.py:111 | Drop and re-create with `exception_manager` |
+| `ck_approvals_role`: `role IN ROLES` | 0002, tables.py:184 | Same |
+| `ck_entitlement_rules_known_role` (subject_type role) | 0006, tables.py:1216 | Same |
+| the `exception_fix` approvers CHECK (waive: `{data_steward, data_owner}`, refer: `{data_steward}`) | 0034 lines 80-81 | New version accepts the old **or** the new shape (`exception_manager`), so history stays valid |
+| `trg_approvals_d_waiver_owner` | 0034 | **No change**: it keys on the `data_owner` role and the proposal kind, not on the steward |
+| `amaze_four_eyes` / approvals guards | 0020, 0005 | **No change**: they compare people, not role names |
+| `ck_reports_subject_role` (`data_owner`, `data_steward`) | 0035 | No change: reports are for the two named roles; Eden's report is out of scope |
+| `ARRAY['...']` role lists in 0023, 0028, 0032, 0038 | | Read by grep: 0038 names `glossary_owner` only; the others list column or kind names, not roles. No change |
+
+Constraint names above are the naming-convention names; T1 reads the real names from `pg_constraint` before writing 0043.
+
+`ROLES` is also the source of the test fixtures' role lists; `tests/test_migrations.py` and the guard tests are updated with it.
+Downgrade of 0043 stops, naming 0043, while a proposal or approval names `exception_manager`. PostgreSQL 14 features only.
+
+## 7. Notices and "who decides next" (T3)
+
+- The recipient list for held load, delivery late, delivery resent, abandoned load, missing delivery and exception
+  decisions is `operations` holders today. Eden holds `operations`, so she receives them with **no recipient-code change**;
+  Olive stops receiving them by losing the role (assumption 3). Exception-decision notices that now name a waiting step
+  ("Waivers wait for you") go to the registered owner as today (Olive).
+- New: when an exception fix is proposed or decided and the **next step is `exception_manager`**, every `exception_manager`
+  holder is told once (the existing notifier, one line each). When a waiver waits for the owner, Olive is told (exists).
+- Labels: `exception_manager._next()` and the UI `ROLE` maps say "exception manager"; the bell and the "who decides next"
+  text name the persona's role in words ("Waits for the exception manager", "Waits for the data owner (Olive Operator)").
+
+## 8. Tasks
+
+| Task | Content | Verify |
+|---|---|---|
+| **T0** | This design; BUILD_PLAN entry. **Stop for review.** | Owner approval |
+| T1 | Migration 0043; `Role`/`ROLES`; `dev_users.json` (Eden; Olive loses `operations`); the code moves of section 4; the picker shows Operator, Exceptions, User with one line each (four-eyes off) | Tests first (each RED line pasted), then GREEN |
+| T2 | Menus and pages by persona (section 9); read-only where a persona cannot act, never hidden data | UI suites |
+| T3 | Notices and "who decides next" by role (section 7) | API tests |
+| T4 | `docs/demo.md`, the demo story (Olive onboards; Eden: Monitoring, Exception manager, fixes, rerun, defect; Olive approves the waiver owner step from her bell; Riley sees the product and the notices); existing stories updated to the new cast | Three stories |
+
+Tests (written first in each task): each persona's roles and menus; an exception approval, a rerun, a manual fix and a defect
+action need `exception_manager` (a data steward gets 403/NotAnApprover); the waiver owner step still needs the registered
+owner (Eden cannot, Olive can); notices routed by role; four-eyes on still works (one person never decides two steps);
+guard tests for the new CHECK versions; commit-visibility test per newly committing path (none expected: no new committing path).
+
+## 9. Menus by persona (T2, for review now)
+
+| Persona | Menu | Acts on | Read only |
+|---|---|---|---|
+| Operator | Onboard (Onboardings, Feeds), Govern (Glossary, Defects), feed pages, Notifications | onboarding steps, glossary, go-live, waiver owner step | Defects (list, detail), Monitoring, Exception manager, Reports, Audit (visible, no action buttons) |
+| Exceptions | Overview (Overview, Monitoring), Operate (Exception manager, Notifications, Settings), Govern (Defects), Insights (Reports, Audit), feed pages | Exception manager; feed page Exceptions, Drift, Deliveries, Defects; Load now; defects | Onboardings and Glossary (visible, no action buttons), onboarding steps |
+| User | the consumer app only | search, request, access | none |
+
+The menu is derived from the user's roles (not from the user id): a page is shown to every backend user, and an action
+button is shown only to the role that may act; a missing role shows one line saying which role acts. Navigation is unchanged
+in structure (`NAV_GROUPS`); only button gating and the picker change.
+
+## 10. Out of scope (deferred)
+
+- Entra ID groups for `exception_manager` (Azure move). - A report for the exception manager (`subject_role` stays two
+roles). - A second person to verify a defect. - Per-feed assignment of an exception manager. - Removing `data_steward`
+exception-fix proposals already pending (they stay decidable). - Replacing `operations` for Eden with a narrower role.
+
+## 11. Open questions for the owner
+
+1. **Assumption 3**: is it right that Olive loses `operations`? The alternative (she keeps it) means her bell still gets held-load
+   notices, which contradicts T3.
+2. **Assumption 9**: defect actions limited to `exception_manager` (a new limit; 7.25 had none). Operator would then see
+   Defects read-only. Say if the Operator should still be able to raise a defect from a feed page.
+3. **Assumption 6**: the four-eyes-on cast still has `dev-data-steward` (Sam) who can no longer act on exceptions. Say if Sam
+   should also get `exception_manager`.
+
+## Outcome
+
+(T0 only: design pending review.)

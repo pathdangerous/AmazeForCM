@@ -347,6 +347,20 @@ audit view and reports, the feed page's Defects tab, demo story and docs.
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.25.
   Push `phase-7.25`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0042).
 
+## Phase 7.26 — Three personas: Operator, Exceptions, User
+
+Plan: `docs/plans/phase-7.26.md`. Owner ask: show three personas in action, each doing its own job. T0 design, then stop for
+review. T1 the role `exception_manager` and dev user `dev-exceptions` (Eden Exceptions), migration 0043 (the role CHECKs and the
+`exception_fix` approvers CHECK get a new version), exception fixes, reruns and defect actions move to `exception_manager`, the
+waiver's owner step stays with the registered owner (Olive), the picker shows Operator, Exceptions, User with four-eyes off.
+T2 menus and pages by persona (read-only, never hidden data). T3 notices and "who decides next" name the role. T4 demo story
+and `docs/demo.md`.
+
+- Rules: no model call added; no guard loosened (new versions accept the old shape; no row rewritten).
+- Out of scope: Entra groups, a report for the exception manager, a second verifier of a defect, per-feed assignment.
+- **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.26.
+  Push `phase-7.26`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0043).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
