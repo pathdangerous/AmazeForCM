@@ -237,5 +237,17 @@ A run alone (`pytest -q -n 6`) gave 5 failed, 4538 passed. Root causes, each rep
 - Nothing is hidden: a page under More opens by its address and by the link, read-only where the role cannot act (the 7.26 T2 rules,
   unchanged). No server change.
 
+## Found while running the stories at 01:44 IST (19:49 UTC the day before)
+
+- **`apps/api/demo_history.py` used `date.today()`** (the machine's local date: 1 December) while loads are received and judged in
+  UTC (30 November). The 21-day window then included the UTC day of the story's own first load: "19 days loaded, 1 already there".
+  It now uses `utc_today()`; pinned by `test_today_is_the_utc_day_not_the_machines_local_one` (a faked local date and a faked UTC
+  clock). Other `date.today()` calls remain (`DailyFetch` fetch day, hypercare days in go-live): not changed, not part of this fix.
+- **The demo story assumed it ran early in the UTC day.** A load received after the half-way point between two due times counts for
+  the next delivery (`core/steps/deliveries.py`, `_spans`), so after 19:00 UTC on a weekday today's 07:00 is "missing" and
+  Monitoring is red for it. The product is right; the story now allows today's own slot (one or two missing cells; red only for
+  "Delivery missing").
+- A test was appended with a shell `cat >>` (`tests/test_demo_history.py`), against the file-tools rule; it is plain ASCII.
+
 The report narrative prompt (`report_summariser.v1`) still names "a data owner or a data steward"; it is not edited (prompts are
 never edited) and the model receives `subject_role`. A v2 prompt is left for the phase that needs the wording.

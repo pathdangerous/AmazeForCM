@@ -113,13 +113,19 @@ class _SourceDown:
         pass
 
 
+def utc_today() -> date:
+    """The UTC day: loads are received, scheduled and judged in UTC, so "today" is not the machine's local date (at 01:19 IST
+    on 1 December it is still 30 November, and a load received now is on 30 November)."""
+    return datetime.now(UTC).date()
+
+
 def demo_spec(today: date | None = None) -> HistorySpec:
     """The demo's history (docs/demo.md): files come at 07:20 (the demo schedule is business days, 07:00, 60 minutes grace),
     one weekday from Tuesday to Thursday nothing comes, and two other weekdays the file comes at 10:30. Yesterday is never one
     of them, so yesterday's report still has its load; a Monday is never the missing one (the failing Mondays are the weekday
     pattern), nor a Friday (a Saturday file would then be taken for Friday's). Weekend files are "unexpected" deliveries."""
-    today = today or date.today()
-    weekdays = [n for n in range(2, 22) if (today - timedelta(days=n)).weekday() < 5]
+    today = today or utc_today()
+    weekdays =[n for n in range(2, 22) if (today - timedelta(days=n)).weekday() < 5]
     missing = next(n for n in weekdays[4:] if (today - timedelta(days=n)).weekday() in (1, 2, 3))
     candidates = [n for n in weekdays if n != missing and (today - timedelta(days=n)).weekday() != 0]  # a late Monday is "held"
     late = (candidates[1], candidates[7])
@@ -163,7 +169,7 @@ def _day_file(header: list[str], rows: list[list[str]], spec: HistorySpec, day: 
 def seed_demo_history(daily: DailyFetch, *, today: date | None = None, spec: HistorySpec | None = None
                       ) -> HistorySeeded | HistoryRefused:
     spec = spec or HistorySpec()
-    today = today or date.today()
+    today = today or utc_today()
     with daily.session_factory() as session:
         try:
             feed = FeedRepository(session).get_by_code(spec.feed_code)

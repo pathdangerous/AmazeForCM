@@ -218,3 +218,22 @@ def test_the_clock_gives_only_the_loads_received_at(db_session, world):
     now = datetime.now(UTC)
     created = db_session.scalars(text("SELECT created_at FROM loads WHERE feed_id = :f AND purpose = 'scheduled'"), {"f": feed_id}).all()
     assert all(c > now - timedelta(minutes=30) for c in created)
+
+
+def test_today_is_the_utc_day_not_the_machines_local_one(monkeypatch):
+    """01:19 IST on 1 December is 19:49 UTC on 30 November: loads are received and judged in UTC, so the history ends the day
+    before the UTC day (the story's own first load is on the UTC day)."""
+    class LocalDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 1)  # what date.today() says on the machine
+
+    class UtcClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 19, 49, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(demo_history, "date", LocalDate)
+    monkeypatch.setattr(demo_history, "datetime", UtcClock)
+    assert demo_history.utc_today() == date(2026, 11, 30)
+    assert demo_history.demo_spec() == demo_history.demo_spec(date(2026, 11, 30))

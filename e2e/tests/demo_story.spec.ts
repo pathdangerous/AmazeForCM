@@ -141,10 +141,14 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(deliveries.getByTestId("dlv-schedule")).toHaveText("Recurring, on business days at 07:00 UTC, 60 min grace",
                                                                   { timeout: 30_000 });
   // Today's own first load (made when the story runs) may also be late or unexpected, so the seeded days are found by their words.
-  await expect(deliveries.getByTestId("dlv-missing")).toContainText("1");
-  await expect(deliveries.locator('[data-testid="dlv-cell"][data-status="missing"]')).toHaveCount(1);
+  // The seeded missing day is one; today's own slot is a second one when the story runs after 19:00 UTC on a weekday: a load
+  // received after the half-way point between two due times counts for the next delivery (the matching rule of
+  // core/steps/deliveries.py), so today's 07:00 is then missing. Either way the seeded day is there.
+  await expect(deliveries.getByTestId("dlv-missing")).toContainText(/[12]/);
+  expect(await deliveries.locator('[data-testid="dlv-cell"][data-status="missing"]').count()).toBeGreaterThanOrEqual(1);
+  expect(await deliveries.locator('[data-testid="dlv-cell"][data-status="missing"]').count()).toBeLessThanOrEqual(2);
   await expect(deliveries.locator('[data-testid="dlv-cell"][data-status="late"]').filter({ hasText: "Late 150 min" })).toHaveCount(2);
-  await expect(deliveries.locator('[data-testid="dlv-cell"][data-status="missing"]')).toContainText("Missing"); // words, not colour
+  await expect(deliveries.locator('[data-testid="dlv-cell"][data-status="missing"]').first()).toContainText("Missing"); // words, not colour
   await expect(deliveries.getByTestId("dlv-unexpected")).toBeVisible();
   await expect(deliveries.getByTestId("dlv-arrival-chart")).toBeVisible();
   await expect(deliveries.getByTestId("dlv-rows-chart")).toBeVisible();
@@ -338,7 +342,12 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await page.getByRole("button", { name: "Rerun held load" }).click();
   await expect(page.getByTestId("manager-results")).toContainText("Rerun released: trust 97.1 (it was 88.6); 6 rows waived", { timeout: 120_000 });
   await page.goto(`${BACKEND}#/monitoring`);
-  await expect(watched.getByTestId("severity")).not.toContainText("Red", { timeout: 30_000 }); // green, or amber if the delivery was late
+  // green, or amber if the delivery was late; red only for today's own missing delivery, which is what a run after 19:00 UTC on a
+  // weekday has (its first load then counts for tomorrow's delivery, see the Deliveries check): the held load is no reason for red
+  await expect(async () => {
+    const red = /Red/.test(await watched.getByTestId("severity").innerText());
+    expect(!red || /Delivery missing/.test((await watched.textContent()) ?? "")).toBe(true);
+  }).toPass({ timeout: 30_000 });
   await expect(watched).not.toContainText("Latest load held");
   await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // the earlier held loads were not touched
   // 7.25: Monitoring and the overview show the defect while it is open (it is in progress), by severity. The fix is in and the
