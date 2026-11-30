@@ -39,6 +39,24 @@ test("a held scheduled load and a failed one can be raised as a defect; a releas
   expect(screen.queryByRole("button", { name: /Raise defect/ })).toBeNull();
 });
 
+// Phase 7.26: a new file is the backend team's (Olive); Load now is operations' (Eden). Neither is hidden from the other as data.
+const as = (roles: string[]) => renderWithTheme(
+  <LoadsSection page={feedPage({ loads: [scheduledLoad()] })} devUser="x" roles={roles} onChange={vi.fn()} onMessage={vi.fn()}
+                onError={vi.fn()} />);
+
+test("the backend team may store a new file but not press Load now", () => {
+  as(["backend_team", "data_owner"]);
+  expect(screen.getByTestId("reupload-file")).toBeTruthy();
+  expect(screen.queryByTestId("load-now")).toBeNull();
+  expect(screen.getByText(/Only operations loads a feed by hand/)).toBeTruthy();
+});
+
+test("operations is offered Load now (here the feed has no go-live yet, so it says so); without the backend team role it may not store a file", () => {
+  as(["exception_manager", "operations"]);
+  expect(screen.getByText(/Load now needs a go-live first/)).toBeTruthy(); // the fixture has no go-live; the demo story presses it
+  expect(screen.queryByTestId("reupload-file")).toBeNull();
+});
+
 test("a rerun says which load it reruns and why", () => {
   show(scheduledLoad({ rerun_of_load_id: "00000000-0000-4000-8000-0000000000aa", rerun_reason: "Waived the volumes." }));
   expect(screen.getByTestId("rerun-of").textContent).toContain("Rerun of load 00000000");

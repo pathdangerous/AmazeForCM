@@ -118,10 +118,14 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
           </Text>
         </>
       )}
-      {canLoad ? (
-        <Group gap="sm" mt="sm">
-          <Button disabled={busy} data-testid="load-now" onClick={loadNow}>Load now</Button>
-          <span className="muted">fetch the source and load it, as the daily job does</span>
+      <Group gap="sm" mt="sm">
+        {canLoad && (
+          <>
+            <Button disabled={busy} data-testid="load-now" onClick={loadNow}>Load now</Button>
+            <span className="muted">fetch the source and load it, as the daily job does</span>
+          </>
+        )}
+        {roles.includes("backend_team") && ( // phase 7.26: the API takes a new file from the backend team; Load now is operations'
           <label className="muted">A new file for this feed (an uploaded feed): {" "}
             <input type="file" data-testid="reupload-file" aria-label="New file for this feed" disabled={busy}
                    onChange={async (e) => {
@@ -131,7 +135,7 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
                      try {
                        await uploadFeedFile(page.feed.id, file, devUser);
                        onError(null);
-                       onMessage(`Stored ${file.name}. Press Load now to load it.`);
+                       onMessage(`Stored ${file.name}. Operations presses Load now to load it.`);
                      } catch (err: unknown) {
                        onError(describeError(err));
                      } finally {
@@ -139,9 +143,10 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
                      }
                    }} />
           </label>
-        </Group>
-      ) : roles.includes("operations") ? <Text className="muted" mt="sm">Load now needs a go-live first.</Text>
-        : <Text className="muted" mt="sm">Only operations loads a feed by hand.</Text>}
+        )}
+      </Group>
+      {!canLoad && (roles.includes("operations") ? <Text className="muted" mt="sm">Load now needs a go-live first.</Text>
+        : <Text className="muted" mt="sm">Only operations loads a feed by hand.</Text>)}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { BACKEND, CONSUMER, FEED_CODE, FILE, REPO, RILEY, signIn, upload, walk, type StepHooks } from "../operator_flow";
+import { BACKEND, CONSUMER, EXCEPTIONS, FEED_CODE, FILE, OPERATOR, REPO, RILEY, signIn, upload, walk, type StepHooks } from "../operator_flow";
 
 // The demo (docs/demo.md), as one story. Phase 7.22: version 1 is onboarded step by step (no Run all agents), with
 // Approve all confident on the glossary step. Phase 7.12, as before: upload version 1, profile and actions, a rule added
@@ -171,11 +171,15 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(again.getByTestId("history-profile-3")).toContainText("kept: it is the latest");
 
   // version 2: store the file, then Load now
+  // 7.26: Olive (backend team) stores the new file; Load now is operations' job, so Eden (Exceptions) presses it; Olive goes
+  // on with the drift it finds
   await page.getByTestId("reupload-file").setInputFiles(V2);
-  await expect(page.getByText("Press Load now to load it.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Operations presses Load now to load it.")).toBeVisible({ timeout: 30_000 });
+  await signIn(page, EXCEPTIONS);
   await page.getByTestId("load-now").click();
   const drift = page.getByTestId("drift");
   await expect(drift.getByTestId("drift-report")).toContainText("New columns: BEST_FCF", { timeout: 60_000 });
+  await signIn(page, OPERATOR);
   await expect(drift.getByTestId("drift-report")).toContainText("information only");
   const newColumn = drift.getByTestId("drift-actions").locator("li").filter({ hasText: "map new column" });
   await expect(newColumn).toContainText("Agent applies, proposed by rules");
@@ -249,18 +253,26 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   // version 2's held load, select all, Propose fixes (the agent proposes one per group), Approve selected fixes (the operator is steward and registered
   // owner), then Rerun: the held file is run again under the current configuration as a new, recorded load (the held one
   // stays held). Monitoring afterwards is no longer red.
+  // 7.26: this block is Eden Exceptions' day after. Her bell has the held load and the missing delivery notices (operations is
+  // hers, not Olive's); Olive's has only the owner steps, which come later.
+  await page.goto(`${BACKEND}#/notifications`);
+  await signIn(page, EXCEPTIONS);
+  await expect(page.getByTestId("notifications")).toContainText(/Load held/, { timeout: 30_000 });
   await page.goto(`${BACKEND}#/monitoring`);
   const watched = page.getByTestId(`monitoring-row-${FEED_CODE}`);
   await expect(watched.getByTestId("severity")).toContainText("Red", { timeout: 30_000 });
   await expect(watched).toContainText("Latest load held");
   await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // this feed has held earlier deliveries too
-  await page.goto(`${BACKEND}#/exceptions`);
-  await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
-  // the seeded Monday loads (and every earlier held delivery) stay held and untouched: choose the newest held load, the file
-  // of version 2 received today, in the Load filter (options run oldest first; "All loads" is the first)
+  // the Exception manager, as Eden: filter by the feed, then by version 2's held load (the seeded Monday loads and every earlier
+  // held delivery stay held and untouched: the newest held load is the file of version 2 received today; options run oldest first)
   const loadOptions = page.getByLabel("Load", { exact: true }).locator("option");
-  await expect.poll(() => loadOptions.count(), { timeout: 30_000 }).toBeGreaterThan(2);
-  await page.getByLabel("Load", { exact: true }).selectOption((await loadOptions.last().getAttribute("value"))!);
+  async function openManager() {
+    await page.goto(`${BACKEND}#/exceptions`);
+    await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
+    await expect.poll(() => loadOptions.count(), { timeout: 30_000 }).toBeGreaterThan(2);
+    await page.getByLabel("Load", { exact: true }).selectOption((await loadOptions.last().getAttribute("value"))!);
+  }
+  await openManager();
   const manager = page.getByTestId("manager-table");
   await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
   await expect(manager).toContainText("best_sales_not_negative", { timeout: 30_000 });
@@ -292,18 +304,33 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(defectPage.getByTestId("status-assigned")).toBeVisible({ timeout: 30_000 });
   await defectPage.getByRole("button", { name: "Start work" }).click();
   await expect(defectPage.getByTestId("status-in_progress")).toBeVisible({ timeout: 30_000 });
-  await page.goto(`${BACKEND}#/exceptions`);
-  await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
-  await expect.poll(() => loadOptions.count(), { timeout: 30_000 }).toBeGreaterThan(2);
-  await page.getByLabel("Load", { exact: true }).selectOption((await loadOptions.last().getAttribute("value"))!);
+  await openManager();
   await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
   const all = page.getByLabel("Select all groups on this page");
   await all.check();
   await page.getByRole("button", { name: "Propose fixes" }).click();
   await expect(page.getByTestId("manager-results")).toContainText("Nothing changes until people decide them", { timeout: 60_000 });
   await all.check();
-  await page.getByRole("button", { name: "Approve selected fixes" }).click();
+  await page.getByRole("button", { name: "Approve selected fixes" }).click(); // Eden's step: the exception manager
   await expect(page.getByTestId("manager-results")).toContainText("approved", { timeout: 60_000 });
+  // 7.26: the waivers now wait for the feed's registered owner, Olive: it is not Eden's step (she is not the data owner). The
+  // notice is in Olive's bell; she approves them from the same page. Eden is not offered the owner's step again.
+  await page.getByTestId("chip-status-waiting_owner").click();
+  await expect(manager).toContainText("waiting owner", { timeout: 30_000 });
+  await signIn(page, OPERATOR);
+  await page.goto(`${BACKEND}#/notifications`);
+  const waits = page.getByTestId("notification").filter({ hasText: "Waivers wait for you" });
+  await expect(waits.first()).toContainText("as the data owner", { timeout: 30_000 });
+  await openManager();
+  await page.getByTestId("chip-status-waiting_owner").click();
+  await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
+  await all.check();
+  await page.getByRole("button", { name: "Approve selected fixes" }).click(); // Olive's step: the registered owner
+  await expect(page.getByTestId("manager-results")).toContainText("approved", { timeout: 60_000 });
+  await signIn(page, EXCEPTIONS); // back to Eden: her bell has the owner's decision; she reruns the load
+  await page.goto(`${BACKEND}#/notifications`);
+  await expect(page.getByTestId("notifications")).toContainText("Waiver decided", { timeout: 30_000 });
+  await openManager();
   await page.getByTestId("chip-status-resolved").click(); // approved fixes make a group resolved; the rerun is chosen from them
   await expect(manager).toContainText("resolved", { timeout: 30_000 });
   await all.check();
@@ -347,6 +374,7 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(page.getByTestId("section-exceptions")).toBeVisible({ timeout: 30_000 });
   await page.reload();
   await expect(page.getByTestId("section-loads").getByTestId("rerun-of").first()).toContainText("Rerun of load", { timeout: 30_000 });
+  await signIn(page, OPERATOR); // Eden's day after is over: the rest of the demo is Olive's (glossary, audit, history)
 
   // 7.19, part B: the rerun released version 2, so BEST_FCF joined the feed's product. Riley, a consumer, finds it in the
   // data dictionary and as a column of the preview (the file's own place: after the columns that precede it in the file).
