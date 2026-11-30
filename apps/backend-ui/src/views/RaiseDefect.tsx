@@ -18,6 +18,9 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
   const [title, setTitle] = useState(source.title);
   const [description, setDescription] = useState(source.description ?? "");
   const [severity, setSeverity] = useState<DefectSeverity | "">("");
+  const [feed, setFeed] = useState("");
+  const [ruleKey, setRuleKey] = useState("");
+  const [elementKey, setElementKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<RaiseAnswer | null>(null);
@@ -51,8 +54,10 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
     setBusy(true);
     setError(null);
     try {
+      const by_hand = source.kind === "manual" // the feed, rule and element a person names for a defect of their own
+        ? { feed: feed.trim() || null, rule_key: ruleKey.trim() || null, element_key: elementKey.trim() || null } : {};
       const got = await raiseDefect({ source_kind: source.kind, source_ref: source.ref, title: title.trim(), description,
-                                      severity: severity === "" ? null : severity }, devUser);
+                                      severity: severity === "" ? null : severity, ...by_hand }, devUser);
       setAnswer(got);
       if (got.outcome === "raised") onRaised?.(got.defect);
     } catch (err: unknown) {
@@ -90,6 +95,14 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
                  onChange={(e) => setTitle(e.currentTarget.value)} />
       <Textarea mt="xs" label="What is wrong" value={description} rows={4} maxLength={4000} disabled={done}
                 onChange={(e) => setDescription(e.currentTarget.value)} />
+      {source.kind === "manual" && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <TextInput mt="xs" label="Feed (code or id, optional)" value={feed} disabled={done} onChange={(e) => setFeed(e.currentTarget.value)} />
+          <TextInput mt="xs" label="Rule key (optional)" value={ruleKey} disabled={done} onChange={(e) => setRuleKey(e.currentTarget.value)} />
+          <TextInput mt="xs" label="Element key (optional)" value={elementKey} disabled={done}
+                     onChange={(e) => setElementKey(e.currentTarget.value)} />
+        </div>
+      )}
       <NativeSelect mt="xs" label="Severity" value={severity} disabled={done}
                     onChange={(e) => setSeverity(e.currentTarget.value as DefectSeverity | "")}
                     data={[{ value: "", label: "Default from the impact" }, ...DEFECT_SEVERITIES.map((s) => ({ value: s, label: s }))]} />

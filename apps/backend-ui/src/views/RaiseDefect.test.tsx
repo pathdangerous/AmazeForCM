@@ -123,6 +123,25 @@ test("a manual defect has no Draft button: there is no evidence to draft from", 
   expect(screen.queryByRole("button", { name: "Draft with the agent" })).toBeNull();
 });
 
+test("a defect of the person's own names its feed, rule and element, and sends no ref", async () => {
+  const stub = stubFetch({ [RAISE]: { outcome: "raised", defect: { ...DEFECT, source_kind: "manual" }, told: [] } });
+  renderWithTheme(<RaiseDefect label="New defect" source={{ kind: "manual", ref: null, title: "" }} devUser="dev-backend-team" />);
+  fireEvent.click(screen.getByRole("button", { name: "New defect" }));
+  fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Prices are stale" } });
+  fireEvent.change(screen.getByLabelText(/Feed \(code or id/), { target: { value: " BEST_SEC " } });
+  fireEvent.change(screen.getByLabelText(/Rule key/), { target: { value: "px_present" } });
+  fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+  await screen.findByText(/Raised/);
+  expect(body(stub)).toEqual({ source_kind: "manual", source_ref: null, title: "Prices are stale", description: "", severity: null,
+                               feed: "BEST_SEC", rule_key: "px_present", element_key: null });
+});
+
+test("a defect from a source shows no feed, rule or element fields", () => {
+  show({});
+  fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));
+  expect(screen.queryByLabelText(/Feed \(code or id/)).toBeNull();
+});
+
 test("Cancel closes the dialog and a second opening starts from the suggestion again", () => {
   show({});
   fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));

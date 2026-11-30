@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     pattern_min_loads: int = Field(default=3, ge=2)
     pattern_window_days: int = Field(default=90, ge=7)
     report_hour: int = Field(default=6, ge=0, le=23)
+    # Phase 7.25: the days a defect may stay open, by its current severity (the SLA: due = raised + these days).
+    defect_sla_days_critical: int = Field(default=1, ge=1)
+    defect_sla_days_high: int = Field(default=3, ge=1)
+    defect_sla_days_medium: int = Field(default=7, ge=1)
+    defect_sla_days_low: int = Field(default=14, ge=1)
     # Phase 7 (plan risk 6): false registers no daily job (the glossary runs worker still runs); the e2e API sets it
     # so the 06:00 UTC fetch cannot fire during a Playwright run.
     daily_job_enabled: bool = True

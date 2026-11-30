@@ -66,6 +66,11 @@ function elementFromHash(): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+function defectFromHash(): string | null {
+  const match = window.location.hash.match(/^#\/defects\/([0-9a-f-]{36})$/);
+  return match ? match[1] : null;
+}
+
 function reportFromHash(): string | null {
   const match = window.location.hash.match(/^#\/reports\/([0-9a-f-]{36})$/);
   return match ? match[1] : null;
@@ -98,6 +103,7 @@ function App() {
   const [onboardingId, setOnboardingId] = useState<string | null>(onboardingFromHash);
   const [reportId, setReportId] = useState<string | null>(reportFromHash);
   const [elementKey, setElementKey] = useState<string | null>(elementFromHash);
+  const [defectId, setDefectId] = useState<string | null>(defectFromHash);
   const [users, setUsers] = useState<User[]>([]);
   const [fourEyes, setFourEyes] = useState(true);
   const [selected, setSelected] = useState<string>("");
@@ -120,6 +126,7 @@ function App() {
       setOnboardingId(onboardingFromHash());
       setReportId(reportFromHash());
       setElementKey(elementFromHash());
+      setDefectId(defectFromHash());
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -228,7 +235,7 @@ function App() {
           <GlossaryView devUser={me ? selected : ""} canDecide={!!me && me.roles.includes("glossary_owner")} people={people}
                         changed={changed} onChange={onChange} initialKey={elementKey} />
         )}
-        {view === "defects" && <DefectsView devUser={me ? selected : ""} />}
+        {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (
