@@ -48,6 +48,7 @@ from apps.api.deps import (
     operations_user,
 )
 from apps.api.jobs import DAILY_FETCH_HOUR, DailyFetch
+from apps.api.routers.impact import names_from
 from apps.api.transactions import in_transaction, read
 from core.domain.common import NonBlank
 from core.domain.feed import Feed, FeedDeletion, FeedStage
@@ -65,6 +66,8 @@ from core.repositories.proposals import ProposalRepository
 from core.repositories.standard_records import StandardRecordRepository
 from core.steps.errors import ChoiceNotOffered, CodeNotConfirmed
 from core.steps.exceptions import ExceptionFixDecided
+from core.steps.impact_notices import impact_before_decision, judge, latest_status_event, settle_after_decision, settle_impact
+from core.steps.impact_of import FeedDeleted as FeedDeletedChange, FeedPaused as FeedPausedChange
 from core.steps.feed_lifecycle import FeedDeleted, FeedPaused, FeedResumed, delete_feed, pause_feed, resume_feed
 from core.steps.pipeline import pipeline_plan, record_pipeline_run, run_pipeline
 from core.steps.profile_again import ProfileAgainResult, again_plan, profile_again
@@ -506,9 +509,15 @@ BackendUser = Annotated[User, Depends(backend_user)]
 
 
 @router.post("/feeds/{feed_id}/pause", response_model=FeedActionResponse)
-def pause(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUser,
-          catalogue: Catalogue) -> FeedActionResponse:
-    result = in_transaction(session, lambda: pause_feed(session, feed_id=feed_id, user=user, reason=body.reason))
+def pause(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUser, catalogue: Catalogue,
+          identity: IdentityPort, notifier: RequestNotifier) -> FeedActionResponse:
+    def work() -> FeedPaused:
+        impact = judge(session, feed_id, FeedPausedChange(), names_from(identity))  # phase 7.23: who depends on it
+        paused = pause_feed(session, feed_id=feed_id, user=user, reason=body.reason)
+        settle_impact(session, impact, source=latest_status_event(session, feed_id), approved_by=user.id, notifier=notifier)
+        return paused
+
+    result = in_transaction(session, work)
     return FeedActionResponse(result=result, feed=_page(session, feed_id, catalogue))
 
 
@@ -521,13 +530,16 @@ def resume(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUse
 
 @router.delete("/feeds/{feed_id}", response_model=FeedDeleted)
 def remove_feed(feed_id: UUID, body: DeleteBody, session: DbSession, user: BackendUser, blobs: Blobs,
-                settings: AppSettings, notifier: RequestNotifier) -> FeedDeleted:
+                settings: AppSettings, notifier: RequestNotifier, identity: IdentityPort) -> FeedDeleted:
     def work() -> FeedDeleted:
         feed = FeedRepository(session).get(feed_id)  # FeedNotFound: 404
         if body.confirm_code != feed.code:
             raise CodeNotConfirmed(f"Type the feed's code, {feed.code}, to delete it")
-        return delete_feed(session, feed_id=feed_id, user=user, reason=body.reason, blob_store=blobs,
-                           dropzone_root=settings.dropzone_root, notifier=notifier)
+        impact = judge(session, feed_id, FeedDeletedChange(), names_from(identity))  # phase 7.23: read while the feed exists
+        deleted = delete_feed(session, feed_id=feed_id, user=user, reason=body.reason, blob_store=blobs,
+                              dropzone_root=settings.dropzone_root, notifier=notifier)
+        settle_impact(session, impact, source="deleted", approved_by=user.id, notifier=notifier)  # its own notice stays the one told
+        return deleted
 
     return in_transaction(session, work)
 
@@ -649,7 +661,21 @@ def decide(proposal_id: UUID, body: DecisionBody, session: DbSession, user: Anno
 def decide_proposal(session: Session, *, proposal_id: UUID, body: DecisionBody, user: User, identity: Identity,
                     notifier: Notifier, settings: Settings):
     """One person's decision on one configuration proposal, by its kind's own step function; the caller owns the
-    transaction. Also the onboarding workspace's item decision (phase 7.8, task 5.4), so the two never differ."""
+    transaction. Also the onboarding workspace's item decision (phase 7.8, task 5.4), so the two never differ.
+
+    Phase 7.23: an approval of a drift action, a mapping or a go-live on a feed that has a product records its impact and tells
+    each consumer once (core/steps/impact_notices.py). The impact is read before the decision, while the old mapping and the
+    previous go-live are still there; nothing is written for a rejection or when the proposal is not approved yet."""
+    names = names_from(identity)
+    impact = impact_before_decision(session, proposal_id, decision=body.decision, choice=body.choice, names=names)
+    result = _decide_by_kind(session, proposal_id=proposal_id, body=body, user=user, identity=identity, notifier=notifier,
+                             settings=settings)
+    settle_after_decision(session, impact, proposal_id, approved_by=user.id, notifier=notifier)
+    return result
+
+
+def _decide_by_kind(session: Session, *, proposal_id: UUID, body: DecisionBody, user: User, identity: Identity,
+                    notifier: Notifier, settings: Settings):
     kind = ProposalRepository(session).get(proposal_id).kind
     if kind == "glossary_element":
         if isinstance(body.choice, str):

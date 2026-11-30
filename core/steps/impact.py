@@ -246,6 +246,14 @@ def current_mapping_rows(session: Session, *, element_keys: set[str]) -> list[Ma
     return list(session.execute(latest).all())
 
 
+def all_current_mappings(session: Session) -> list[tuple[UUID, str, str]]:
+    """(feed id, source column, element key) of every feed column's latest mapping."""
+    newest = (select(MappingRow.feed_id, MappingRow.source_field, MappingRow.element_key)
+              .ext(distinct_on(MappingRow.feed_id, MappingRow.source_field))
+              .order_by(MappingRow.feed_id, MappingRow.source_field, MappingRow.version.desc()))
+    return [(f, s, e) for f, s, e in session.execute(newest)]
+
+
 def feed_dependencies(session: Session, feed_id: UUID, *, now: datetime | None, names: Names = str,
                       pattern_window_days: int = 90, pattern_min_loads: int = 3) -> FeedDependenciesResult:
     """Everything that depends on the feed. `now` is the end of the window the failure patterns read (the caller's clock)."""

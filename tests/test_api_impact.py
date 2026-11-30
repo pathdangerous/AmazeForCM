@@ -2,22 +2,13 @@
 
 import pytest
 
-from ports.config import Settings
-from tests.conftest import running_app
-from tests.impact_world import RILEY, world  # noqa: F401
+from tests.impact_world import RILEY, client, world  # noqa: F401
 
 pytestmark = pytest.mark.anyio
 
 STEWARD = {"X-Dev-User": "dev-data-steward"}
 CONSUMER = {"X-Dev-User": RILEY}
 BASE = "/api/amaze"
-
-
-@pytest.fixture
-async def client(world, migrated_engine):  # noqa: F811
-    world.session.commit()
-    async with running_app(engine=migrated_engine, settings=Settings(_env_file=None), session=world.session) as c:
-        yield c
 
 
 async def test_a_feeds_dependencies_are_served_with_people_named(world, client):

@@ -26,9 +26,20 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.orm import Session
 
-from apps.api.deps import backend_user, get_app_settings, get_db_session, glossary_owner_user
+from apps.api.deps import (
+    backend_user,
+    get_app_settings,
+    get_db_session,
+    get_identity_port,
+    get_request_notifier,
+    glossary_owner_user,
+)
+from apps.api.routers.impact import names_from
 from apps.api.routers.uploads import _body
 from apps.api.transactions import in_transaction, read
+from core.repositories.errors import ProposalNotFound
+from core.steps.impact_notices import judge, settle_impact
+from core.steps.impact_of import GlossaryImportUpdate
 from core.steps.glossary_upload import (
     FileRefused,
     ImportDecision,
@@ -43,11 +54,14 @@ from core.steps.glossary_upload import (
     upload_page,
 )
 from ports.config import Settings
-from ports.identity import User
+from ports.identity import Identity, User
+from ports.notify import Notifier
 
 router = APIRouter(prefix="/api/amaze/glossary", tags=["glossary upload"], dependencies=[Depends(backend_user)])
 
 DbSession = Annotated[Session, Depends(get_db_session)]
+IdentityPort = Annotated[Identity, Depends(get_identity_port)]
+RequestNotifier = Annotated[Notifier, Depends(get_request_notifier)]
 Owner = Annotated[User, Depends(glossary_owner_user)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 FileName = Annotated[str, StringConstraints(min_length=1, max_length=255)]
@@ -102,7 +116,22 @@ class DecisionResponse(BaseModel):
 
 
 @router.post("/imports/decision", response_model=DecisionResponse)
-def decide(body: DecisionBody, session: DbSession, user: Owner) -> DecisionResponse:
-    items = in_transaction(session, lambda: decide_imports(session, proposal_ids=body.proposal_ids, user=user,
-                                                           decision=body.decision, note=body.note))
-    return DecisionResponse(items=items)
+def decide(body: DecisionBody, session: DbSession, user: Owner, identity: IdentityPort,
+           notifier: RequestNotifier) -> DecisionResponse:
+    def work() -> list[ImportDecision]:
+        # phase 7.23: the impact of each row is read before it is decided (the element's current version is still there)
+        judged = {}
+        if body.decision == "approved":
+            for proposal_id in body.proposal_ids:
+                try:
+                    judged[proposal_id] = judge(session, None, GlossaryImportUpdate(proposal_id=proposal_id), names_from(identity))
+                except (ProposalNotFound, KeyError):  # unknown or not a file row: decide_imports names the refusal
+                    continue
+        decided = decide_imports(session, proposal_ids=body.proposal_ids, user=user, decision=body.decision, note=body.note)
+        for item in decided:
+            if item.outcome == "approved" and item.proposal_id in judged:
+                settle_impact(session, judged[item.proposal_id], source=str(item.proposal_id), approved_by=user.id,
+                              notifier=notifier)
+        return decided
+
+    return DecisionResponse(items=in_transaction(session, work))

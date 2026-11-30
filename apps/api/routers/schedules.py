@@ -13,15 +13,20 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from apps.api.deps import backend_team_user, backend_user, get_db_session
+from apps.api.deps import backend_team_user, backend_user, get_db_session, get_identity_port, get_request_notifier
+from apps.api.routers.impact import names_from
 from apps.api.transactions import in_transaction, read
 from core.domain.schedule import FeedSchedule, ScheduleInput
 from core.repositories.feeds import FeedRepository
 from core.repositories.schedules import FeedScheduleRepository
 from core.steps.deliveries import (DeliveriesOverview, DeliveriesResult, Window, deliveries_for_feed,
                                    deliveries_overview)
+from core.steps.impact_notices import judge, settle_impact
+from core.steps.impact_of import ScheduleChanged
 from core.steps.schedule import ScheduleResult, set_schedule
+from ports.identity import Identity
 from ports.identity.base import User
+from ports.notify import Notifier
 
 router = APIRouter(prefix="/api/amaze", tags=["schedules"], dependencies=[Depends(backend_user)])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -56,5 +61,14 @@ def get_overview(session: DbSession):
 
 @router.post("/feeds/{feed_id}/schedule", response_model=ScheduleResult)
 def change_schedule(feed_id: UUID, body: ScheduleInput, session: DbSession,
-                    user: Annotated[User, Depends(backend_team_user)]):
-    return in_transaction(session, lambda: set_schedule(session, feed_id=feed_id, schedule=body, user=user))
+                    user: Annotated[User, Depends(backend_team_user)], identity: Annotated[Identity, Depends(get_identity_port)],
+                    notifier: Annotated[Notifier, Depends(get_request_notifier)]):
+    def work():
+        # phase 7.23: who depends on the refresh, read before the new version is written
+        impact = judge(session, feed_id, ScheduleChanged(schedule=body), names_from(identity))
+        result = set_schedule(session, feed_id=feed_id, schedule=body, user=user)
+        if result.outcome == "schedule_set":
+            settle_impact(session, impact, source=f"schedule-v{result.schedule.version}", approved_by=user.id, notifier=notifier)
+        return result
+
+    return in_transaction(session, work)

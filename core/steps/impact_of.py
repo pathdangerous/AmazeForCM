@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.domain.impact import RANK, Severity
 from core.domain.product import Product
 from core.domain.schedule import ScheduleInput
 from core.repositories.configuration import MappingRepository, RuleRepository
@@ -44,8 +45,6 @@ from core.steps.impact import (
 )
 from core.steps.result import StepResult
 
-Severity = Literal["informational", "changed", "breaking"]
-RANK: dict[str, int] = {"informational": 0, "changed": 1, "breaking": 2}
 ElementField = Literal["name", "domain", "data_type", "definition", "unit", "aliases"]
 FIELD_SEVERITY: dict[str, Severity] = {"data_type": "breaking", "definition": "changed", "unit": "changed",
                                        "name": "informational", "domain": "informational", "aliases": "informational"}
@@ -177,6 +176,7 @@ class ImpactItem(BaseModel):
 
     change_kind: str
     summary: str
+    feed_id: UUID
     feed_code: str
     product_code: str
     product_name: str
@@ -379,7 +379,7 @@ def _feed_items(session: Session, feed_id: UUID, change: Change, names: Names) -
     if isinstance(effect, str):
         return effect
     severity = max([effect.severity, *(c.severity for c in effect.columns)], key=RANK.__getitem__)
-    return [ImpactItem(change_kind=change.kind, summary=effect.summary, feed_code=feed.code, product_code=product.code,
+    return [ImpactItem(change_kind=change.kind, summary=effect.summary, feed_id=feed_id, feed_code=feed.code, product_code=product.code,
                        product_name=product.name, severity=severity, columns=effect.columns,
                        consumers=_consumer_set(session, feed_id, product, names))]
 
@@ -426,7 +426,8 @@ def _element_items(session: Session, change: ElementVersionChanged | GlossaryImp
                                 effect=f"its {what} would change")
         items.append(ImpactItem(
             change_kind=change.kind, summary=f"{element.name}: its {what} would change in version {element.version + 1}.",
-            feed_code=feed.code, product_code=product.code, product_name=product.name, severity=severity, columns=[column],
+            feed_id=feed_id, feed_code=feed.code, product_code=product.code, product_name=product.name, severity=severity,
+            columns=[column],
             consumers=_consumer_set(session, feed_id, product, names)))
     return items or f"No product holds {element.name}, so no consumer has it."
 

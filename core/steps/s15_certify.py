@@ -29,6 +29,8 @@ from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.loads import LoadRepository
 from core.repositories.standard_records import StandardRecordRepository
+from core.steps.impact_notices import judge, settle_impact
+from core.steps.impact_of import ImpactFound, LoadHeld
 from core.steps.result import StepResult
 from core.steps.s12_arrival import consumers_of
 from ports.notify.base import Notifier
@@ -85,9 +87,12 @@ def _certify(session: Session, load: Load, threshold: Decimal, notifier: Notifie
     released = score >= threshold
     feed = FeedRepository(session).get(load.feed_id)
     warned: list[str] = []
+    impact = None
     if not released:
         registration = FeedRegistrationRepository(session).current(load.feed_id)  # 7.14: the owner is told too
-        warned = list(dict.fromkeys([*consumers_of(session, load.feed_id), *operations, *backend_team,
+        impact = judge(session, load.feed_id, LoadHeld())  # 7.23: who depends on the product this load was meant to refresh
+        affected = [u for i in (impact.items if isinstance(impact, ImpactFound) else []) for u in i.consumers.user_ids]
+        warned = list(dict.fromkeys([*consumers_of(session, load.feed_id), *affected, *operations, *backend_team,
                                      *([registration.owner_id] if registration else [])]))
     LoadCertificationRepository(session).add(
         load_id=load.id, feed_id=load.feed_id, rows=rows, flagged_rows=flagged, rule_counts=counts,
@@ -101,7 +106,10 @@ def _certify(session: Session, load: Load, threshold: Decimal, notifier: Notifie
     from core.steps.exceptions import load_exceptions  # 7.14: the open groups a person can resolve
 
     groups = load_exceptions(session, load.id, limit=1).total_groups
-    for person in warned:
+    # 7.23: a consumer of the feed's product is told by the product's name, once; the others get "Load held" as before
+    told = {p for s in settle_impact(session, impact, source=str(load.id), approved_by="system", notifier=notifier)
+            for p in s.told}
+    for person in (p for p in warned if p not in told):
         notifier.notify(recipient=person, subject=f"Load held: {feed.code}",
                         body=f"The scheduled load of {feed.code} scored {score} (threshold {threshold}): "
                              f"{flagged} of {rows} rows were flagged by a rule, in {groups} exception groups. It was "

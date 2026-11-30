@@ -775,6 +775,21 @@ async def test_load_now_commits_the_scheduled_load(own_schema, p6):
 
 
 @pytest.mark.anyio
+async def test_pausing_a_feed_with_a_product_commits_its_impact_record_and_the_consumers_notice(own_schema, p6):
+    """Phase 7.23, T4: the record and the notice a change with impact writes ride the endpoint's own commit."""
+    async with p6() as p:
+        waiting_requirement(own_schema, p.feed)
+        await go_live(p)
+        await call(p.client, f"feeds/{p.feed}/loads", {}, headers=OPAL)  # released: the product exists
+        paused = await call(p.client, f"feeds/{p.feed}/pause", {"reason": "The vendor moves."}, headers=DEVON)
+        assert paused["result"]["outcome"] == "paused"
+    assert committed(own_schema, "SELECT kind, severity, approved_by, product_code FROM impact_records") == [
+        ("feed_paused", "changed", "dev-data-owner", "syn_exchange_volumes")]
+    assert committed(own_schema, "SELECT subject FROM notifications WHERE recipient = 'dev-requester' "
+                                 "AND subject LIKE '%paused'") == [("Exchange daily volumes is paused",)]
+
+
+@pytest.mark.anyio
 async def test_the_daily_job_commits_the_scheduled_load(own_schema, p6):
     import asyncio
 

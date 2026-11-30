@@ -56,3 +56,14 @@ def world(db_session, glossary, tmp_path):
     assert deliver(w, w.second).run.load.status == "released"
     w.second_product = ProductRepository(db_session).for_feed(w.second.id)
     return w
+
+
+@pytest.fixture
+async def client(world, migrated_engine):
+    """The API on the world's own session (every request shares it and is rolled back with the test)."""
+    from ports.config import Settings
+    from tests.conftest import running_app
+
+    world.session.commit()
+    async with running_app(engine=migrated_engine, settings=Settings(_env_file=None), session=world.session) as c:
+        yield c

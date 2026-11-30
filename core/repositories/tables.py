@@ -36,6 +36,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from core.domain.consumer_request import ROUTING_OUTCOMES
 from core.domain.feed import CONNECTORS, FEED_STAGES
 from core.domain.glossary import DATA_TYPES
+from core.domain.impact import IMPACT_KINDS, SEVERITIES
 from core.domain.load import ARRIVAL_OUTCOMES, CERTIFICATION_OUTCOMES, LOAD_STATUSES
 from core.domain.mapping import GLOSSARY_RUN_REASONS, GLOSSARY_RUN_STATUSES
 from core.domain.onboarding import EVENT_NAMES, JOB_STATUSES, ONBOARDING_STEPS, RUN_MODES, SESSION_STATUSES
@@ -995,6 +996,38 @@ class DeliveryAlertRow(Base):
     feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     schedule_version: Mapped[int] = mapped_column(Integer)
+
+
+class ImpactRecordRow(Base):
+    """Phase 7.23: the impact of one change on one feed's product, who approved it, and (in `detail`) the items the panel showed
+    and the people told. One row per change and feed: change_key is unique, so a change tells each consumer once. Append-only,
+    with no foreign key (it outlives its feed). Migration 0041."""
+
+    __tablename__ = "impact_records"
+    __table_args__ = (
+        UniqueConstraint("change_key"),
+        CheckConstraint(_in("kind", IMPACT_KINDS), name="kind"),
+        CheckConstraint(_in("severity", SEVERITIES), name="severity"),
+        CheckConstraint("length(btrim(change_key)) > 0", name="change_key_present"),
+        CheckConstraint("length(btrim(feed_code)) > 0", name="feed_code_present"),
+        CheckConstraint("length(btrim(product_code)) > 0", name="product_code_present"),
+        CheckConstraint("length(btrim(approved_by)) > 0", name="approved_by_present"),
+        CheckConstraint("length(btrim(summary)) > 0", name="summary_present"),
+        CheckConstraint("jsonb_typeof(detail) = 'object'", name="detail_is_object"),
+        Index("ix_impact_records_feed_id", "feed_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    change_key: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    feed_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    feed_code: Mapped[str] = mapped_column(Text)
+    product_code: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(Text)
+    approved_by: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 
 class LoadStageRow(Base):

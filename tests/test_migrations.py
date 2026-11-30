@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0040"  # old: "0039" (phase 7.22 T3: column requests), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0041"  # old: "0040" (phase 7.22 T3: column requests), "0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -1595,3 +1595,57 @@ def test_0039_downgrade_refuses_while_a_schedule_exists(scratch_schema):
                                 "VALUES (:f, 1, 'recurring', 'daily', '07:00', 'dev-operator')"), {"f": feed})
     with pytest.raises(DBAPIError, match="migration 0039"):
         command.downgrade(config, "0038")
+
+
+def test_0041_adds_impact_records_and_one_event_name_and_downgrade_restores_0040(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0040")
+    before = _0040_state(engine)
+    command.upgrade(config, "0041")
+    with engine.connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+    up = _0040_state(engine)
+    assert "impact_records" in tables
+    assert "overlap_choice" in up["ck_onboarding_events_event"] and "overlap_choice" not in before["ck_onboarding_events_event"]
+    assert "glossary_requested" in up["ck_onboarding_events_event"]  # every earlier name stays
+    assert up["ck_glossary_runs_reason"] == before["ck_glossary_runs_reason"]  # nothing else changed
+    command.downgrade(config, "0040")
+    with engine.connect() as connection:
+        assert "impact_records" not in set(inspect(connection).get_table_names())
+    assert _0040_state(engine) == before
+    command.upgrade(config, "0041")
+    assert _0040_state(engine) == up
+
+
+def test_0041_downgrade_refuses_while_an_impact_record_exists(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0041")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO impact_records (change_key, kind, feed_id, feed_code, product_code, severity, approved_by, summary, "
+            "detail) VALUES ('feed_paused:x:1', 'feed_paused', gen_random_uuid(), 'syn_a', 'syn_a', 'changed', 'dev-operator', "
+            "'paused', '{}')"))
+    with pytest.raises(DBAPIError, match="migration 0041"):
+        command.downgrade(config, "0040")
+
+
+def test_0041_downgrade_refuses_while_an_overlap_choice_event_exists(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0041")
+    with engine.begin() as connection:
+        feed = connection.execute(text(
+            "INSERT INTO feeds (code, name, source_code, connector, source_ref) "
+            "VALUES ('syn_ovl_mig', 'Ovl', 'syn_ovl_mig', 'local_file', 'files/x.csv') RETURNING id")).scalar_one()
+        session = connection.execute(text(
+            "INSERT INTO onboarding_sessions (feed_id, current_step, step_states, created_by) VALUES "
+            "(:f, 'profile', CAST(:s AS jsonb), 'dev-operator') RETURNING id"),
+            {"f": feed, "s": '{"upload": "done", "profile": "ready", "glossary": "waiting", "mapping": "waiting", '
+                             '"transformations": "waiting", "rules": "waiting", "go_live": "waiting", '
+                             '"first_load": "waiting", "product_ready": "waiting"}'}).scalar_one()
+        connection.execute(text("INSERT INTO onboarding_events (session_id, step, event, actor) "
+                                "VALUES (:s, 'upload', 'overlap_choice', 'dev-operator')"), {"s": session})
+    with pytest.raises(DBAPIError, match="migration 0041"):
+        command.downgrade(config, "0040")

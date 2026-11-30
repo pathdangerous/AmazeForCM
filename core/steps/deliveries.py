@@ -35,6 +35,8 @@ from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.schedules import FeedScheduleRepository
 from core.repositories.tables import DeliveryAlertRow, FeedGoLiveRow, LoadCertificationRow, LoadRow
+from core.steps.impact_notices import judge, settle_impact
+from core.steps.impact_of import DeliveryMissing
 from core.steps.result import StepResult
 from core.steps.s12_arrival import LateAlert
 from ports.notify.base import Notifier
@@ -403,5 +405,8 @@ def record_missing_alerts(session: Session, *, feed_id: UUID, notifier: Notifier
         if owner:
             notifier.notify(recipient=owner, subject=f"Delivery missing: {feed.code}",
                             body=f"{detail} The feed's last released data stays available.", link=f"#/feed/{feed_id}")
+        # 7.23: the consumers of the product are told too, once for each missing delivery (the alert row is the once)
+        settle_impact(session, judge(session, feed_id, DeliveryMissing()), source=row.due_at.isoformat(), approved_by="system",
+                      notifier=notifier)
         sent.append(LateAlert(feed_id=feed_id, detail=detail))
     return sent
