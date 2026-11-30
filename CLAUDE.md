@@ -269,6 +269,15 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.24 (`docs/plans/phase-7.24.md`, **no migration**): **no model call is added.** `core/steps/exception_manager.py`
+  (`GET /api/amaze/exceptions`: one row per exception group of every held scheduled load; status `open`, `fix_proposed`,
+  `waiting_owner`, `referred_to_provider`, `resolved`, `rerun_held`, `rerun_released` from `group_status()`; typed `exceptions_found`,
+  `no_exceptions`, `feed_not_found`) and `monitoring.py` (`GET /api/amaze/monitoring?date=`: one row per registered feed, the
+  severity in the one function `severity_of()`; typed `monitoring_shown`, `no_registered_feeds`, `date_in_future`) only read. The
+  Exception manager's actions are the feed page's own endpoints (propose, bulk decision, rerun) called once per load by the page:
+  there is no server bulk endpoint and no new write, and the approver rules stay the server's. Both pages are
+  Overview -> Monitoring and Operate -> Exception manager; `#/feed/<id>/<section>` is the deep link. The severity fills are
+  `sev*` tokens in `theme.ts` (both apps byte-identical). Never turn a page's button into the check.
 - Phase 7.23 (`docs/plans/phase-7.23.md`, migration `0041`): **no model call anywhere.** `core/steps/impact.py` (dependencies of a
   feed or an element), `impact_of.py` (the impact of a pending change: product columns, consumers, severity `breaking`,
   `changed` or `informational`; typed `impact_found`, `no_impact`, `impact_target_not_found`) and `POST /api/amaze/impact` only

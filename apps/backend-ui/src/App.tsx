@@ -2,7 +2,9 @@ import { Anchor, NativeSelect, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
+import ExceptionManagerView from "./views/ExceptionManagerView";
 import FeedRegistryView from "./views/FeedRegistryView";
+import MonitoringView from "./views/MonitoringView";
 import FeedView from "./views/FeedView";
 import GlossaryView from "./views/GlossaryView";
 import NotificationsView, { useInbox } from "./views/NotificationsView";
@@ -21,6 +23,8 @@ import { choosePersona, initialUser, personaUsers, remember, personaLabel } from
 // Views, chosen by the URL hash (#/status). No router library (plan, assumption 17).
 const VIEWS = {
   overview: "Operations overview",
+  monitoring: "Monitoring",
+  exceptions: "Exception manager",
   onboardings: "Onboardings",
   feeds: "Feeds",
   glossary: "Glossary",
@@ -48,7 +52,7 @@ function onboardingFromHash(): string | null {
 }
 
 const NAV_OF: Record<View, keyof typeof VIEWS> = {
-  overview: "overview",
+  overview: "overview", monitoring: "monitoring", exceptions: "exceptions",
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
   glossary: "glossary", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
   settings: "settings",
@@ -65,10 +69,10 @@ function reportFromHash(): string | null {
 }
 
 const NAV_GROUPS: { label: string; items: (keyof typeof VIEWS)[] }[] = [
-  { label: "Overview", items: ["overview"] },
+  { label: "Overview", items: ["overview", "monitoring"] },
   { label: "Onboard", items: ["onboardings", "feeds"] },
   { label: "Govern", items: ["glossary"] },
-  { label: "Operate", items: ["status", "notifications", "settings"] },
+  { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
   { label: "Masters", items: [] },
   { label: "Insights", items: ["reports", "audit"] },
 ];
@@ -211,6 +215,8 @@ function App() {
         <RunBanner devUser={me ? selected : ""} refresh={`${view}/${feedId}/${changed}`} onChange={onChange}
                    canRun={!!me && (me.roles.includes("glossary_owner") || me.roles.includes("backend_team"))} />
         {view === "overview" && <OverviewView devUser={me ? selected : ""} />}
+        {view === "monitoring" && <MonitoringView devUser={me ? selected : ""} people={people} />}
+        {view === "exceptions" && <ExceptionManagerView devUser={me ? selected : ""} roles={me?.roles ?? []} people={people} />}
         {view === "audit" && <AuditView devUser={me ? selected : ""} />}
         {view === "settings" && <SettingsView devUser={me ? selected : ""} />}
         {view === "reports" && <ReportsView devUser={me ? selected : ""} roles={me?.roles ?? []} reportId={reportId} />}

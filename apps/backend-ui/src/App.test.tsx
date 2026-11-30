@@ -40,3 +40,21 @@ test("four-eyes off exposes exactly operator and requester", async () => {
   expect(assign).toHaveBeenCalledWith("/market/");
   expect(localStorage.getItem("amaze.devUser")).toBe("dev-requester");
 });
+
+test("phase 7.24: Monitoring is under Overview, the Exception manager under Operate, and each route opens its page", async () => {
+  stubFetch({ ...shellRoutes(), "GET /api/amaze/monitoring": { outcome: "no_registered_feeds" },
+    "GET /api/amaze/exceptions?page=1": { outcome: "no_exceptions", reason: "no_held_load_has_exceptions",
+      counts: { by_status: {}, by_feed: [], by_rule: [] } } });
+  window.location.hash = "#/monitoring";
+  renderWithTheme(<App />);
+  const nav = await screen.findByRole("navigation", { name: "Main" });
+  const groupOf = (name: string) => within(nav).getByRole("link", { name }).parentElement!.querySelector(".nav-group-label")!.textContent;
+  expect(groupOf("Monitoring")).toBe("Overview");
+  expect(groupOf("Exception manager")).toBe("Operate");
+  expect(await screen.findByRole("heading", { name: "Monitoring" })).toBeTruthy();
+  expect(within(nav).getByRole("link", { name: "Monitoring" }).getAttribute("aria-current")).toBe("page");
+  window.location.hash = "#/exceptions";
+  expect(await screen.findByRole("heading", { name: "Exception manager" })).toBeTruthy();
+  expect(within(nav).getByRole("link", { name: "Exception manager" }).getAttribute("aria-current")).toBe("page");
+  window.location.hash = "";
+});

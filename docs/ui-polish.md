@@ -89,3 +89,9 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Impact tab (phase 7.23) | The timeline shows the raw event name `overlap_choice` | Words and the feeds shown, like the other events | open |
 | backend-ui, Upload (phase 7.23) | "Open the existing product" opens the feed page; the product itself is in the other app | A link to the marketplace once its address is a setting | open |
 | consumer-ui, Notifications (phase 7.23) | A notice about a changed column and one about a late refresh look alike in the list | A small type chip: "Column changed", "Not refreshed" | open |
+| backend-ui, Exception manager (phase 7.24) | Propose fixes asks about every open group of each selected load, not only the selected groups (the page says so) | An optional `group_keys` on the propose endpoint, then a per-group button | open |
+| backend-ui, Exception manager (phase 7.24) | Approved fixes make a group resolved and the default list hides it, so a rerun is chosen from the resolved chip (a hint says so) | A "Rerun this load" shortcut on the results line of an approval | open |
+| backend-ui, Exception manager (phase 7.24) | The table has 13 columns and scrolls sideways on a phone | Cards below 768 px, with the status and the next decider on top | open |
+| backend-ui, Monitoring (phase 7.24) | The table has 11 columns and scrolls sideways on a phone; the alerts sit below it | Cards below 768 px; the alerts above the table on a phone | open |
+| backend-ui, Monitoring (phase 7.24) | Severity and delivery fills share three colours (red, amber, green are the 7.21 delivery pairs), so a red row with a red delivery cell reads as one block | A thin border on the severity badge, or a distinct red for severity | open |
+| backend-ui, Monitoring (phase 7.24) | A past day cannot be chosen from a calendar of days with a problem | A strip of the last 30 days coloured by the worst severity, as the Deliveries calendar | open |

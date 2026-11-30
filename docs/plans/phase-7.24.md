@@ -121,6 +121,22 @@ rule 7 (nothing is edited in place). **No guard is loosened or worked around.**
 A new "Propose fixes for these groups only" endpoint; a server bulk endpoint; paused feeds on Monitoring; time-travel of fix and
 drift states for a past day; notifying anyone from these pages; exporting; a schedule editor (the feed page's).
 
+## 3b. Outcome (what differs from the plan above)
+
+- **Added to T1 after T3 needed them:** `ManagedGroup` also carries `received_at` (its load's) and `group_state` (its own 7.14 state
+  before reruns), and `exception_manager.Lineage` is the one rerun-lineage helper both pages use; `exceptions.all_groups()` is the
+  public name of the former private `_all_groups()`. `tests/configured.certified_load()` takes an optional `arrival_detail`.
+- **Assumption 16:** the delivery status `not_due` was added (the owner's list has none for "no delivery was due that day").
+  A past day shows the schedule as it is now, not the version in force then.
+- **Found by the demo story, fixed in T5 (each with a failing test first):** the per-feed results vanished when the refreshed list
+  was empty; the buttons were enabled before the refreshed list had landed, so an action could run on rows that did not yet show
+  their new fixes; and resolved groups being hidden by default left the rerun without rows to select (a hint now says to choose the
+  resolved chip). The story's feed has four held loads, so "select all" reran four loads; two story assertions were relaxed to
+  "at least one" (held loads, audit rerun rows).
+- **The demo story no longer exercises the feed page's own Exceptions section end to end** (the manager does the same path); that
+  section keeps its component tests and the story opens it through the deep link.
+- No migration, no guard changed, no model call added. Q1 to Q3 were taken on their defaults.
+
 ## 4. Done when
 
 `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.24. Push `phase-7.24`; do not merge.

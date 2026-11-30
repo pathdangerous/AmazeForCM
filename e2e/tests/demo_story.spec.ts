@@ -244,24 +244,39 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(diff).toContainText("curated.sql");
   await expect(diff).toContainText("best_fcf");
 
-  // 7.14: version 2 was held (negative BEST_SALES). Exceptions: groups of flagged rows by rule and value pattern; the
-  // agent proposes one fix per group; the operator (steward and registered owner) approves the selected ones in bulk;
-  // the held file is rerun under the current configuration, as a new, recorded load (the held one stays held)
-  await page.goto(`${BACKEND}#/feed/${feedId}`);
-  const exceptions = page.getByTestId("section-exceptions");
-  await expect(exceptions).toBeVisible({ timeout: 30_000 });
-  await expect(exceptions.getByTestId("exceptions-summary")).toContainText("The load is held");
-  await exceptions.getByRole("button", { name: "Propose fixes" }).click();
-  await expect(exceptions.getByTestId("exceptions-message")).toContainText("Nothing changes until people decide them", { timeout: 60_000 });
-  await expect(exceptions.getByTestId("exception-fix").first()).toBeVisible();
-  const boxes = exceptions.locator('input[type="checkbox"]');
-  for (let i = 0, n = await boxes.count(); i < n; i++) await boxes.nth(i).check();
-  await exceptions.getByRole("button", { name: "Approve selected" }).click();
-  await expect(exceptions.getByTestId("exceptions-message")).toContainText("Approved for", { timeout: 60_000 });
-  await exceptions.getByLabel("Reason for the rerun").fill("The fixes are approved.");
-  await exceptions.getByRole("button", { name: "Rerun this load" }).click();
-  await expect(exceptions.getByTestId("rerun-result")).toBeVisible({ timeout: 120_000 });
-  await expect(exceptions.getByTestId("rerun-result")).toContainText("Rerun released: trust 97.1 (it was 88.6); 6 rows waived");
+  // 7.14 and 7.24: version 2 was held (negative BEST_SALES). Monitoring shows the feed red: its latest load is held. The
+  // Exception manager lists the groups of flagged rows (a rule and a value pattern) across feeds: filter by the feed, select
+  // all, Propose fixes (the agent proposes one per group), Approve selected fixes (the operator is steward and registered
+  // owner), then Rerun: the held file is run again under the current configuration as a new, recorded load (the held one
+  // stays held). Monitoring afterwards is no longer red.
+  await page.goto(`${BACKEND}#/monitoring`);
+  const watched = page.getByTestId(`monitoring-row-${FEED_CODE}`);
+  await expect(watched.getByTestId("severity")).toContainText("Red", { timeout: 30_000 });
+  await expect(watched).toContainText("Latest load held");
+  await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // this feed has held earlier deliveries too
+  await page.goto(`${BACKEND}#/exceptions`);
+  await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
+  const manager = page.getByTestId("manager-table");
+  await expect(manager).toContainText("best_sales_not_negative", { timeout: 30_000 });
+  const all = page.getByLabel("Select all groups on this page");
+  await all.check();
+  await page.getByRole("button", { name: "Propose fixes" }).click();
+  await expect(page.getByTestId("manager-results")).toContainText("Nothing changes until people decide them", { timeout: 60_000 });
+  await all.check();
+  await page.getByRole("button", { name: "Approve selected fixes" }).click();
+  await expect(page.getByTestId("manager-results")).toContainText("approved", { timeout: 60_000 });
+  await page.getByTestId("chip-status-resolved").click(); // approved fixes make a group resolved; the rerun is chosen from them
+  await expect(manager).toContainText("resolved", { timeout: 30_000 });
+  await all.check();
+  await page.getByLabel("Reason for the rerun").fill("The fixes are approved.");
+  await page.getByRole("button", { name: "Rerun held load" }).click();
+  await expect(page.getByTestId("manager-results")).toContainText("Rerun released: trust 97.1 (it was 88.6); 6 rows waived", { timeout: 120_000 });
+  await page.goto(`${BACKEND}#/monitoring`);
+  await expect(watched.getByTestId("severity")).not.toContainText("Red", { timeout: 30_000 }); // green, or amber if the delivery was late
+  await expect(watched).not.toContainText("Latest load held");
+  // the feed page's own Exceptions section is still there, and the deep link from Monitoring reaches it
+  await page.goto(`${BACKEND}#/feed/${feedId}/exceptions`);
+  await expect(page.getByTestId("section-exceptions")).toBeVisible({ timeout: 30_000 });
   await page.reload();
   await expect(page.getByTestId("section-loads").getByTestId("rerun-of").first()).toContainText("Rerun of load", { timeout: 30_000 });
 
@@ -350,7 +365,9 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await page.goto(`${BACKEND}#/audit`);
   const audit = page.getByTestId("audit");
   await expect(audit.getByTestId("audit-row").first()).toBeVisible({ timeout: 30_000 });
-  await expect(audit.getByTestId("audit-row").filter({ hasText: "rerun of load" })).toHaveCount(1);
+  // 7.24: the Exception manager's "select all" for the feed reran every held load of the feed that had a fix approved (this
+  // feed has held earlier deliveries too), each a recorded rerun: one or more rows, never none
+  await expect(audit.getByTestId("audit-row").filter({ hasText: "rerun of load" }).first()).toBeVisible();
   await expect(audit.getByTestId("audit-row").filter({ hasText: "(waiver)" }).first()).toBeVisible();
   await expect(audit.getByTestId("audit-row").filter({ hasText: /version \d+/ }).first()).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), audit.getByRole("button", { name: "Download CSV" }).click()]);

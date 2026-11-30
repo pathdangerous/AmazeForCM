@@ -53,6 +53,9 @@ export default function OverviewView({ devUser }: { devUser: string }) {
     <div className="page-heading">
       <div><div className="breadcrumbs">Home / Overview</div><h1>Operations overview</h1></div>
       <div className="page-actions">
+        <span data-testid="overview-links" style={{ display: "inline-flex", gap: 12 }}>
+          <a href="#/monitoring">Monitoring</a><a href="#/exceptions">Exception manager</a>
+        </span>
         <div role="group" aria-label="View" data-testid="overview-view">
           <button type="button" className="amz-button" aria-pressed={days === 1} onClick={() => setDays(1)}>Daily</button>
           <button type="button" className="amz-button" aria-pressed={days === 30} onClick={() => setDays(30)}>Monthly</button>
@@ -108,6 +111,7 @@ export default function OverviewView({ devUser }: { devUser: string }) {
           <div data-testid="overview-exceptions">
             <p>{`Exception fixes approved in the period: ${data.exceptions.by_agent} resolved by agent proposals, ${data.exceptions.by_hand} by hand.`}</p>
             <p>{`${data.exceptions.open} groups open, ${data.exceptions.waiting_for_owner} waiting for the data owner. Reruns: ${data.exceptions.reruns_released} released, ${data.exceptions.reruns_still_held} still held.`}</p>
+            <p><a href="#/exceptions">Open the Exception manager</a></p>
           </div>
         </SectionCard>}
         <DeliveriesRanking devUser={devUser} />

@@ -106,6 +106,7 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
   const [detail, setDetail] = useState<ManagedGroup | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false); // an action is done and the list is being read again: nothing on it is current
   const [results, setResults] = useState<Outcome[]>([]);
   const steward = roles.includes("data_steward");
   const decider = steward || roles.includes("data_owner");
@@ -122,7 +123,8 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
         setFeeds((old) => ({ ...old, ...Object.fromEntries(next.counts.by_feed.map((c) => [c.feed_id, c.feed_code])) }));
         setRules((old) => [...new Set([...old, ...next.counts.by_rule.map((c) => c.rule_key)])].sort());
       }
-    }).catch((err: unknown) => { if (live) setError(describeError(err)); });
+    }).catch((err: unknown) => { if (live) setError(describeError(err)); })
+      .finally(() => { if (live) setRefreshing(false); });
     return () => { live = false; };
   }, [devUser, filters, page, attempt]);
 
@@ -173,6 +175,7 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
     }
     setResults(out);
     setSelected({});
+    setRefreshing(true);
     setBusy(false);
     setAttempt((n) => n + 1);
   }
@@ -247,6 +250,15 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
               </Group>
             </div>
           )}
+          {results.length > 0 && ( // whatever the list says now: an action can leave it empty
+            <ul data-testid="manager-results" role="status" style={{ margin: "0 0 12px", paddingLeft: 30 }}>
+              {results.map((r) => (
+                <li key={r.loadId} data-testid="manager-result" data-ok={r.ok ? "true" : "false"}>
+                  <strong>{r.feed}</strong>: {r.text}
+                </li>
+              ))}
+            </ul>
+          )}
           {answer.outcome === "no_exceptions" && (
             <Text data-testid="manager-empty" mb="sm">
               {answer.reason === "no_held_load_has_exceptions" ? "No held load has exceptions. There is nothing to fix."
@@ -269,27 +281,21 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
                 </Text>
               </div>
               <Group gap="sm" px="sm" pb="sm" align="end">
-                {steward && <Button disabled={busy || chosen.length === 0} onClick={() => void run("propose")}>Propose fixes</Button>}
-                {decider && <Button disabled={busy || chosen.length === 0} onClick={() => void run("approve")}>Approve selected fixes</Button>}
+                {steward && <Button disabled={busy || refreshing || chosen.length === 0} onClick={() => void run("propose")}>Propose fixes</Button>}
+                {decider && <Button disabled={busy || refreshing || chosen.length === 0} onClick={() => void run("approve")}>Approve selected fixes</Button>}
                 {steward && (
                   <>
                     <TextInput label="Reason for the rerun" value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
-                    <Button variant="default" disabled={busy || chosen.length === 0 || !reason.trim()} onClick={() => void run("rerun")}>
+                    <Button variant="default" disabled={busy || refreshing || chosen.length === 0 || !reason.trim()} onClick={() => void run("rerun")}>
                       Rerun held load</Button>
+                    <Text size="sm" className="muted" data-testid="manager-rerun-hint">
+                      Approved fixes make a group resolved, and resolved groups are hidden: to rerun, choose the resolved chip and select its groups.
+                    </Text>
                   </>
                 )}
                 {!decider && <Text size="sm" className="muted" data-testid="manager-read-only">
                   Proposing fixes and rerunning is for a data steward; approving is for a data steward or the data owner.</Text>}
               </Group>
-              {results.length > 0 && (
-                <ul data-testid="manager-results" role="status" style={{ margin: "0 0 8px", paddingLeft: 30 }}>
-                  {results.map((r) => (
-                    <li key={r.loadId} data-testid="manager-result" data-ok={r.ok ? "true" : "false"}>
-                      <strong>{r.feed}</strong>: {r.text}
-                    </li>
-                  ))}
-                </ul>
-              )}
               <DataGrid rows={groups} columns={columns} rowKey={keyOf} pageSize={Math.max(25, groups.length)} filters={false}
                         showPagination={false} aria-label="Exception groups" data-testid="manager-table"
                         rowProps={(g) => ({

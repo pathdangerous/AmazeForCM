@@ -188,6 +188,7 @@ test("a rerun needs a reason and runs once per load, each with its typed outcome
   fireEvent.click(screen.getByLabelText("Select group g1 of BEST_SEC"));
   fireEvent.click(screen.getByLabelText("Select group g2 of BEST_FX"));
   const button = screen.getByRole("button", { name: "Rerun held load" });
+  expect(screen.getByTestId("manager-rerun-hint").textContent).toContain("choose the resolved chip");
   expect((button as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("Reason for the rerun"), { target: { value: "The fixes are approved." } });
   expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -198,6 +199,42 @@ test("a rerun needs a reason and runs once per load, each with its typed outcome
   const lines = screen.getAllByTestId("manager-result").map((n) => n.textContent ?? "");
   expect(lines[0]).toContain("Rerun released: trust 97.1 (it was 88.6); 6 rows waived.");
   expect(lines[1]).toContain("Nothing was resolved since the last rerun.");
+});
+
+test("the results of an action stay on screen when the list it leaves behind is empty", async () => {
+  const stub = show(STEWARD);
+  await screen.findByTestId("manager-group-l1-g1"); // the first read is over: from here on the list is empty
+  stub.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = String(input).startsWith("/api/amaze/exceptions")
+      ? { outcome: "no_exceptions", reason: "nothing_matches_the_filters", counts: counts() }
+      : init?.method === "POST" ? { result: { outcome: "rerun_released", load_id: "n1", trust_score: "97.1", previous_score: "88.6", waived_rows: 6 } } : {};
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  fireEvent.click(screen.getByLabelText("Select group g1 of BEST_SEC"));
+  fireEvent.change(screen.getByLabelText("Reason for the rerun"), { target: { value: "Fixed." } });
+  fireEvent.click(screen.getByRole("button", { name: "Rerun held load" }));
+  expect((await screen.findByTestId("manager-empty")).textContent).toContain("No group matches these filters");
+  expect(screen.getByTestId("manager-result").textContent).toContain("Rerun released: trust 97.1");
+});
+
+test("the buttons wait for the list to be read again after an action, so no action is taken on rows that are out of date", async () => {
+  const stub = show(STEWARD);
+  await screen.findByTestId("manager-group-l1-g1");
+  let release: () => void = () => undefined;
+  const later = new Promise<void>((resolve) => { release = resolve; });
+  stub.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).startsWith("/api/amaze/exceptions")) await later;
+    const body = String(input).startsWith("/api/amaze/exceptions") ? found(THREE)
+      : init?.method === "POST" ? { result: { outcome: "no_fix_proposed", log_id: null, no_fix: [] }, exceptions: {} } : {};
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  fireEvent.click(screen.getByLabelText("Select group g1 of BEST_SEC"));
+  fireEvent.click(screen.getByRole("button", { name: "Propose fixes" }));
+  await screen.findByTestId("manager-result"); // the answer is in; the list is still being read
+  fireEvent.click(screen.getByLabelText("Select group g1 of BEST_SEC"));
+  expect((screen.getByRole("button", { name: "Propose fixes" }) as HTMLButtonElement).disabled).toBe(true);
+  release();
+  await waitFor(() => expect((screen.getByRole("button", { name: "Propose fixes" }) as HTMLButtonElement).disabled).toBe(false));
 });
 
 test("each action is for the roles that may take it; the buttons are never the check", async () => {

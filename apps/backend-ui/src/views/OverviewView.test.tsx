@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderWithTheme, stubFetch } from "../test/fixtures";
 import OverviewView from "./OverviewView";
@@ -48,6 +48,18 @@ test("exception fixes are counted by agent and by hand, with the open groups and
   expect(box.textContent).toContain("3 resolved by agent proposals, 1 by hand");
   expect(box.textContent).toContain("2 groups open, 1 waiting for the data owner");
   expect(box.textContent).toContain("Reruns: 1 released, 2 still held");
+});
+
+test("phase 7.24: the overview links to Monitoring and to the Exception manager", async () => {
+  stubFetch({ "GET /api/amaze/overview?days=7": overview(7, { exceptions: { by_agent: 0, by_hand: 0, open: 2,
+    waiting_for_owner: 0, reruns_released: 0, reruns_still_held: 0 } }) });
+  renderWithTheme(<OverviewView devUser="dev-operator" />);
+  await screen.findByTestId("overview-exceptions");
+  const links = screen.getByTestId("overview-links");
+  expect(within(links).getByRole("link", { name: "Monitoring" }).getAttribute("href")).toBe("#/monitoring");
+  expect(within(links).getByRole("link", { name: "Exception manager" }).getAttribute("href")).toBe("#/exceptions");
+  expect(within(screen.getByTestId("overview-exceptions")).getByRole("link", { name: "Open the Exception manager" })
+    .getAttribute("href")).toBe("#/exceptions");
 });
 
 test("with no drift in the period it says so, and an older API answer without these fields shows no section", async () => {
