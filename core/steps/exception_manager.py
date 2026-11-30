@@ -83,6 +83,8 @@ class ManagedGroup(BaseModel):
     samples: list[SampleRow]
     first_seen: datetime
     age_days: int
+    received_at: datetime  # of the group's own load
+    group_state: GroupState  # the group's own state (7.14), before any rerun is taken into account
     status: ManagedStatus
     next_role: str | None  # who decides or acts next (assumption 6)
     next_person: str | None  # the registered owner, when the next role is data_owner
@@ -150,20 +152,42 @@ def _next(status: ManagedStatus, fix: GroupFixView | None, owner: str | None) ->
     return "data_steward", None
 
 
-def _descendants(children: dict[UUID, list[UUID]], load_id: UUID) -> list[UUID]:
-    found, todo = [], list(children.get(load_id, []))
-    while todo:
-        child = todo.pop()
-        found.append(child)
-        todo.extend(children.get(child, []))
-    return found
+class Lineage:
+    """The scheduled loads of some feeds and who reran whom (loads.rerun_of_load_id), read once."""
+
+    def __init__(self, session: Session, feed_ids: Sequence[UUID]):
+        self.loads = {row.id: row for row in session.execute(
+            select(LoadRow.id, LoadRow.rerun_of_load_id, LoadRow.received_at, LoadRow.status).where(LoadRow.feed_id.in_(feed_ids)))}
+        self.children: dict[UUID, list[UUID]] = defaultdict(list)
+        for load in self.loads.values():
+            if load.rerun_of_load_id is not None:
+                self.children[load.rerun_of_load_id].append(load.id)
+
+    def below(self, load_id: UUID) -> list[UUID]:
+        """Every load that reruns this one, and every rerun of those."""
+        found, todo = [], list(self.children.get(load_id, []))
+        while todo:
+            child = todo.pop()
+            found.append(child)
+            todo.extend(self.children.get(child, []))
+        return found
+
+    def root(self, load_id: UUID) -> UUID:
+        while self.loads[load_id].rerun_of_load_id is not None:
+            load_id = self.loads[load_id].rerun_of_load_id
+        return load_id
+
+    def released_by(self, load_id: UUID, as_of: datetime | None = None) -> bool:
+        """A rerun of the load (or of a rerun) was released, by `as_of` when given."""
+        return any(self.loads[i].status == "released" and (as_of is None or self.loads[i].received_at <= as_of)
+                   for i in self.below(load_id))
 
 
 def managed_groups(session: Session, *, now: datetime | None = None) -> list[ManagedGroup]:
     """Every exception group of every held scheduled load of a registered or paused feed, oldest first (assumptions 1, 2)."""
     now = now or datetime.now(UTC)
     held = session.execute(
-        select(LoadRow.id, LoadRow.feed_id, FeedRow.code)
+        select(LoadRow.id, LoadRow.feed_id, FeedRow.code, LoadRow.received_at)
         .join(FeedRow, FeedRow.id == LoadRow.feed_id)
         .where(LoadRow.status == "held", LoadRow.purpose == "scheduled", FeedRow.stage.in_(("registered", "paused")))
         .order_by(LoadRow.received_at, LoadRow.id)).all()
@@ -172,13 +196,7 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
     flagged = set(session.scalars(text("SELECT DISTINCT load_id FROM standard_records "
                                        "WHERE load_id = ANY(:loads) AND cardinality(flags) > 0"),
                                   {"loads": [h.id for h in held]}))
-    feed_ids = {h.feed_id for h in held}
-    loads = {row.id: row for row in session.execute(
-        select(LoadRow.id, LoadRow.rerun_of_load_id, LoadRow.received_at, LoadRow.status).where(LoadRow.feed_id.in_(feed_ids)))}
-    children: dict[UUID, list[UUID]] = defaultdict(list)
-    for load in loads.values():
-        if load.rerun_of_load_id is not None:
-            children[load.rerun_of_load_id].append(load.id)
+    lineage = Lineage(session, list({h.feed_id for h in held}))
     proposals = ProposalRepository(session)
     per_feed: dict[UUID, tuple[str | None, str | None, dict[str, UUID], int]] = {}
 
@@ -193,16 +211,13 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
         return per_feed[feed_id]
 
     out: list[ManagedGroup] = []
-    for load_id, feed_id, feed_code in held:
+    for load_id, feed_id, feed_code, received_at in held:
         if load_id not in flagged:
             continue
         owner, product_code, rules, consumers = about(feed_id)
-        below = [loads[i].status for i in _descendants(children, load_id)]
+        below = [lineage.loads[i].status for i in lineage.below(load_id)]
         released, still_held = "released" in below, "held" in below
-        root = load_id
-        while loads[root].rerun_of_load_id is not None:
-            root = loads[root].rerun_of_load_id
-        first_seen = loads[root].received_at
+        first_seen = lineage.loads[lineage.root(load_id)].received_at
         for group in all_groups(session, load_id):
             status = group_status(group.state, rerun_released=released, rerun_held=still_held)
             role, person = _next(status, group.fix, owner)
@@ -213,8 +228,9 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
                 load_id=load_id, feed_id=feed_id, feed_code=feed_code, product_code=product_code, rule_key=group.rule_key,
                 rule_id=rules.get(group.rule_key), description=group.description, elements=group.elements,
                 group_key=group.group_key, pattern=group.pattern, rows_flagged=group.exceptions, samples=group.samples,
-                first_seen=first_seen, age_days=max(0, (now - first_seen).days), status=status, next_role=role,
-                next_person=person, fix=group.fix, decisions=decisions, consumers=consumers))
+                first_seen=first_seen, age_days=max(0, (now - first_seen).days), status=status, group_state=group.state,
+                received_at=received_at, next_role=role, next_person=person, fix=group.fix, decisions=decisions,
+                consumers=consumers))
     out.sort(key=lambda g: (g.first_seen, -g.rows_flagged, g.feed_code, g.rule_key, g.pattern))
     return out
 

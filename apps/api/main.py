@@ -26,7 +26,8 @@ from apps.api.jobs import (
     register_report_job,
 )
 from apps.api.routers import (agent_settings, amaze, audit, consumer, dev_identity, exceptions, glossary_upload, health,
-                              impact, notifications, onboarding, overview, reports, rule_rows, schedules, uploads)
+                              impact, monitoring, notifications, onboarding, overview, reports, rule_rows, schedules,
+                              uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
 from ports.identity import get_identity
@@ -137,6 +138,7 @@ app.include_router(amaze.router)
 app.include_router(overview.router)
 app.include_router(agent_settings.router)
 app.include_router(exceptions.router)
+app.include_router(monitoring.router)
 app.include_router(rule_rows.router)
 app.include_router(impact.router)
 app.include_router(schedules.router)
