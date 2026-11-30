@@ -72,6 +72,28 @@ async def test_a_severity_change_is_committed(own_schema):
     assert committed(own_schema, "SELECT severity FROM defect_current") == [("critical",)]
 
 
+async def test_drafting_commits_the_logged_call_and_nothing_else(own_schema, tmp_path):
+    """Phase 7.25, T3: Agent.run() commits its call row in its own short transaction; the draft writes no defect and no proposal."""
+    from apps.api.deps import get_blob_store_port
+    from apps.api.main import app
+    from ports.db import get_sessionmaker
+    from ports.storage.local import LocalBlobStore
+    from tests.configured import certified_load, live_feed
+
+    with get_sessionmaker(own_schema)() as session:
+        feed = live_feed(session)
+        held = certified_load(session, feed, "held")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        app.dependency_overrides[get_blob_store_port] = lambda: LocalBlobStore(tmp_path / "blob")
+        drafted = await post(client, "defects/draft", {"source_kind": "held_load", "source_ref": str(held.id)})
+    assert drafted["outcome"] == "draft_ready"
+    assert committed(own_schema, "SELECT agent_name, prompt_id, prompt_version FROM proposal_log "
+                                 "WHERE agent_name = 'DefectDrafterAgent'") == [("DefectDrafterAgent", "defect_drafter", "v1")]
+    assert committed(own_schema, "SELECT (SELECT count(*) FROM defects), (SELECT count(*) FROM defect_events), "
+                                 "(SELECT count(*) FROM proposals WHERE proposal_log_id = :l)", l=drafted["log_id"]) == [(0, 0, 0)]
+
+
 async def test_reopening_a_defect_is_committed(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)

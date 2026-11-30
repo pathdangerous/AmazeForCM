@@ -195,6 +195,13 @@ def get_report_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_p
     return ReportSummariserAgent(provider=provider, blob_store=blob_store)  # phase 7.15
 
 
+def get_defect_drafter_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_port)],
+                             blob_store: Annotated[BlobStore, Depends(get_blob_store_port)]):
+    from agents.defect_drafter import DefectDrafterAgent
+
+    return DefectDrafterAgent(provider=provider, blob_store=blob_store)  # phase 7.25: drafts words, raises nothing
+
+
 def get_exception_fix_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_port)],
                             blob_store: Annotated[BlobStore, Depends(get_blob_store_port)]):
     from agents.exception_fix import ExceptionFixAgent

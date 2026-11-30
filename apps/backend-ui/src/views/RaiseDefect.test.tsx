@@ -91,6 +91,38 @@ test("a refusal by the API is shown in words", async () => {
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Not accepted: A defect needs a title"));
 });
 
+const DRAFT = "POST /api/amaze/defects/draft";
+
+test("Draft with the agent fills the title and description for the person to edit, and raises nothing", async () => {
+  const stub = stubFetch({ [DRAFT]: { outcome: "draft_ready", title: "Drafted title", description: "Drafted description.", log_id: "log1" } });
+  renderWithTheme(<RaiseDefect source={SOURCE} devUser="dev-backend-team" />);
+  fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));
+  fireEvent.click(screen.getByRole("button", { name: "Draft with the agent" }));
+  await waitFor(() => expect((screen.getByLabelText(/Title/) as HTMLInputElement).value).toBe("Drafted title"));
+  expect((screen.getByLabelText("What is wrong") as HTMLTextAreaElement).value).toBe("Drafted description.");
+  expect(screen.getByTestId("draft-note").textContent).toContain("the agent raises nothing");
+  const calls = stub.mock.calls.map(([u]) => String(u));
+  expect(calls).toEqual(["/api/amaze/defects/draft"]); // no raise
+  expect(JSON.parse(String(stub.mock.calls[0][1]!.body))).toEqual({ source_kind: "exception_group", source_ref: "f1|r|9.9" });
+  fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "My own title" } }); // the person edits it
+  expect((screen.getByLabelText(/Title/) as HTMLInputElement).value).toBe("My own title");
+});
+
+test("a draft the data cannot back says why and leaves the person's words alone", async () => {
+  stubFetch({ [DRAFT]: { outcome: "source_not_found", reason: "No held load of this feed has that group now." } });
+  renderWithTheme(<RaiseDefect source={SOURCE} devUser="dev-backend-team" />);
+  fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));
+  fireEvent.click(screen.getByRole("button", { name: "Draft with the agent" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("No held load of this feed");
+  expect((screen.getByLabelText(/Title/) as HTMLInputElement).value).toBe("r flags 2 rows of BEST_SEC");
+});
+
+test("a manual defect has no Draft button: there is no evidence to draft from", () => {
+  renderWithTheme(<RaiseDefect source={{ kind: "manual", ref: null, title: "" }} devUser="dev-backend-team" />);
+  fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));
+  expect(screen.queryByRole("button", { name: "Draft with the agent" })).toBeNull();
+});
+
 test("Cancel closes the dialog and a second opening starts from the suggestion again", () => {
   show({});
   fireEvent.click(screen.getByRole("button", { name: "Raise defect" }));

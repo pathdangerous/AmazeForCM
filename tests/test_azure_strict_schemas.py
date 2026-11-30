@@ -16,7 +16,7 @@ import pytest
 
 from ports.llm.azure_openai import response_format_for
 
-AGENT_MODULES = ("discovery_assistant", "exception_fix", "glossary_builder", "intent", "mapping", "profiler",
+AGENT_MODULES = ("defect_drafter", "discovery_assistant", "exception_fix", "glossary_builder", "intent", "mapping", "profiler",
                  "report_summariser", "review_summariser", "rule_recommender", "source_discovery", "table_extractor",
                  "transformation")
 SUPPORTED = {"type", "properties", "required", "additionalProperties", "items", "enum", "const", "anyOf", "$ref", "$defs",

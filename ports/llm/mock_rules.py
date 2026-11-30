@@ -478,6 +478,82 @@ def report_summariser(data: dict[str, Any]) -> dict[str, Any]:
     return {"narrative": " ".join(parts)}
 
 
+def _day(value: Any) -> str:
+    """The date of an ISO timestamp as the evidence holds it (2026-11-24T08:00:00+00:00 -> 2026-11-24)."""
+    return str(value)[:10]
+
+
+def _failures(ev: dict[str, Any]) -> list[str]:
+    """The log lines of the stages that failed, as the evidence holds them."""
+    return [line for s in ev.get("stages", []) if s.get("status") == "failed" for line in s.get("log", [])]
+
+
+def defect_drafter(data: dict[str, Any]) -> dict[str, Any]:
+    """Phase 7.25: the title and description of a defect, built only from the facts the evidence holds, so a figure the
+    evidence does not hold is never written."""
+    kind, feed, rule, ev = data["source_kind"], data.get("feed_code") or "the feed", data.get("rule_key"), data.get("evidence") or {}
+    facts: list[str] = []
+    if kind == "exception_group":
+        n, pattern = ev.get("rows_flagged"), ev.get("pattern")
+        title = f"{ev.get('rule_key') or rule} flags {_count(n, 'row')} of {feed} (pattern {pattern})"
+        if ev.get("description"):
+            facts.append(str(ev["description"]))
+        facts.append(f"{_count(n, 'row')} were flagged in the load received {_day(ev.get('received_at'))} "
+                     f"(code version {ev.get('code_version')}), value pattern {pattern}.")
+        facts.append(f"First seen {_day(ev.get('first_seen'))}, {_count(ev.get('age_days'), 'day')} ago.")
+        facts += [f"Sample row {s['row_number']}: " + ", ".join(f"{k}={v}" for k, v in s.get("values", {}).items())
+                  for s in ev.get("samples", [])[:2]]
+    elif kind in ("held_load", "failed_load"):
+        status = str(ev.get("status", "held")).replace("_", " ")
+        when = f" received {_day(ev['received_at'])}" if ev.get("received_at") else ""
+        title = (f"{feed}: the load{when} was {status}" if kind == "held_load"
+                 else f"{feed}: a load{when} failed at {ev.get('failed_stage')}")
+        facts.append(f"The load{when} is {status}.")
+        if ev.get("trust_score") is not None:
+            facts.append(f"At trust score {ev['trust_score']}, {ev.get('flagged_rows')} of {ev.get('rows')} rows were flagged.")
+        if ev.get("failure"):
+            facts.append(f"It failed at {ev.get('failed_stage')}: {ev['failure']}")
+        if ev.get("arrival_outcome"):
+            facts.append(f"Step 12 said {str(ev['arrival_outcome']).replace('_', ' ')}.")
+    elif kind == "pipeline_run":
+        outcome = str(ev.get("outcome", "")).replace("_", " ")
+        title = f"{feed}: the code pipeline {outcome}"
+        facts.append(f"The pipeline run {outcome}.")
+        facts += _failures(ev)
+    elif kind == "delivery":
+        if "missed" in ev:
+            title = f"{feed} missed {ev.get('count')} deliveries in {ev.get('window_days')} days"
+            facts.append(f"{_count(ev.get('count'), 'expected delivery').replace('deliverys', 'deliveries')} did not come in the last "
+                         f"{ev.get('window_days')} days: " + ", ".join(_day(m["due_at"]) for m in ev["missed"]) + ".")
+        else:
+            title = f"{feed}: the delivery due {_day(ev.get('due_at'))} was {ev.get('status')}"
+            facts.append(f"The delivery expected at {str(ev.get('due_at'))[:16].replace('T', ' ')} was {ev.get('status')} "
+                         f"(schedule version {ev.get('schedule_version')}, grace {ev.get('grace_minutes')} minutes).")
+    elif kind == "drift_finding":
+        finding = str(ev.get("finding", "")).replace("_", " ")
+        title = f"{feed}: {ev.get('column')}, {finding}"
+        facts.append(f"The latest drifted delivery of {feed} has a {finding}: {ev.get('column')}.")
+        if ev.get("was") is not None:
+            facts.append(f"It was {ev['was']} and is {ev.get('now')}.")
+    elif kind == "provider_referral":
+        title = f"{feed} sent {ev.get('rule_key') or rule} values the provider must correct (pattern {ev.get('pattern')})"
+        facts.append(f"Referred to the provider by {ev.get('decided_by')}: {ev.get('reason')}")
+    elif kind == "recurring_pattern":
+        title = f"{ev.get('rule_key') or rule} keeps failing in {feed} ({ev.get('dimension')} {ev.get('value')})"
+        facts.append(f"It failed in {ev.get('failing_loads')} of {ev.get('loads_in_window')} loads on the same "
+                     f"{str(ev.get('dimension', '')).replace('_', ' ')} ({ev.get('value')}).")
+        facts.append("Dates: " + ", ".join(str(d.get("received_on")) for d in ev.get("dates", [])) + ".")
+    elif kind == "rule_failure":
+        n = ev.get("consecutive_loads")
+        title = f"{ev.get('rule_key') or rule} fails in {feed}, {n} loads in a row"
+        facts.append(f"It failed {n} loads in a row.")
+        facts += [f"{x['received_on']}: {_count(x['flagged_rows'], 'row')} flagged." for x in ev.get("loads", [])]
+    else:
+        title = f"A data defect in {feed}"
+        facts.append(f"Entered by {ev.get('entered_by', 'a person')}.")
+    return {"title": title[:200], "description": " ".join(facts)[:4000]}
+
+
 RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "intent": intent,
     "source_discovery": source_discovery,
@@ -490,4 +566,5 @@ RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "transformation": transformation,
     "exception_fix": exception_fix,
     "report_summariser": report_summariser,
+    "defect_drafter": defect_drafter,
 }

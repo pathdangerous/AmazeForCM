@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from agents.defect_drafter import DefectDrafterAgent
 from agents.discovery_assistant import DiscoveryAssistant
 from agents.exception_fix import ExceptionFixAgent
 from agents.report_summariser import ReportSummariserAgent
@@ -28,6 +29,7 @@ from agents.rule_recommender import RuleRecommenderAgent
 from agents.source_discovery import SourceDiscoveryAgent
 from agents.table_extractor import TableExtractorAgent
 from agents.transformation import TransformationAgent
+from core.domain.defect_draft import DefectDraftInput
 from core.domain.exception_fix import ExceptionFixInput, GroupToFix
 from core.domain.report import ReportSummaryInput
 from core.domain.transformation import ColumnToTransform, TransformationInput
@@ -46,7 +48,7 @@ from tests.test_agent_table_extractor import extraction_input
 
 pytestmark = pytest.mark.live
 
-MAX_CALLS = 12
+MAX_CALLS = 13  # one case per agent: 12 before phase 7.25, then the DefectDrafterAgent
 SEED = Path(__file__).resolve().parents[2] / "fixtures" / "glossary" / "enterprise_glossary.json"
 GLOSSARY = [GlossaryElementDraft(**{k: e[k] for k in ("key", "name", "domain", "data_type", "definition", "aliases")})
             for e in json.loads(SEED.read_text(encoding="utf-8"))["elements"]]
@@ -80,7 +82,7 @@ def provider(blobs):
 
 def ask(provider, blobs, agent_cls, agent_input) -> LLMResult:
     """Render the agent's current prompt with this input and make one real call."""
-    assert len(calls) < MAX_CALLS, "the live module may make at most 12 model calls"
+    assert len(calls) < MAX_CALLS, f"the live module may make at most {MAX_CALLS} model calls"
     calls.append(agent_cls.prompt_id)
     prompt_id = agent_cls.prompt_id
     prompt = PromptLibrary().get(prompt_id)
@@ -194,6 +196,15 @@ def test_report_summariser(provider, blobs):
     ask(provider, blobs, ReportSummariserAgent, ReportSummaryInput(
         subject_role="data_steward", kind="daily",
         numbers={"loads": 2, "released": 1, "held": 1, "exceptions": 3, "feeds": [{"feed": "syn_live", "rows": 150}]}))
+
+
+def test_defect_drafter(provider, blobs):
+    ask(provider, blobs, DefectDrafterAgent, DefectDraftInput(
+        source_kind="exception_group", feed_code="syn_live", rule_key="volume_at_most_100000", element_key="volume",
+        evidence={"load_id": str(uuid.uuid4()), "received_at": "2026-11-24T08:00:00+00:00", "code_version": 1,
+                  "rule_key": "volume_at_most_100000", "description": "Volume is at most 100000.", "elements": ["volume"],
+                  "pattern": "9", "rows_flagged": 3, "samples": [{"row_number": 4, "values": {"volume": "200000"}}],
+                  "group_state": "open", "status": "open", "first_seen": "2026-11-24T08:00:00+00:00", "age_days": 2}))
 
 
 def test_transformation(provider, blobs):

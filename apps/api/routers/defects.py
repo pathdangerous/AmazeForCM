@@ -1,6 +1,7 @@
 """Phase 7.25: the defect repository (plan docs/plans/phase-7.25.md). Any backend role may act (assumption 8).
 
 POST /api/amaze/defects                  raise a defect on a source (T2)
+POST /api/amaze/defects/draft            the DefectDrafterAgent drafts the title and description; it raises nothing (T3)
 POST /api/amaze/defects/{id}/assign      assign it (an open defect also moves to assigned)
 POST /api/amaze/defects/{id}/status      move it along the lifecycle, end it, or name its duplicate
 POST /api/amaze/defects/{id}/comment     add a comment (any state)
@@ -20,12 +21,22 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from apps.api.deps import backend_user, get_app_settings, get_db_session, get_identity_port, get_request_notifier
-from apps.api.transactions import in_transaction
+from agents.defect_drafter import DefectDrafterAgent
+from apps.api.deps import (
+    backend_user,
+    get_app_settings,
+    get_db_session,
+    get_defect_drafter_agent,
+    get_identity_port,
+    get_request_notifier,
+)
+from apps.api.transactions import in_transaction, read
 from core.domain.defect import DefectSeverity, SourceKind
+from core.steps.defect_draft import DraftResult, defect_draft_input, draft_defect
 from core.steps.defects import (
     ChangeResult,
     RaiseResult,
+    SourceNotFound,
     assign_defect,
     comment_defect,
     move_defect,
@@ -43,6 +54,7 @@ Person = Annotated[User, Depends(backend_user)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 RequestNotifier = Annotated[Notifier, Depends(get_request_notifier)]
 People = Annotated[Identity, Depends(get_identity_port)]
+DrafterAgent = Annotated[DefectDrafterAgent, Depends(get_defect_drafter_agent)]
 
 
 class RaiseBody(BaseModel):
@@ -65,6 +77,24 @@ def raise_a_defect(body: RaiseBody, session: DbSession, user: Person, notifier: 
         session, user=user, source_kind=body.source_kind, source_ref=body.source_ref, title=body.title,
         description=body.description, severity=body.severity, feed=body.feed, rule_key=body.rule_key,
         element_key=body.element_key, notifier=notifier, settings=settings))
+
+
+class DraftBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_kind: SourceKind
+    source_ref: str
+
+
+@router.post("/defects/draft", response_model=DraftResult)
+def draft(body: DraftBody, session: DbSession, user: Person, agent: DrafterAgent, settings: AppSettings) -> DraftResult:
+    """T3: the DefectDrafterAgent drafts the title and description from the evidence. Read, end the transaction, call the model
+    (logged, no connection held), answer. It writes no defect: the person edits the words and presses Raise."""
+    prepared = read(session, lambda: defect_draft_input(session, source_kind=body.source_kind, source_ref=body.source_ref,
+                                                        settings=settings))
+    if isinstance(prepared, SourceNotFound):
+        return prepared
+    return draft_defect(session, agent=agent, agent_input=prepared)
 
 
 class AssignBody(BaseModel):

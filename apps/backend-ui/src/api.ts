@@ -945,6 +945,13 @@ export type RaiseBody = {
 };
 export const raiseDefect = (body: RaiseBody, devUser: string) => apiPost<RaiseAnswer>("/api/amaze/defects", body, devUser);
 
+// The DefectDrafterAgent drafts the words from the evidence; it raises nothing (plan, assumption 14).
+export type DraftAnswer =
+  | { outcome: "draft_ready"; title: string; description: string; log_id: string }
+  | { outcome: "source_not_found"; reason: string };
+export const draftDefect = (sourceKind: DefectSourceKind, sourceRef: string, devUser: string) =>
+  apiPost<DraftAnswer>("/api/amaze/defects/draft", { source_kind: sourceKind, source_ref: sourceRef }, devUser);
+
 // ---- phase 7.25: the one place that builds the ref of a source, so the page and the server agree (plan, assumption 2)
 export const defectRef = {
   group: (feedId: string, ruleKey: string, pattern: string) => `${feedId}|${ruleKey}|${pattern}`,

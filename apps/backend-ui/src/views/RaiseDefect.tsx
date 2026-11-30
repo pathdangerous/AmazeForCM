@@ -1,7 +1,8 @@
 import { Alert, Button, NativeSelect, Text, TextInput, Textarea } from "@mantine/core";
 import { useState } from "react";
 import {
-  DEFECT_SEVERITIES, describeError, raiseDefect, type Defect, type DefectSeverity, type DefectSourceKind, type RaiseAnswer,
+  DEFECT_SEVERITIES, describeError, draftDefect, raiseDefect, type Defect, type DefectSeverity, type DefectSourceKind,
+  type RaiseAnswer,
 } from "../api";
 
 // Phase 7.25: "Raise defect" beside a problem (plan docs/plans/phase-7.25.md, assumptions 9 and 10). A person presses Raise: the
@@ -20,8 +21,32 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<RaiseAnswer | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [drafted, setDrafted] = useState(false);
+  const [draftRefused, setDraftRefused] = useState<string | null>(null);
 
-  const close = () => { setOpen(false); setAnswer(null); setError(null); };
+  const close = () => { setOpen(false); setAnswer(null); setError(null); setDrafted(false); setDraftRefused(null); };
+  // The agent only writes the words (assumption 14): its text lands in the two fields for the person to edit, nothing is raised.
+  const draft = async () => {
+    if (source.ref === null) return;
+    setDrafting(true);
+    setError(null);
+    setDraftRefused(null);
+    try {
+      const got = await draftDefect(source.kind, source.ref, devUser);
+      if (got.outcome === "draft_ready") {
+        setTitle(got.title);
+        setDescription(got.description);
+        setDrafted(true);
+      } else {
+        setDraftRefused(got.reason);
+      }
+    } catch (err: unknown) {
+      setError(describeError(err));
+    } finally {
+      setDrafting(false);
+    }
+  };
   const raise = async () => {
     setBusy(true);
     setError(null);
@@ -49,6 +74,18 @@ export default function RaiseDefect({ source, devUser, onRaised, label = "Raise 
       <Text size="sm" className="muted" mb="xs">
         The evidence (rows, rule, counts, load, dates) is copied from the data when you press Raise. You write what is wrong.
       </Text>
+      {source.ref !== null && source.kind !== "manual" && !done && (
+        <Button size="xs" variant="default" mb="xs" disabled={drafting || busy} onClick={() => void draft()}>
+          {drafting ? "Drafting…" : "Draft with the agent"}
+        </Button>
+      )}
+      {drafted && (
+        <Text size="sm" className="muted" mb="xs" role="status" data-testid="draft-note">
+          Drafted by the DefectDrafterAgent from the evidence. Read it, change what is not right, then press Raise: the agent
+          raises nothing.
+        </Text>
+      )}
+      {draftRefused && <Alert role="alert" color="red" mb="xs">{draftRefused}</Alert>}
       <TextInput label="Title" value={title} maxLength={200} required disabled={done}
                  onChange={(e) => setTitle(e.currentTarget.value)} />
       <Textarea mt="xs" label="What is wrong" value={description} rows={4} maxLength={4000} disabled={done}
