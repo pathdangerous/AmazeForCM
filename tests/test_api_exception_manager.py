@@ -41,6 +41,12 @@ async def test_the_filters_and_the_typed_answers(world, client):
     assert only.json()["total"] == 1
     older = await client.get("/api/amaze/exceptions", headers=STEWARD, params={"age": 0})  # more than 0 days: none
     assert older.json() == {**older.json(), "outcome": "no_exceptions", "reason": "nothing_matches_the_filters"}
+    load = (await client.get("/api/amaze/exceptions", headers=STEWARD)).json()["counts"]["by_load"]
+    assert len(load) == 1 and load[0]["groups"] == 3 and load[0]["feed_code"] == "syn_exceptions" and load[0]["version"] >= 1
+    by_load = await client.get("/api/amaze/exceptions", headers=STEWARD, params={"load": load[0]["load_id"]})
+    assert by_load.json()["total"] == 3
+    other = await client.get("/api/amaze/exceptions", headers=STEWARD, params={"load": "00000000-0000-4000-8000-000000000000"})
+    assert other.json()["reason"] == "nothing_matches_the_filters"
     unknown = await client.get("/api/amaze/exceptions", headers=STEWARD, params={"feed": "no_such_feed"})
     assert unknown.status_code == 200 and unknown.json() == {"outcome": "feed_not_found", "feed": "no_such_feed"}
     assert (await client.get("/api/amaze/exceptions", headers=STEWARD, params={"status": "bogus"})).status_code == 422

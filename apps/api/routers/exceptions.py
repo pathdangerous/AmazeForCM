@@ -55,9 +55,10 @@ RequestNotifier = Annotated[Notifier, Depends(get_request_notifier)]
 @router.get("/exceptions", response_model=ExceptionsResult)
 def exception_manager(session: DbSession, feed: str | None = None, rule: str | None = None,
                       status: ManagedStatus | None = None, age: Annotated[int | None, Query(ge=0)] = None,
-                      page: Annotated[int, Query(ge=1)] = 1) -> ExceptionsResult:
+                      page: Annotated[int, Query(ge=1)] = 1, load: str | None = None) -> ExceptionsResult:
     """Phase 7.24: every exception group of every held load, across feeds (read only; the page's actions are the endpoints below)."""
-    return read(session, lambda: list_exceptions(session, feed=feed, rule=rule, status=status, age=age, page=page))
+    return read(session, lambda: list_exceptions(session, feed=feed, rule=rule, status=status, age=age, page=page,
+                                                     load=load))
 
 
 @router.get("/loads/{load_id}/exceptions", response_model=LoadExceptions)

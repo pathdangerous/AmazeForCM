@@ -187,6 +187,21 @@ def test_filters_by_feed_id_or_code_by_rule_and_by_status(world):
     assert answer.counts.by_status["open"] == 4  # the chips stay whole whatever the status filter
 
 
+def test_a_load_filter_lists_one_held_loads_groups_and_names_each_load(world):
+    own, other, second = two_feeds(world)
+    both = listed(world)
+    loads = {c.load_id: c for c in both.counts.by_load}
+    assert set(loads) == {own.id, second.id}
+    assert loads[own.id].feed_code == "syn_exceptions" and loads[own.id].groups == 3 and loads[own.id].version >= 1
+    assert loads[own.id].received_at == own.received_at
+    one = listed(world, load=str(second.id))
+    assert {g.load_id for g in one.groups} == {second.id} and len(one.groups) == 1
+    assert [c.load_id for c in one.counts.by_load] == [second.id]
+    answer = list_exceptions(world.session, load="00000000-0000-4000-8000-000000000000")
+    assert isinstance(answer, NoExceptions) and answer.reason == "nothing_matches_the_filters"
+    assert isinstance(list_exceptions(world.session, load="not-a-uuid"), NoExceptions)
+
+
 def test_the_counts_are_by_status_by_feed_and_by_rule(world):
     own, other, second = two_feeds(world)
     counts = listed(world).counts

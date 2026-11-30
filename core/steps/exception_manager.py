@@ -29,7 +29,7 @@ from core.repositories.configuration import RuleRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.products import ProductRepository
 from core.repositories.proposals import ProposalRepository
-from core.repositories.tables import FeedRow, LoadRow
+from core.repositories.tables import FeedGoLiveRow, FeedRow, LoadRow
 from core.steps.exceptions import GroupFixView, GroupState, SampleRow, all_groups
 from core.steps.impact import consumers_of_feed
 from core.steps.result import StepResult
@@ -84,6 +84,7 @@ class ManagedGroup(BaseModel):
     first_seen: datetime
     age_days: int
     received_at: datetime  # of the group's own load
+    load_version: int | None  # the go-live (code) version the load ran under
     group_state: GroupState  # the group's own state (7.14), before any rerun is taken into account
     status: ManagedStatus
     next_role: str | None  # who decides or acts next (assumption 6)
@@ -108,12 +109,25 @@ class RuleCount(BaseModel):
     groups: int
 
 
+class LoadCount(BaseModel):
+    """A held load of the list, named for the Load filter: its feed, when it was received, its version."""
+
+    model_config = ConfigDict(frozen=True)
+
+    load_id: UUID
+    feed_code: str
+    received_at: datetime
+    version: int | None
+    groups: int
+
+
 class Counts(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     by_status: dict[str, int]
     by_feed: list[FeedCount]
     by_rule: list[RuleCount]
+    by_load: list[LoadCount] = []
 
 
 class ExceptionsFound(StepResult):
@@ -187,8 +201,9 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
     """Every exception group of every held scheduled load of a registered or paused feed, oldest first (assumptions 1, 2)."""
     now = now or datetime.now(UTC)
     held = session.execute(
-        select(LoadRow.id, LoadRow.feed_id, FeedRow.code, LoadRow.received_at)
+        select(LoadRow.id, LoadRow.feed_id, FeedRow.code, LoadRow.received_at, FeedGoLiveRow.version)
         .join(FeedRow, FeedRow.id == LoadRow.feed_id)
+        .outerjoin(FeedGoLiveRow, FeedGoLiveRow.id == LoadRow.go_live_id)
         .where(LoadRow.status == "held", LoadRow.purpose == "scheduled", FeedRow.stage.in_(("registered", "paused")))
         .order_by(LoadRow.received_at, LoadRow.id)).all()
     if not held:
@@ -211,7 +226,7 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
         return per_feed[feed_id]
 
     out: list[ManagedGroup] = []
-    for load_id, feed_id, feed_code, received_at in held:
+    for load_id, feed_id, feed_code, received_at, version in held:
         if load_id not in flagged:
             continue
         owner, product_code, rules, consumers = about(feed_id)
@@ -229,7 +244,7 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
                 rule_id=rules.get(group.rule_key), description=group.description, elements=group.elements,
                 group_key=group.group_key, pattern=group.pattern, rows_flagged=group.exceptions, samples=group.samples,
                 first_seen=first_seen, age_days=max(0, (now - first_seen).days), status=status, group_state=group.state,
-                received_at=received_at, next_role=role, next_person=person, fix=group.fix, decisions=decisions,
+                received_at=received_at, load_version=version, next_role=role, next_person=person, fix=group.fix, decisions=decisions,
                 consumers=consumers))
     out.sort(key=lambda g: (g.first_seen, -g.rows_flagged, g.feed_code, g.rule_key, g.pattern))
     return out
@@ -248,19 +263,24 @@ def _counts(in_scope: Sequence[ManagedGroup], shown: Sequence[ManagedGroup]) -> 
         by_status[g.status] += 1
     by_feed: dict[UUID, FeedCount] = {}
     by_rule: dict[str, int] = defaultdict(int)
+    by_load: dict[UUID, LoadCount] = {}
     for g in shown:
         by_feed.setdefault(g.feed_id, FeedCount(feed_id=g.feed_id, feed_code=g.feed_code, groups=0))
         by_feed[g.feed_id] = by_feed[g.feed_id].model_copy(update={"groups": by_feed[g.feed_id].groups + 1})
         by_rule[g.rule_key] += 1
+        seen = by_load.get(g.load_id)
+        by_load[g.load_id] = LoadCount(load_id=g.load_id, feed_code=g.feed_code, received_at=g.received_at,
+                                       version=g.load_version, groups=(seen.groups if seen else 0) + 1)
     return Counts(by_status=by_status, by_feed=sorted(by_feed.values(), key=lambda c: (-c.groups, c.feed_code)),
+                  by_load=sorted(by_load.values(), key=lambda c: (c.received_at, str(c.load_id))),
                   by_rule=[RuleCount(rule_key=k, groups=n) for k, n in sorted(by_rule.items(), key=lambda kv: (-kv[1], kv[0]))])
 
 
 def list_exceptions(session: Session, *, feed: str | None = None, rule: str | None = None,
                     status: ManagedStatus | None = None, age: int | None = None, page: int = 1,
-                    now: datetime | None = None) -> ExceptionsResult:
-    """Read only. `feed` is a feed id or code, `rule` a rule key, `age` whole days (more than). With no `status` the closed
-    statuses are left out of the list (assumption 4)."""
+                    now: datetime | None = None, load: str | None = None) -> ExceptionsResult:
+    """Read only. `feed` is a feed id or code, `rule` a rule key, `age` whole days (more than), `load` one held load's id (a
+    load that is not one matches nothing). With no `status` the closed statuses are left out of the list (assumption 4)."""
     now = now or datetime.now(UTC)
     feed_id = None
     if feed is not None:
@@ -269,7 +289,7 @@ def list_exceptions(session: Session, *, feed: str | None = None, rule: str | No
             return FeedNotFound(feed=feed)
     everything = managed_groups(session, now=now)
     in_scope = [g for g in everything if (feed_id is None or g.feed_id == feed_id) and (rule is None or g.rule_key == rule)
-                and (age is None or g.age_days > age)]
+                and (age is None or g.age_days > age) and (load is None or str(g.load_id) == load)]
     shown = [g for g in in_scope if (g.status == status if status is not None else g.status not in CLOSED_STATUSES)]
     counts = _counts(in_scope, shown)
     if not everything:
