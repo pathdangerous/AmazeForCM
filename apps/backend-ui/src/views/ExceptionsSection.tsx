@@ -14,7 +14,7 @@ import { formatWhen } from "../theme";
 const ACTION: Record<string, string> = { waive: "Waive", refer: "Refer to the provider", transformation: "Transformation" };
 const ROLE: Record<string, string> = { data_steward: "the data steward", data_owner: "the data owner" };
 
-function sample(values: Record<string, unknown>, elements: string[]): string {
+export function sample(values: Record<string, unknown>, elements: string[]): string {
   const keys = elements.length > 0 ? elements : Object.keys(values);
   return keys.map((k) => `${k}=${values[k] === null || values[k] === undefined ? "" : String(values[k])}`).join(", ");
 }
@@ -33,7 +33,7 @@ function FixText({ fix }: { fix: GroupFix }) {
 }
 
 // The rerun's typed result, in words (plan, 2.6).
-function rerunWords(r: RerunResult): string {
+export function rerunWords(r: RerunResult): string {
   switch (r.outcome) {
     case "rerun_released": return `Rerun released: trust ${r.trust_score} (it was ${r.previous_score ?? "-"}); ${r.waived_rows ?? 0} rows waived.`;
     case "rerun_still_held": return `Rerun still held: trust ${r.trust_score} (it was ${r.previous_score ?? "-"}); ${r.open_groups ?? 0} groups still flag rows.`;

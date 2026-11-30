@@ -164,6 +164,37 @@ export const getFeedExceptions = (feedId: string, devUser: string) =>
   apiGet<LoadExceptionCounts[]>(`/api/amaze/feeds/${feedId}/exceptions`, devUser);
 export const getLoadExceptions = (loadId: string, devUser: string, offset = 0) =>
   apiGet<LoadExceptions>(`/api/amaze/loads/${loadId}/exceptions?offset=${offset}`, devUser);
+// ---- phase 7.24: the Exception manager (every group of every held load, across feeds; read only)
+export type ManagedStatus = "open" | "fix_proposed" | "waiting_owner" | "referred_to_provider" | "resolved" | "rerun_held"
+  | "rerun_released";
+export const MANAGED_STATUSES: ManagedStatus[] = ["open", "fix_proposed", "waiting_owner", "referred_to_provider", "resolved",
+  "rerun_held", "rerun_released"];
+export type ManagedDecision = { step: number; role: string; decided_by: string; decision: string; note: string | null; at: string };
+export type ManagedGroup = {
+  load_id: string; feed_id: string; feed_code: string; product_code: string | null; rule_key: string; rule_id: string | null;
+  description: string | null; elements: string[]; group_key: string; pattern: string; rows_flagged: number;
+  samples: ExceptionSample[]; first_seen: string; age_days: number; status: ManagedStatus; next_role: string | null;
+  next_person: string | null; fix: GroupFix | null; decisions: ManagedDecision[]; consumers: number;
+};
+export type ManagerCounts = {
+  by_status: Record<string, number>; by_feed: { feed_id: string; feed_code: string; groups: number }[];
+  by_rule: { rule_key: string; groups: number }[];
+};
+export type ExceptionManagerAnswer =
+  | { outcome: "exceptions_found"; page: number; page_size: number; total: number; as_of: string; groups: ManagedGroup[]; counts: ManagerCounts }
+  | { outcome: "no_exceptions"; reason: "no_held_load_has_exceptions" | "nothing_matches_the_filters"; counts: ManagerCounts }
+  | { outcome: "feed_not_found"; feed: string };
+export type ManagerFilters = { feed: string; rule: string; status: ManagedStatus | ""; age: string };
+export function getExceptionManager(filters: ManagerFilters, page: number, devUser: string) {
+  const query = new URLSearchParams();
+  if (filters.feed) query.set("feed", filters.feed);
+  if (filters.rule) query.set("rule", filters.rule);
+  if (filters.status) query.set("status", filters.status);
+  if (filters.age.trim() !== "" && Number.isInteger(Number(filters.age)) && Number(filters.age) >= 0) query.set("age", filters.age.trim());
+  query.set("page", String(page));
+  return apiGet<ExceptionManagerAnswer>(`/api/amaze/exceptions?${query}`, devUser);
+}
+
 // ---- phase 7.15: reports (numbers counted by code; the narrative is separate) and the audit view
 export type ReportRowT = { id: string; created_at: string; kind: "daily" | "monthly"; subject_id: string;
   subject_role: "data_owner" | "data_steward"; period_start: string; period_end: string; version: number;
@@ -225,11 +256,12 @@ export type RerunResult = { outcome: string; load_id: string; reason?: string; d
   trust_score?: string; previous_score?: string | null; waived_rows?: number; open_groups?: number };
 export const decideExceptionGroups = (loadId: string, body: { group_keys: string[]; decision: "approved" | "rejected";
   note?: string }, devUser: string) =>
-  apiPost<{ result: { outcome: string }; exceptions: LoadExceptions }>(`/api/amaze/loads/${loadId}/exceptions/decision`, body, devUser);
+  apiPost<{ result: { outcome: string; decided?: { group_key: string; state: string }[] }; exceptions: LoadExceptions }>(
+    `/api/amaze/loads/${loadId}/exceptions/decision`, body, devUser);
 export const rerunHeldLoad = (loadId: string, reason: string, devUser: string) =>
   apiPost<{ result: RerunResult }>(`/api/amaze/loads/${loadId}/rerun`, { reason }, devUser);
 export const proposeExceptionFixes =(loadId: string, devUser: string) =>
-  apiPost<{ result: { outcome: string; no_fix: { group_key: string; reason: string }[] }; exceptions: LoadExceptions }>(
+  apiPost<{ result: { outcome: string; proposal_ids?: string[]; no_fix: { group_key: string; reason: string }[] }; exceptions: LoadExceptions }>(
     `/api/amaze/loads/${loadId}/exceptions/propose`, {}, devUser);
 export const addExceptionFix = (loadId: string, body: { group_key: string; action: string; reason: string;
   steps?: Record<string, unknown>[] }, devUser: string) =>
