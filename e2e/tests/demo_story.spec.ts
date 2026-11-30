@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { BACKEND, CONSUMER, FEED_CODE, REPO, RILEY, signIn, upload, walk, type StepHooks } from "../operator_flow";
+import { BACKEND, CONSUMER, FEED_CODE, FILE, REPO, RILEY, signIn, upload, walk, type StepHooks } from "../operator_flow";
 
 // The demo (docs/demo.md), as one story. Phase 7.22: version 1 is onboarded step by step (no Run all agents), with
 // Approve all confident on the glossary step. Phase 7.12, as before: upload version 1, profile and actions, a rule added
@@ -129,6 +129,10 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   expect(seeded).toContain("demo history: 20 days loaded"); // 7.21: one weekday the source did not answer
   expect(seeded).toContain("2 came late, 1 day with no delivery");
 
+  // 7.23: Riley is a consumer of the product (the owner granted access), so a change that touches it reaches Riley's bell.
+  // The grant is an append-only event, recorded through the repository like the history above.
+  expect(execFileSync(PYTHON, ["-m", "e2e.demo_consumer", FEED_CODE], { cwd: REPO, encoding: "utf-8" })).toContain("granted dev-requester");
+
   // 7.21: the Deliveries tab of the feed, answered at Create the feed as "Recurring, business days, 07:00, 60 min grace".
   // The files came at 07:20 (on time), one weekday nothing came (missing), two came at 10:30 (late), and the weekend files
   // are "unexpected": nothing is due on a weekend.
@@ -181,8 +185,24 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   // the type change and the rule that flags more rows are in the report too, each with its action
   await expect(drift.getByTestId("drift-report")).toContainText("BEST_DPS DOUBLE to VARCHAR");
   await expect(drift.getByTestId("drift-report")).toContainText("best_sales_not_negative");
-  await expect(drift.getByTestId("drift-actions").locator("li").filter({ hasText: "accept type change" })).toBeVisible();
+  const typeChange = drift.getByTestId("drift-actions").locator("li").filter({ hasText: "accept type change" });
+  await expect(typeChange).toBeVisible();
   await expect(drift.getByTestId("drift-actions").locator("li").filter({ hasText: "review rule" })).toBeVisible();
+
+  // 7.23: before the type change is accepted the Impact panel says what depends on BEST_DPS. It is breaking for the product
+  // Riley has, so Select waits for "I have seen the impact"; the new column above was informational and needed no tick.
+  const impact = typeChange.getByTestId("impact-panel");
+  await expect(impact).toBeVisible({ timeout: 30_000 });
+  await expect(impact).toHaveAttribute("data-severity", "breaking");
+  await expect(impact).toContainText("Breaking"); // the word, not only the fill
+  await expect(impact).toContainText("BEST_DPS");
+  await expect(impact).toContainText("Riley Requester");
+  const accept = typeChange.getByRole("button", { name: "Select" });
+  await expect(accept).toBeDisabled();
+  await typeChange.getByTestId("impact-seen").check();
+  await expect(accept).toBeEnabled();
+  await accept.click();
+  await expect(typeChange).toContainText("selected");
 
   // the update, all on screen: the glossary owner approves BEST_FCF's element (Glossary tab) ...
   await page.goto(`${BACKEND}#/glossary`);
@@ -256,6 +276,14 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   const header = (await riley.getByTestId("product-preview").getByRole("columnheader").allTextContents()).map((t) => t.toLowerCase());
   expect(header.findIndex((t) => /best[ _]?fcf/.test(t))).toBeGreaterThan(0);
 
+  // 7.23: Riley's bell. Accepting the type change told Riley once, by the product and the column; version 2 held for its
+  // exceptions, so Riley was told the product was not refreshed. (The requests and the grant make Riley a consumer once.)
+  await riley.goto(`${CONSUMER}#/notifications`);
+  const notices = riley.getByTestId("notifications");
+  await expect(notices).toContainText(/BEST_DPS in .* changed type/, { timeout: 30_000 });
+  await expect(notices.getByTestId("notification").filter({ hasText: "changed type" })).toHaveCount(1);
+  await expect(notices).toContainText(/was not refreshed today/);
+
   // 7.19, part A: the glossary owner uploads a file of elements (fixtures/glossary/sample_upload.csv). Every row is labelled,
   // a proposal is written for the new and the update rows only (the other four have no checkbox), the owner approves the
   // two with one click, and the element is in the glossary: the base for the next feed's auto-mapping.
@@ -289,6 +317,13 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(page.getByTestId("add-element-result")).toContainText("waits for the glossary owner", { timeout: 30_000 });
   await expect(page.getByTestId("glossary-upload-row")).toHaveCount(1, { timeout: 30_000 });
   await page.getByLabel("Select all pending rows").check();
+  // 7.23: BEST_ROE is already a column of the product (it was requested while onboarding), so this "new" element is an update of
+  // it, and changing its data type is breaking for the product's consumers: the panel says so and asks for the tick
+  const roe = page.getByTestId("impact-panel");
+  await expect(roe).toHaveAttribute("data-severity", "breaking", { timeout: 30_000 });
+  await expect(roe).toContainText("BEST_ROE");
+  await expect(page.getByTestId("approve-selected")).toBeDisabled();
+  await page.getByTestId("impact-seen").check();
   await page.getByTestId("approve-selected").click();
   await expect(page.getByTestId("glossary-import-result")).toContainText("Approved 1 · Rejected 0 · Refused 0", { timeout: 30_000 });
 
@@ -362,6 +397,45 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("agent-MappingAgent")).toContainText("mock", { timeout: 30_000 });
   await expect(page.getByTestId("external-agent")).toContainText("EXTERNAL_AGENT_FOR is not set");
+
+  // 7.23: the feed's Impact tab: the lineage from the file to Riley, and the recent changes with who approved each
+  await page.goto(`${BACKEND}#/feed/${feedId}`);
+  await page.getByTestId("feed-tab-impact").click();
+  await expect(page.getByTestId("lineage-svg")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("lineage-words")).toContainText("BEST_DPS");
+  await expect(page.getByTestId("lineage-words")).toContainText("Riley Requester");
+  const changes = page.getByTestId("recent-change");
+  await expect(changes.filter({ hasText: "BEST_DPS" }).first()).toContainText("Breaking");
+  await expect(changes.filter({ hasText: "BEST_DPS" }).first()).toContainText("Olive Operator");
+  await expect(changes.filter({ hasText: "not refreshed" }).first()).toContainText("system");
+  // and the Glossary says what uses an element
+  const usage = await (await page.request.get(`${BACKEND}api/amaze/glossary/usage`, { headers: { "x-dev-user": "dev-operator" } })).json() as
+    Record<string, { feeds: number; product_columns: number }>;
+  const [usedKey, used] = Object.entries(usage).find(([, u]) => u.feeds > 0 && u.product_columns > 0)!;
+  await page.goto(`${BACKEND}#/glossary`);
+  await page.getByTestId("glossary-search").fill(usedKey);
+  await expect(page.getByTestId(`used-by-${usedKey}`)).toHaveText(
+    `Used by ${used.feeds} feed${used.feeds === 1 ? "" : "s"}, ${used.product_columns} product column${used.product_columns === 1 ? "" : "s"}`,
+    { timeout: 30_000 });
+
+  // 7.23, part B: the security master uploaded again as a new feed. Amaze says the data already exists, with the product, and
+  // never blocks: continuing is recorded on the new feed's onboarding timeline.
+  await page.goto(`${BACKEND}#/onboardings`);
+  await page.getByTestId("onboard-a-file").click();
+  await page.getByTestId("upload-file").setInputFiles(FILE);
+  await page.getByTestId("upload-send").click();
+  const overlap = page.getByTestId("overlap-panel");
+  await expect(overlap).toBeVisible({ timeout: 60_000 });
+  await expect(overlap).toContainText(new RegExp(`\\d+% of these columns are already loaded by ${FEED_CODE}, product: `));
+  await expect(overlap.getByRole("link", { name: "Open the existing product" })).toHaveAttribute("href", `#/feed/${feedId}`);
+  await overlap.getByRole("button", { name: "Continue onboarding" }).click();
+  await expect(page.getByTestId("overlap-continuing")).toBeVisible();
+  await page.getByTestId("upload-feed-code").fill(`${FEED_CODE}_again`);
+  await page.getByTestId("upload-schedule-kind-one_time").check();
+  await page.getByTestId("upload-confirm").click();
+  await expect(page).toHaveURL(/#\/onboarding\//, { timeout: 60_000 });
+  await page.getByRole("tab", { name: "Timeline" }).click();
+  await expect(page.getByTestId("agent-timeline")).toContainText("overlap_choice", { timeout: 30_000 });
 });
 
 // keeps the unused import honest for tooling that lists spec files

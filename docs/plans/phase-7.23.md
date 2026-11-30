@@ -172,4 +172,17 @@ T5 lineage data. T6 overlap percentage and same-file detection. Phase-wide: `pro
 
 ## 8. Outcome
 
-(filled in at the end of the phase)
+Built as planned (T0 to T7), migration 0041 only (`impact_records`, one widened CHECK); no guard loosened, `amaze_delete_feed()` untouched.
+Differences from the plan:
+
+- Assumption 9 held: a consumer of a held load is told by the product's name instead of "Load held" (the certification's `warned`
+  now also names grant holders). A first load that is held has no product, so it behaves as before.
+- `tests/test_feed_delete.py` lists `impact_records` with the records that outlive their feed (a test list, not a guard).
+- The Impact panel shows only where a feed has a product to affect; in the onboarding (no product yet) it is not shown. Several
+  existing UI tests now wait for the panel's read before pressing an approve button (the gate is closed while it reads).
+- "Open the existing product" opens the feed page (the marketplace is another app).
+- The demo story makes Riley a consumer with one grant (`e2e/demo_consumer.py`); the story's second glossary approval (BEST_ROE,
+  already a product column) now needs the tick, which is the panel doing its job.
+- Order deviations (tests after code on first run): T2 (`impact_of.py`, checked by three mutations afterwards), T5 backend and T6 core.
+- Results: `pytest -q -n 6` 4137 passed, 4 skipped; backend-ui 51 files, 393 tests; consumer-ui 10 files, 36 tests; the PoC, operator and
+  demo stories pass.

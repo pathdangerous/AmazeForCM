@@ -83,3 +83,9 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Element link (phase 7.22) | The definition card opens under the link and can run off the right edge of a narrow table cell | Flip the card to the left when it would overflow | open |
 | backend-ui, Glossary requests (phase 7.22) | A requested element left pending (no glossary owner present) is visible only as a pending item and on the completion report | A notice on the Glossary page naming the feed and the waiting columns | open |
 | consumer-ui, Product (phase 7.22) | "Left out, not loaded" and "Waiting for glossary" are two lines of plain text under the owner line | A collapsed "Columns not loaded" disclosure | open |
+| backend-ui, Impact panel (phase 7.23) | One panel per drift action repeats the product and its consumers when several actions touch the same product | One panel for the whole drift above the list, with the tick once | open |
+| backend-ui, Impact panel (phase 7.23) | The approve button is disabled while the impact is read, with no reason on the button (the panel above says "Checking...") | A title on the disabled button: "Waiting for the impact" | open |
+| backend-ui, Impact tab (phase 7.23) | The lineage SVG is fixed at about 980 units wide; on a phone it shrinks until the labels are unreadable (the words below carry the facts) | A vertical layout under 600 px | open |
+| backend-ui, Impact tab (phase 7.23) | The timeline shows the raw event name `overlap_choice` | Words and the feeds shown, like the other events | open |
+| backend-ui, Upload (phase 7.23) | "Open the existing product" opens the feed page; the product itself is in the other app | A link to the marketplace once its address is a setting | open |
+| consumer-ui, Notifications (phase 7.23) | A notice about a changed column and one about a late refresh look alike in the list | A small type chip: "Column changed", "Not refreshed" | open |
