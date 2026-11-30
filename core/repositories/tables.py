@@ -16,6 +16,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -34,6 +35,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.domain.consumer_request import ROUTING_OUTCOMES
+from core.domain.defect import DEFECT_SEVERITIES, SOURCE_KINDS
+from core.domain.defect import EVENTS as DEFECT_EVENTS
 from core.domain.feed import CONNECTORS, FEED_STAGES
 from core.domain.glossary import DATA_TYPES
 from core.domain.impact import IMPACT_KINDS, SEVERITIES
@@ -1028,6 +1031,90 @@ class ImpactRecordRow(Base):
     approved_by: Mapped[str] = mapped_column(Text)
     summary: Mapped[str] = mapped_column(Text)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class DefectRow(Base):
+    """Phase 7.25: one data defect (migration 0042). Append-only, with no foreign key to its feed or product (it outlives them);
+    its life is the rows of defect_events, and its current state is the view defect_current."""
+
+    __tablename__ = "defects"
+    __table_args__ = (
+        CheckConstraint(_in("source_kind", SOURCE_KINDS), name="source_kind"),
+        CheckConstraint(_in("severity", DEFECT_SEVERITIES), name="severity"),
+        CheckConstraint("length(btrim(title)) BETWEEN 1 AND 200", name="title"),
+        CheckConstraint("length(btrim(source_ref)) > 0", name="source_ref"),
+        CheckConstraint("length(btrim(owner)) > 0", name="owner"),
+        CheckConstraint("length(btrim(created_by)) > 0", name="created_by"),
+        CheckConstraint("feed_id IS NULL OR COALESCE(length(btrim(feed_code)) > 0, false)", name="feed_code_with_feed"),
+        CheckConstraint("product_id IS NULL OR COALESCE(length(btrim(product_code)) > 0, false)", name="product_code_with_product"),
+        Index("ix_defects_source", "source_kind", "source_ref"),
+        Index("ix_defects_feed_id", "feed_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    seq: Mapped[int] = mapped_column(Integer, Identity(always=True), unique=True)
+    number: Mapped[str] = mapped_column(
+        Text, Computed("'DEF-' || CASE WHEN seq < 10000 THEN lpad(seq::text, 4, '0') ELSE seq::text END", persisted=True),
+        unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_ref: Mapped[str] = mapped_column(Text)
+    feed_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    feed_code: Mapped[str | None] = mapped_column(Text)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    product_code: Mapped[str | None] = mapped_column(Text)
+    rule_key: Mapped[str | None] = mapped_column(Text)
+    element_key: Mapped[str | None] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(Text)
+    owner: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text)
+
+
+class DefectEventRow(Base):
+    """Phase 7.25: one event in a defect's life (raised, assigned, status, comment, severity, linked, reopened). Append-only;
+    trg_defect_events_a_guard (migration 0042) checks the lifecycle and one open defect per source."""
+
+    __tablename__ = "defect_events"
+    __table_args__ = (
+        CheckConstraint(_in("event", DEFECT_EVENTS), name="event"),
+        CheckConstraint("length(btrim(actor)) > 0", name="actor"),
+        CheckConstraint("jsonb_typeof(detail) = 'object'", name="detail"),
+        Index("ix_defect_events_defect_id", "defect_id", "seq"),
+        Index("uq_defect_events_one_raised", "defect_id", unique=True, postgresql_where=text("event = 'raised'")),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=True), unique=True)
+    defect_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("defects.id"))
+    event: Mapped[str] = mapped_column(Text)
+    from_value: Mapped[str | None] = mapped_column(Text)
+    to_value: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    related_defect_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("defects.id"))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+
+
+class DefectDismissalRow(Base):
+    """Phase 7.25: a suggested defect a person dismissed, for one source and marker (the newest occurrence it was about). Append-only."""
+
+    __tablename__ = "defect_dismissals"
+    __table_args__ = (
+        UniqueConstraint("source_kind", "source_ref", "marker"),
+        CheckConstraint(_in("source_kind", SOURCE_KINDS), name="source_kind"),
+        CheckConstraint("length(btrim(source_ref)) > 0", name="source_ref"),
+        CheckConstraint("length(btrim(dismissed_by)) > 0", name="dismissed_by"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_ref: Mapped[str] = mapped_column(Text)
+    marker: Mapped[str] = mapped_column(Text, default="", server_default="")
+    dismissed_by: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class LoadStageRow(Base):

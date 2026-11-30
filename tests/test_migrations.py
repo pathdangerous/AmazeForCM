@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0041"  # old: "0040" (phase 7.22 T3: column requests), "0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0042"  # old: "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -284,6 +284,10 @@ REVIEWED_NULLABLE_CHECKS = {
     "loads.ck_loads_rerun_by_names_a_person": "rerun_by IS NULL OR ...: never NULL",
     "loads.ck_loads_rerun_has_reason":
         "IS NULL on both sides of the first branch; COALESCE(length(btrim(rerun_reason)) > 0, false): never NULL",
+    # 0042 (phase 7.25). Their NULL cases are in tests/test_db_defects.py.
+    "defects.ck_defects_feed_code_with_feed": "feed_id IS NULL OR COALESCE(..., false): never NULL",
+    "defects.ck_defects_product_code_with_product": "product_id IS NULL OR COALESCE(..., false): never NULL",
+    "defect_events.ck_defect_events_to_value": "the whole test is wrapped in COALESCE(..., false): never NULL",
 }
 
 
@@ -1649,3 +1653,59 @@ def test_0041_downgrade_refuses_while_an_overlap_choice_event_exists(scratch_sch
                                 "VALUES (:s, 'upload', 'overlap_choice', 'dev-operator')"), {"s": session})
     with pytest.raises(DBAPIError, match="migration 0041"):
         command.downgrade(config, "0040")
+
+
+DEFECT_OBJECTS = {"defects", "defect_events", "defect_dismissals"}
+
+
+def _defect_function_exists(engine) -> bool:
+    with engine.connect() as connection:
+        return bool(connection.execute(text("SELECT to_regprocedure('amaze_guard_defect_event()') IS NOT NULL")).scalar_one())
+
+
+def test_0042_adds_the_defect_tables_view_and_guard_and_downgrade_removes_them(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0041")
+    with engine.connect() as connection:
+        assert not DEFECT_OBJECTS & set(inspect(connection).get_table_names())
+    assert not _defect_function_exists(engine)
+    command.upgrade(config, "0042")
+    with engine.connect() as connection:
+        assert DEFECT_OBJECTS <= set(inspect(connection).get_table_names())
+        assert "defect_current" in set(inspect(connection).get_view_names())
+    assert _defect_function_exists(engine)
+    command.downgrade(config, "0041")
+    with engine.connect() as connection:
+        assert not DEFECT_OBJECTS & set(inspect(connection).get_table_names())
+        assert "defect_current" not in set(inspect(connection).get_view_names())
+    assert not _defect_function_exists(engine)
+    command.upgrade(config, "0042")  # and up again
+
+
+@pytest.mark.parametrize("insert", [
+    "INSERT INTO defects (title, source_kind, source_ref, severity, owner, created_by) "
+    "VALUES ('t', 'manual', 'manual|1', 'low', 'o', 'c')",
+    "INSERT INTO defect_dismissals (source_kind, source_ref, marker, dismissed_by) VALUES ('manual', 'manual|1', '', 'p')"])
+def test_0042_downgrade_refuses_while_a_defect_or_a_dismissal_exists(scratch_schema, insert):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0042")
+    with engine.begin() as connection:
+        connection.execute(text(insert))
+    with pytest.raises(DBAPIError, match="migration 0042"):
+        command.downgrade(config, "0041")
+
+
+def test_0042_downgrade_refuses_while_a_defect_event_exists(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0042")
+    with engine.begin() as connection:
+        defect = connection.execute(text(
+            "INSERT INTO defects (title, source_kind, source_ref, severity, owner, created_by) "
+            "VALUES ('t', 'manual', 'manual|2', 'low', 'o', 'c') RETURNING id")).scalar_one()
+        connection.execute(text("INSERT INTO defect_events (defect_id, event, to_value, actor) VALUES (:d, 'raised', 'open', 'c')"),
+                           {"d": defect})
+    with pytest.raises(DBAPIError, match="migration 0042"):
+        command.downgrade(config, "0041")

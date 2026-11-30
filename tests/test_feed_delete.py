@@ -88,7 +88,9 @@ def test_every_table_with_a_feed_id_is_known_to_the_delete_tests(db_session):
         "AND table_schema = current_schema()")).scalars())
     # feed_deletions and profile_erasures (0036) are records that outlive the feed: no FK, and the delete leaves them;
     # so does impact_records (0041, phase 7.23): it says who approved a change and who was told, after the feed is gone
-    assert named - {"feed_deletions", "profile_erasures", "impact_records"} == set(DIRECT), named ^ set(DIRECT)
+    # and defects (0042, phase 7.25; defect_current is its view): a data defect is tracked to closure after its feed is gone
+    assert named - {"feed_deletions", "profile_erasures", "impact_records", "defects", "defect_current"} == set(DIRECT), \
+        named ^ set(DIRECT)
 
 
 def test_deleting_a_feed_removes_its_rows_and_nothing_of_another_feed(db_session, glossary, tmp_path):
