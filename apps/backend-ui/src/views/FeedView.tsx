@@ -14,6 +14,7 @@ import ExceptionsSection from "./ExceptionsSection";
 import FeedLifecycle from "./FeedLifecycle";
 import ProfileHistory from "./ProfileHistory";
 import GoLiveSection from "./GoLiveSection";
+import ImpactPanel from "./ImpactPanel";
 import LoadsSection from "./LoadsSection";
 import RulesSection from "./RulesSection";
 import ScheduleSection from "./ScheduleSection";
@@ -70,13 +71,14 @@ function Section({ name, title, result, children }: {
 }
 
 // One column of the mapping table: mapped (with Propose again), pending (choose, approve, reject), or why none.
-function MappingRow({ column, canMap, busy, onPropose, onDecide, devUser }: {
-  column: ColumnMapping; canMap: boolean; busy: boolean; devUser: string; onPropose: (column: string) => void;
+function MappingRow({ column, canMap, busy, onPropose, onDecide, devUser, feedId }: {
+  column: ColumnMapping; canMap: boolean; busy: boolean; devUser: string; feedId: string; onPropose: (column: string) => void;
   onDecide: (proposalId: string, decision: "approved" | "rejected", choice: string | null, note: string) => void;
 }) {
   const pending = column.pending;
   const [choice, setChoice] = useState<string>(pending?.recommended ?? "");
   const [note, setNote] = useState("");
+  const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
   const [showVersions, setShowVersions] = useState(false);
   useEffect(() => setChoice(pending?.recommended ?? ""), [pending?.proposal_id, pending?.recommended]);
 
@@ -127,9 +129,13 @@ function MappingRow({ column, canMap, busy, onPropose, onDecide, devUser }: {
         )}
       </Table.Td>
       <Table.Td>
+        {canMap && pending && choice && (
+          <ImpactPanel feedId={feedId} changes={[{ kind: "mapping_changed", column: column.name, element_key: choice }]}
+                       devUser={devUser} onGate={setImpactBlocked} />
+        )}
         {canMap && pending && (
           <Group gap="xs" wrap="nowrap">
-            <Button size="xs" disabled={busy || !choice} data-testid="approve-mapping"
+            <Button size="xs" disabled={busy || !choice || (!!choice && impactBlocked)} data-testid="approve-mapping"
                     onClick={() => onDecide(pending.proposal_id, "approved", choice || null, "")}>Approve</Button>
             <TextInput size="xs" w={170} aria-label={`Note for ${column.name}`} placeholder="Note (needed to reject)"
                        value={note} maxLength={500} onChange={(e) => setNote(e.currentTarget.value)} />
@@ -578,7 +584,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
                 </Table.Thead>
                 <Table.Tbody>
                   {page.columns.map((c) => (
-                    <MappingRow key={c.name} column={c} canMap={canMap} busy={busy} devUser={devUser} onPropose={proposeMappings}
+                    <MappingRow key={c.name} column={c} canMap={canMap} busy={busy} devUser={devUser} feedId={feedId} onPropose={proposeMappings}
                                 onDecide={decideMapping} />
                   ))}
                 </Table.Tbody>

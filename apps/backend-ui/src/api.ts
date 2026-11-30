@@ -809,6 +809,28 @@ export async function getGlossaryTemplate(devUser: string): Promise<string> {
   return response.text();
 }
 
+// ---- phase 7.23: the impact of a pending change (read only; the API computes it from the tables, no model)
+export type Severity = "informational" | "changed" | "breaking";
+export type ImpactChange =
+  | { kind: "column_added" | "column_removed" | "column_ignored" | "column_waiting_for_glossary"; column: string }
+  | { kind: "column_type_changed"; column: string; was: string; now: string }
+  | { kind: "mapping_changed"; column: string; element_key: string }
+  | { kind: "element_version_changed"; element_key: string; fields: string[] }
+  | { kind: "glossary_import"; proposal_id: string }
+  | { kind: "schedule_changed"; schedule: ScheduleBody }
+  | { kind: "new_code_version" | "feed_paused" | "feed_deleted" | "load_held" | "delivery_missing" | "delivery_late" };
+export type ImpactItem = {
+  change_kind: string; summary: string; feed_code: string; product_code: string; product_name: string; severity: Severity;
+  columns: { element_key: string; name: string; source_column: string | null; severity: Severity; effect: string }[];
+  consumers: { count: number; user_ids: string[]; names: string[] };
+};
+export type ImpactResult =
+  | { outcome: "impact_found"; severity: Severity; items: ImpactItem[] }
+  | { outcome: "no_impact"; reason: string }
+  | { outcome: "impact_target_not_found"; detail: string };
+export const getImpact = (feedId: string | null, changes: ImpactChange[], devUser: string) =>
+  apiPost<ImpactResult>("/api/amaze/impact", { feed_id: feedId, changes }, devUser);
+
 // A sentence for the person, never a bare status code.
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) {

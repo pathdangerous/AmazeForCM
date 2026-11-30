@@ -1,6 +1,7 @@
 import { Alert, Button, Text, TextInput, Textarea } from "@mantine/core";
 import { useState } from "react";
 import { deleteFeed, describeError, pauseFeed, resumeFeed, type Feed, type FeedDeleted, type User } from "../api";
+import ImpactPanel from "./ImpactPanel";
 
 type Action = "pause" | "resume" | "delete";
 
@@ -26,12 +27,14 @@ export default function FeedLifecycle({ feed, me, devUser, onChanged, onDeleted 
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
 
   const mayAct = !!me && (me.roles.includes("operations") || (feed.owner_id !== null && feed.owner_id === me.id));
   if (!mayAct) return null;
 
   const close = () => { setOpen(null); setReason(""); setTyped(""); setError(null); };
-  const ready = reason.trim() !== "" && (open !== "delete" || typed === feed.code);
+  const judged = open === "pause" || open === "delete"; // resuming takes nothing away from a consumer
+  const ready = reason.trim() !== "" && (open !== "delete" || typed === feed.code) && !(judged && impactBlocked);
 
   const go = async () => {
     if (!open) return;
@@ -74,6 +77,8 @@ export default function FeedLifecycle({ feed, me, devUser, onChanged, onDeleted 
             <TextInput mt="xs" label={`Type ${feed.code} to confirm`} value={typed} autoComplete="off"
                        onChange={(e) => setTyped(e.currentTarget.value)} />
           )}
+          {judged && <ImpactPanel feedId={feed.id} changes={[{ kind: open === "pause" ? "feed_paused" : "feed_deleted" }]}
+                                  devUser={devUser} onGate={setImpactBlocked} />}
           {error && <Alert role="alert" color="red" mt="xs">{error}</Alert>}
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <Button size="xs" color={open === "delete" ? "red" : undefined} disabled={!ready || busy} onClick={() => void go()}>

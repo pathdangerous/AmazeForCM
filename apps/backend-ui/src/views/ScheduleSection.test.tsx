@@ -6,6 +6,8 @@ import ScheduleSection from "./ScheduleSection";
 
 const TEAM = USERS[0];
 const URL = `POST /api/amaze/feeds/${FEED_ID}/schedule`;
+// phase 7.23: Change schedule reads its impact first, and Save waits for it
+const IMPACT = { "POST /api/amaze/impact": { outcome: "no_impact", reason: "Nothing a consumer has is touched." } };
 
 afterEach(() => {
   cleanup();
@@ -44,11 +46,12 @@ test("a one-time load is labelled as one", () => {
 });
 
 test("Change schedule posts the new schedule and the page is read again", async () => {
-  const fetchStub = stubFetch({ [URL]: { outcome: "schedule_set", schedule: version(2) } });
+  const fetchStub = stubFetch({ [URL]: { outcome: "schedule_set", schedule: version(2) }, ...IMPACT });
   const onChanged = show(version(1));
   fireEvent.click(screen.getByTestId("schedule-change"));
   expect(screen.getByTestId("feed-schedule-form")).toBeTruthy();
   fireEvent.change(screen.getByTestId("feed-schedule-time"), { target: { value: "08:30" } });
+  await waitFor(() => expect((screen.getByTestId("schedule-save") as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByTestId("schedule-save"));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   const call = fetchStub.mock.calls.find(([u]) => String(u).endsWith("/schedule"))!;
@@ -57,9 +60,10 @@ test("Change schedule posts the new schedule and the page is read again", async 
 });
 
 test("the same schedule is reported as unchanged", async () => {
-  stubFetch({ [URL]: { outcome: "schedule_unchanged", schedule: version(1) } });
+  stubFetch({ [URL]: { outcome: "schedule_unchanged", schedule: version(1) }, ...IMPACT });
   show(version(1));
   fireEvent.click(screen.getByTestId("schedule-change"));
+  await waitFor(() => expect((screen.getByTestId("schedule-save") as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByTestId("schedule-save"));
   expect((await screen.findByTestId("schedule-note")).textContent).toContain("Nothing changed");
 });

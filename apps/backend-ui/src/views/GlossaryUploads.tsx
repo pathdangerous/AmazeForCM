@@ -2,9 +2,10 @@ import { Button, Group, NativeSelect, Stack, Table, Text, TextInput, Title } fro
 import { useEffect, useMemo, useState } from "react";
 import {
   apiGet, decideImports, describeError, getGlossaryTemplate, uploadGlossary, words, type DomainCount, type ImportItem,
-  type GlossaryUploadPage, type GlossaryUploadRow, type GlossaryUploadSummary, type GlossaryUploaded,
+  type GlossaryUploadPage, type GlossaryUploadRow, type GlossaryUploadSummary, type GlossaryUploaded, type ImpactChange,
 } from "../api";
 import { formatWhen } from "../theme";
+import ImpactPanel from "./ImpactPanel";
 
 // Phase 7.19: bring many glossary elements in at once. Every new or changed row is a proposal the glossary owner
 // approves or rejects (rule 1); an approved row is a new element or the element's next version (rule 7).
@@ -106,6 +107,7 @@ export default function GlossaryUploads({ devUser, canDecide, people, changed, d
   const [filter, setFilter] = useState("");
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
+  const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -211,6 +213,10 @@ export default function GlossaryUploads({ devUser, canDecide, people, changed, d
   });
   const allTicked = pendingShown.length > 0 && pendingShown.every((r) => ticked.has(r.proposal_id as string));
   const labels = Object.entries(page?.counts ?? {});
+  // phase 7.23: an update row changes an element that mappings and products may already use; a new row cannot
+  const updates: ImpactChange[] = (page?.rows ?? []).filter((r) => r.label === "update" && r.proposal_id && ticked.has(r.proposal_id))
+    .map((r) => ({ kind: "glossary_import", proposal_id: r.proposal_id as string }));
+  const impactHolds = updates.length > 0 && impactBlocked;
 
   return (
     <section>
@@ -285,9 +291,12 @@ export default function GlossaryUploads({ devUser, canDecide, people, changed, d
               </Table>
             </div>
           )}
+          {canDecide && page && updates.length > 0 && (
+            <ImpactPanel feedId={null} changes={updates} devUser={devUser} onGate={setImpactBlocked} />
+          )}
           {canDecide && page && (
             <Group gap="xs" mt="sm">
-              <Button size="xs" disabled={busy || ticked.size === 0} onClick={() => decide("approved")}
+              <Button size="xs" disabled={busy || ticked.size === 0 || impactHolds} onClick={() => decide("approved")}
                       data-testid="approve-selected">Approve selected</Button>
               <TextInput size="xs" w={260} aria-label="Note for the selected rows" placeholder="Note (needed to reject)"
                          value={note} maxLength={500} onChange={(e) => setNote(e.currentTarget.value)} />

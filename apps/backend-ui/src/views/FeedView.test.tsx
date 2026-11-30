@@ -273,6 +273,7 @@ test("phase 7.9: a paused feed says so, offers Resume, and Pause sends the reaso
     [`POST /api/amaze/feeds/${FEED_ID}/pause`]: { result: { outcome: "paused" }, feed: paused } });
   fireEvent.click(await screen.findByRole("button", { name: "Pause" }));
   fireEvent.change(screen.getByLabelText("Why it is paused"), { target: { value: "The vendor changes its layout" } });
+  await vi.waitFor(() => expect((screen.getByRole("button", { name: "Pause feed" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Pause feed" }));
   await vi.waitFor(() => expect(onChange).toHaveBeenCalled());
   expect(fetchStub.mock.calls.some(([u]) => String(u).endsWith("/pause"))).toBe(true);
@@ -284,6 +285,7 @@ test("phase 7.9: after a delete the page goes back to the registry", async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
   fireEvent.change(screen.getByLabelText("Why it is deleted"), { target: { value: "The demo is over" } });
   fireEvent.change(screen.getByLabelText(`Type ${feedPage().feed.code} to confirm`), { target: { value: feedPage().feed.code } });
+  await vi.waitFor(() => expect((screen.getByRole("button", { name: "Delete feed" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Delete feed" }));
   await vi.waitFor(() => expect(window.location.hash).toBe("#/feeds"));
 });

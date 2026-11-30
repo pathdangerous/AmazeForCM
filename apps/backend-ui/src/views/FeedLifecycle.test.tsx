@@ -58,8 +58,11 @@ test("someone who is neither the owner nor operations sees no controls", () => {
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+// phase 7.23: Pause and Delete read their impact first; the button waits for it, so these tests wait for the button
+const IMPACT = { "POST /api/amaze/impact": { outcome: "no_impact", reason: "Nothing a consumer has is touched." } };
+
 test("Pause asks for a reason, then sends it and tells the page", async () => {
-  const fetchStub = stubFetch({ [`POST /api/amaze/feeds/${ID}/pause`]: { result: { outcome: "paused" } } });
+  const fetchStub = stubFetch({ ...IMPACT, [`POST /api/amaze/feeds/${ID}/pause`]: { result: { outcome: "paused" } } });
   const { onChanged } = show();
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   const dialog = screen.getByRole("dialog", { name: "Pause syn_test_feed" });
@@ -68,7 +71,7 @@ test("Pause asks for a reason, then sends it and tells the page", async () => {
   fireEvent.change(within(dialog).getByLabelText("Why it is paused"), { target: { value: "   " } });
   expect(confirm.disabled).toBe(true); // blank
   fireEvent.change(within(dialog).getByLabelText("Why it is paused"), { target: { value: "The vendor changes its layout" } });
-  expect(confirm.disabled).toBe(false);
+  await waitFor(() => expect(confirm.disabled).toBe(false));
   fireEvent.click(confirm);
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   const call = fetchStub.mock.calls.find(([u]) => String(u).endsWith("/pause"))!;
@@ -93,11 +96,12 @@ test("Cancel closes the dialog and sends nothing", () => {
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(fetchStub).not.toHaveBeenCalled();
+  // nothing that changes the feed is sent; only the read-only impact was asked for (phase 7.23)
+  expect(fetchStub.mock.calls.every(([u]) => String(u) === "/api/amaze/impact")).toBe(true);
 });
 
 test("Delete needs a reason and the feed code typed exactly, then deletes", async () => {
-  const fetchStub = stubFetch({ [`DELETE /api/amaze/feeds/${ID}`]: { outcome: "deleted", code: "syn_test_feed", rows_deleted: { feeds: 1 } } });
+  const fetchStub = stubFetch({ ...IMPACT, [`DELETE /api/amaze/feeds/${ID}`]: { outcome: "deleted", code: "syn_test_feed", rows_deleted: { feeds: 1 } } });
   const { onDeleted } = show();
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   const dialog = screen.getByRole("dialog", { name: "Delete syn_test_feed" });
@@ -111,22 +115,24 @@ test("Delete needs a reason and the feed code typed exactly, then deletes", asyn
   fireEvent.change(code, { target: { value: "SYN_TEST_FEED" } });
   expect(go.disabled).toBe(true); // not the same case
   fireEvent.change(code, { target: { value: "syn_test_feed" } });
-  expect(go.disabled).toBe(false);
+  await waitFor(() => expect(go.disabled).toBe(false));
   fireEvent.click(go);
   await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
-  const call = fetchStub.mock.calls[0];
+  const call = fetchStub.mock.calls.find(([, i]) => i?.method === "DELETE")!;
   expect(call[1]?.method).toBe("DELETE");
   expect(JSON.parse(String(call[1]?.body))).toEqual({ reason: "The demo is over", confirm_code: "syn_test_feed" });
 });
 
 test("a refusal by the API shows its message in the dialog and keeps it open with the typed text", async () => {
-  stubFetch({ [`DELETE /api/amaze/feeds/${ID}`]: new Reply(409, { detail: "syn_test_feed has a load in progress: wait for it to finish" }) });
+  stubFetch({ ...IMPACT, [`DELETE /api/amaze/feeds/${ID}`]: new Reply(409, { detail: "syn_test_feed has a load in progress: wait for it to finish" }) });
   const { onDeleted } = show();
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   const dialog = screen.getByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Why it is deleted"), { target: { value: "The demo is over" } });
   fireEvent.change(within(dialog).getByLabelText("Type syn_test_feed to confirm"), { target: { value: "syn_test_feed" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Delete feed" }));
+  const go = within(dialog).getByRole("button", { name: "Delete feed" }) as HTMLButtonElement;
+  await waitFor(() => expect(go.disabled).toBe(false));
+  fireEvent.click(go);
   expect((await within(dialog).findByRole("alert")).textContent).toContain("load in progress");
   expect(onDeleted).not.toHaveBeenCalled();
   expect((within(dialog).getByLabelText("Why it is deleted") as HTMLTextAreaElement).value).toBe("The demo is over");

@@ -2,6 +2,7 @@ import { Button, Group, NativeSelect, Text, TextInput, Title } from "@mantine/co
 import { useState, type ReactNode } from "react";
 import { apiPost, describeError, type FeedPage } from "../api";
 import { formatWhen } from "../theme";
+import ImpactPanel from "./ImpactPanel";
 import PipelinePanel from "./PipelinePanel";
 
 // Step 11 on a registered feed (phase 6 plan, section 10). Prepare (backend team): a test load of the latest file,
@@ -25,6 +26,7 @@ export default function GoLiveSection({ page, devUser, userId, roles, people, on
   const [note, setNote] = useState("");
   const [step, setStep] = useState<"05" | "06" | "09" | "">("");
   const [held, setHeld] = useState<string | null>(null);
+  const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
   const { feed, go_live: live } = page;
   const summary = live.pending_summary;
   const owner = page.registration?.owner_id ?? null;
@@ -100,9 +102,13 @@ export default function GoLiveSection({ page, devUser, userId, roles, people, on
           </p>
           <Text size="sm">The owner can approve only code that has a passed pipeline run; the backend team runs it.</Text>
           <PipelinePanel feedId={feed.id} devUser={devUser} canRun={roles.includes("backend_team")} />
+          {live.latest && ( // the first go-live has no consumers yet; from version 2 a product may depend on the old code
+            <ImpactPanel feedId={feed.id} changes={[{ kind: "new_code_version" }]} devUser={devUser} onGate={setImpactBlocked} />
+          )}
           {isOwner ? (
             <Group gap="xs">
-              <Button size="xs" disabled={busy} data-testid="approve-go-live" onClick={approve}>Approve go-live</Button>
+              <Button size="xs" disabled={busy || (!!live.latest && impactBlocked)} data-testid="approve-go-live"
+                      onClick={approve}>Approve go-live</Button>
               <NativeSelect size="xs" aria-label="Back to step" value={step} data-testid="back-to-step"
                             onChange={(e) => setStep(e.currentTarget.value as typeof step)}
                             data={[{ value: "", label: "— back to step —" }, ...STEPS]} />

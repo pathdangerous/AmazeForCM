@@ -38,13 +38,15 @@ test("phase 7.9: the stage filter has Paused, and a paused feed is listed as pau
 });
 
 test("phase 7.9: operations gets Pause and Delete per row, and the list is read again after a pause", async () => {
-  const fetchStub = stubFetch({ "GET /api/amaze/feeds": [FEED], [`POST /api/amaze/feeds/${FEED.id}/pause`]: { result: {} } });
+  const fetchStub = stubFetch({ "GET /api/amaze/feeds": [FEED], [`POST /api/amaze/feeds/${FEED.id}/pause`]: { result: {} },
+                                "POST /api/amaze/impact": { outcome: "no_impact", reason: "Nothing a consumer has is touched." } });
   renderWithTheme(<FeedRegistryView devUser="dev-operations" people={NAMES} me={OPS} />);
   const row = (await screen.findByTestId("feeds-table")).querySelector("tbody tr") as HTMLElement;
   expect(within(row).getByRole("button", { name: "Pause" })).toBeTruthy();
   expect(within(row).getByRole("button", { name: "Delete" })).toBeTruthy();
   fireEvent.click(within(row).getByRole("button", { name: "Pause" }));
   fireEvent.change(screen.getByLabelText("Why it is paused"), { target: { value: "The vendor changes its layout" } });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Pause feed" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Pause feed" }));
   await waitFor(() => expect(fetchStub.mock.calls.filter(([u, i]) => String(u) === "/api/amaze/feeds" && !i?.method).length).toBe(2));
 });

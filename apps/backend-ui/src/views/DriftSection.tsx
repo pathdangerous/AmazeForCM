@@ -1,14 +1,27 @@
 import { Button, NativeSelect, Text, Textarea } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
-  addDriftAction, decideProposal, describeError, getDrift, type DriftAction, type DriftView,
+  addDriftAction, decideProposal, describeError, getDrift, type DriftAction, type DriftView, type ImpactChange,
 } from "../api";
+import ImpactPanel from "./ImpactPanel";
 
 const ACTIONS = [
   { value: "map_new_column", label: "Map a new column" }, { value: "review_missing_column", label: "Look into a missing column" },
   { value: "accept_type_change", label: "Accept a type change" }, { value: "review_rule", label: "Review a rule" },
   { value: "add_rule", label: "Add a rule" }, { value: "exclude_column", label: "Leave a column out" },
 ];
+
+// Phase 7.23: the change an action carries out, for the Impact panel above Select. An action that touches no column of the
+// file (a rule to add or review) has none.
+function changeOf(a: DriftAction): ImpactChange | null {
+  const column = a.columns[0];
+  if (!column) return null;
+  if (a.action === "map_new_column") return { kind: "column_added", column };
+  if (a.action === "review_missing_column") return { kind: "column_removed", column };
+  if (a.action === "accept_type_change") return { kind: "column_type_changed", column, was: a.params.from ?? "", now: a.params.to ?? "" };
+  if (a.action === "exclude_column") return { kind: "column_ignored", column };
+  return null;
+}
 
 function who(a: DriftAction): string {
   const by = a.applied_by === "manual" ? "I'll do it" : "Agent applies";
@@ -27,6 +40,8 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
   const [reason, setReason] = useState("");
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [blocked, setBlocked] = useState<Record<string, boolean>>({}); // proposal id -> its impact needs the tick
+  const gate = (id: string) => (b: boolean) => setBlocked((prev) => (prev[id] === b ? prev : { ...prev, [id]: b }));
 
   const load = useCallback(() => getDrift(feedId, devUser).then((v) => { setView(v); setError(null); })
     .catch((err: unknown) => setError(describeError(err))), [feedId, devUser]);
@@ -63,9 +78,13 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
             <strong>{a.action.replaceAll("_", " ")}{a.columns.length > 0 ? `: ${a.columns.join(", ")}` : ""}</strong>{" "}
             <span className="muted">({who(a)}; {a.status === "pending" ? "waiting for you" : a.status === "approved" ? "selected" : a.status})</span>
             <Text size="sm">{a.reason}</Text>
+            {a.status === "pending" && canAct && changeOf(a) && (
+              <ImpactPanel feedId={feedId} changes={[changeOf(a) as ImpactChange]} devUser={devUser} onGate={gate(a.proposal_id)} />
+            )}
             {a.status === "pending" && canAct && rejecting !== a.proposal_id && (
               <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                <Button size="xs" onClick={() => void decide(a, "approved", null)}>Select</Button>
+                <Button size="xs" disabled={!!changeOf(a) && !!blocked[a.proposal_id]}
+                        onClick={() => void decide(a, "approved", null)}>Select</Button>
                 <Button size="xs" variant="default" onClick={() => setRejecting(a.proposal_id)}>Reject</Button>
               </div>
             )}

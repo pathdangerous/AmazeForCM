@@ -2,6 +2,7 @@ import { Alert, Button, Text } from "@mantine/core";
 import { useState } from "react";
 import { apiPost, describeError, type FeedScheduleT, type ScheduleAnswer, type User } from "../api";
 import { formatWhen } from "../theme";
+import ImpactPanel from "./ImpactPanel";
 import ScheduleForm, { describeSchedule, scheduleBody, scheduleValid, valueOf, type ScheduleValue } from "./ScheduleForm";
 
 // Phase 7.21: the schedule in force on the feed page, "Change schedule" (a new version; who and when are recorded), and every
@@ -14,7 +15,10 @@ export default function ScheduleSection({ feedId, schedule, schedules, me, devUs
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
   const mayChange = !!me && me.roles.includes("backend_team");
+  // a feed with no schedule yet is being given its first one: nobody has a refresh to lose
+  const judged = editing && schedule !== null && scheduleValid(value);
 
   const save = async () => {
     setBusy(true);
@@ -57,8 +61,13 @@ export default function ScheduleSection({ feedId, schedule, schedules, me, devUs
       {editing && (
         <>
           <ScheduleForm value={value} onChange={setValue} idPrefix="feed-schedule" />
+          {judged && (
+            <ImpactPanel feedId={feedId} changes={[{ kind: "schedule_changed", schedule: scheduleBody(value) }]}
+                         devUser={devUser} onGate={setImpactBlocked} />
+          )}
           {error && <Alert color="red" variant="light" role="alert" data-testid="schedule-error" mb="xs">{error}</Alert>}
-          <Button data-testid="schedule-save" disabled={!scheduleValid(value) || busy} onClick={save} mr="xs">Save schedule</Button>
+          <Button data-testid="schedule-save" disabled={!scheduleValid(value) || busy || (judged && impactBlocked)} onClick={save}
+                  mr="xs">Save schedule</Button>
           <Button variant="default" onClick={() => setEditing(false)}>Cancel</Button>
         </>
       )}

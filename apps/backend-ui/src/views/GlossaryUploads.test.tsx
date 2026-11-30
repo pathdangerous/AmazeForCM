@@ -87,11 +87,13 @@ test("a refused file says why and shows no rows", async () => {
 test("Approve selected sends the ticked pending rows and reports each one", async () => {
   const { fetchStub, changed } = show(true, { "POST /api/amaze/glossary/imports/decision": { items: [
     { outcome: "approved", proposal_id: "p1", element: { key: "best_fcf", version: 1 } },
-    { outcome: "refused", proposal_id: "p2", reason: "alias_conflict", detail: "Another element already owns x (alpha)" }] } });
+    { outcome: "refused", proposal_id: "p2", reason: "alias_conflict", detail: "Another element already owns x (alpha)" }],
+  }, "POST /api/amaze/impact": { outcome: "no_impact", reason: "No product holds it." } }); // phase 7.23: the update row's impact
   fireEvent.change(await screen.findByLabelText("Uploaded file"), { target: { value: "u1" } });
   await screen.findAllByTestId("glossary-upload-row");
   expect(screen.queryByLabelText("Select row 3")).toBeNull(); // an invalid row has no proposal: nothing to tick
   fireEvent.click(screen.getByLabelText("Select all pending rows"));
+  await waitFor(() => expect((screen.getByTestId("approve-selected") as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByTestId("approve-selected"));
   const message = await screen.findByTestId("glossary-import-result");
   expect(message.textContent).toContain("Approved 1");

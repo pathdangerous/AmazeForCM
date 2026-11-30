@@ -313,5 +313,7 @@ export function feedRoutes(page: FeedPage, user: User = USERS[1]): Routes {
     [`GET /api/amaze/feeds/${page.feed.id}`]: page,
     "GET /api/amaze/owners": [{ id: "dev-data-owner", display_name: "Devon Owner" }],
     "GET /api/amaze/people": PEOPLE,
+    // phase 7.23: every approval that touches a live feed reads its impact first (a test that wants one says so itself)
+    "POST /api/amaze/impact": { outcome: "no_impact", reason: "Nothing a consumer has is touched." },
   };
 }
