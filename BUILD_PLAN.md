@@ -291,6 +291,25 @@ transformation is not proposed again. T6 demo story, docs, finish.
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.22.
   Push `phase-7.22`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0040).
 
+## Phase 7.23 — Dependency on existing data: the impact of a change, and "does this data already exist?"
+
+Plan: `docs/plans/phase-7.23.md`. Owner ask: what depends on a feed when it changes, and whether the data already exists before
+onboarding. T1 read-only dependency graph (`core/steps/impact.py`): for a feed its product columns (with the source column),
+consumers (requesters of requirements selecting it, grant holders), reports and patterns that mention it, other feeds sharing an
+element; for an element every feed mapping it and every product column built on it. T2 `impact_of()`: for a pending change
+(column added, removed, type changed, ignored, waiting for glossary; mapping changed; element version; new code version;
+schedule; pause; delete; load held; delivery late or missing) the affected products, columns, consumers and a severity
+(breaking, changed, informational), computed by code. T3 an Impact panel above every approve button that touches a live feed; a
+breaking impact needs a tick (UI only). T4 migration 0041 (`impact_records`, append-only, and one CHECK widened) and one in-app
+notice per change per consumer. T5 an Impact tab on the feed page (lineage in SVG/CSS, recent changes with who approved them) and
+"used by N feeds, M product columns" on each glossary element. T6 on upload, the overlap with existing feeds and products and the
+same-file check, never blocking. T7 demo story, docs, finish.
+
+- Rules: no model call anywhere in the phase; the tick is a UI gate, no approval rule changes; no existing guard is loosened.
+- Out of scope: notifying role holders, impact on reports (listed only), history before 7.23, a digest, email, blocking an approval.
+- **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.23.
+  Push `phase-7.23`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0041).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
