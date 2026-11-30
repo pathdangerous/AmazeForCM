@@ -308,6 +308,29 @@ test("phase 7.21: the feed page has an Overview tab (the page as it was) and a D
   expect(screen.queryByTestId("deliveries-tab")).toBeNull();
 });
 
+test("phase 7.24: a deep link opens the tab (deliveries, impact) or scrolls to the section it names", async () => {
+  const scrolled: string[] = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.getAttribute("data-testid") ?? ""); };
+  try {
+    show(feedPage({ loads: [scheduledLoad()] }), { section: "deliveries" }, USERS[1], {
+      [`GET /api/amaze/feeds/${FEED_ID}/deliveries?window=30`]: { outcome: "schedule_not_set", feed_id: FEED_ID } });
+    await screen.findByTestId("feed-view");
+    await vi.waitFor(() => expect(screen.getByTestId("feed-tab-deliveries").getAttribute("aria-selected")).toBe("true"));
+    cleanup();
+    show(feedPage({ loads: [scheduledLoad()] }), { section: "loads" });
+    await screen.findByTestId("feed-view");
+    await vi.waitFor(() => expect(scrolled).toContain("section-loads"), { timeout: 3000 });
+    expect(screen.getByTestId("feed-tab-overview").getAttribute("aria-selected")).toBe("true");
+    cleanup();
+    scrolled.length = 0;
+    show(feedPage({ loads: [scheduledLoad()] }), { section: "code" });
+    await vi.waitFor(() => expect(scrolled).toContain("section-code"), { timeout: 3000 });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
 test("P19: the result of Propose mappings shows above the mapping table", async () => {
   show(feedPage({ columns: [feedPage().columns[0], unmapped] }), {}, USERS[1], {
     [`POST /api/amaze/feeds/${FEED_ID}/mappings/propose`]: { result: {

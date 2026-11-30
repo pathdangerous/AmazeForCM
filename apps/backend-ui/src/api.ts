@@ -195,6 +195,30 @@ export function getExceptionManager(filters: ManagerFilters, page: number, devUs
   return apiGet<ExceptionManagerAnswer>(`/api/amaze/exceptions?${query}`, devUser);
 }
 
+// ---- phase 7.24: Monitoring, one row per registered feed for one UTC day (read only)
+export type DeliveryDay = "on_time" | "late" | "missing" | "awaited" | "unexpected" | "not_due" | "not_scheduled" | "one_time";
+export type MonitoringSeverity = "red" | "amber" | "green";
+export type MonitoringRow = {
+  feed_id: string; feed_code: string; feed_name: string; owner_id: string | null; product_code: string | null;
+  schedule_kind: "recurring" | "one_time" | "not_set"; schedule: string | null;
+  delivery: { status: DeliveryDay; late_minutes: number | null; due_at: string | null; received_at: string | null;
+              load_id: string | null; unexpected_loads: number };
+  last_load: { load_id: string; status: string; received_at: string; trust_score: number | null; rows: number | null;
+               flagged_rows: number | null } | null;
+  held_loads: number; open_exception_groups: number; open_drift_findings: number; breaking_drift: boolean;
+  pipeline: { outcome: string; at: string; run_by: string } | null; next_expected: string | null; consumers: number;
+  severity: MonitoringSeverity; reasons: string[];
+};
+export type MonitoringAlert = { at: string; kind: "delivery_missing" | "load_held" | "impact"; feed_id: string | null;
+                                feed_code: string; severity: string | null; text: string };
+export type MonitoringAnswer =
+  | { outcome: "monitoring_shown"; date: string; is_today: boolean; as_of: string; counts: Record<MonitoringSeverity, number>;
+      rows: MonitoringRow[]; alerts: MonitoringAlert[]; history_note: string | null }
+  | { outcome: "no_registered_feeds" }
+  | { outcome: "date_in_future"; date: string; today: string };
+export const getMonitoring = (day: string | null, devUser: string) =>
+  apiGet<MonitoringAnswer>(`/api/amaze/monitoring${day ? `?date=${day}` : ""}`, devUser);
+
 // ---- phase 7.15: reports (numbers counted by code; the narrative is separate) and the audit view
 export type ReportRowT = { id: string; created_at: string; kind: "daily" | "monthly"; subject_id: string;
   subject_role: "data_owner" | "data_steward"; period_start: string; period_end: string; version: number;

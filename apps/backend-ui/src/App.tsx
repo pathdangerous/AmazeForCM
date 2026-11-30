@@ -73,14 +73,21 @@ const NAV_GROUPS: { label: string; items: (keyof typeof VIEWS)[] }[] = [
   { label: "Insights", items: ["reports", "audit"] },
 ];
 
+// #/feed/<id> and, from Monitoring (phase 7.24), #/feed/<id>/<section>: deliveries, loads, exceptions, drift, code, impact
 function feedFromHash(): string | null {
-  const match = window.location.hash.match(/^#\/feed\/([0-9a-f-]{36})$/);
+  const match = window.location.hash.match(/^#\/feed\/([0-9a-f-]{36})(?:\/[a-z]+)?$/);
+  return match ? match[1] : null;
+}
+
+function feedSectionFromHash(): string | null {
+  const match = window.location.hash.match(/^#\/feed\/[0-9a-f-]{36}\/([a-z]+)$/);
   return match ? match[1] : null;
 }
 
 function App() {
   const [view, setView] = useState<View>(viewFromHash);
   const [feedId, setFeedId] = useState<string | null>(feedFromHash);
+  const [feedSection, setFeedSection] = useState<string | null>(feedSectionFromHash);
   const [onboardingId, setOnboardingId] = useState<string | null>(onboardingFromHash);
   const [reportId, setReportId] = useState<string | null>(reportFromHash);
   const [elementKey, setElementKey] = useState<string | null>(elementFromHash);
@@ -102,6 +109,7 @@ function App() {
     const onHash = () => {
       setView(viewFromHash());
       setFeedId(feedFromHash());
+      setFeedSection(feedSectionFromHash());
       setOnboardingId(onboardingFromHash());
       setReportId(reportFromHash());
       setElementKey(elementFromHash());
@@ -226,7 +234,8 @@ function App() {
           <FeedView feedId={feedId} devUser={me ? selected : ""} me={me} people={people}
                     canAct={!!me && me.roles.includes("backend_team")}
                     canRun={!!me && (me.roles.includes("glossary_owner") || me.roles.includes("backend_team"))}
-                    canMap={!!me && me.roles.includes("data_steward")} changed={changed} onChange={onChange} />
+                    canMap={!!me && me.roles.includes("data_steward")} changed={changed} onChange={onChange}
+                    section={feedSection} />
         )}
         </div>
       </main>

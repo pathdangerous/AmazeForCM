@@ -202,9 +202,10 @@ function resultAt(action: string, page: FeedPage, canAct: boolean): string {
 const ACTED_ON: Record<string, string> = { profile: "file", "profile/summary": "summary", signoff: "signoff",
                                            register: "register" };
 
-export default function FeedView({ feedId, devUser, me, people, canAct, canRun, canMap, changed, onChange }: {
+export default function FeedView({ feedId, devUser, me, people, canAct, canRun, canMap, changed, onChange, section = null }: {
   feedId: string; devUser: string; me: User | null; people: Record<string, string>; canAct: boolean;
   canRun: boolean; canMap: boolean; changed: number; onChange: () => void;
+  section?: string | null; // phase 7.24: #/feed/<id>/<section> opens a tab (deliveries, impact) or scrolls to a section
 }) {
   const [page, setPage] = useState<FeedPage | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -229,6 +230,20 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
       current = false;
     };
   }, [feedId, devUser, changed]);
+
+  // Phase 7.24: a link from Monitoring names the section it comes from. Its content may still be loading, so look for it for 3 s.
+  const loaded = page !== null;
+  useEffect(() => {
+    if (!loaded || !section) return;
+    if (section === "deliveries" || section === "impact") { setTab(section); return; }
+    setTab("overview");
+    let tries = 0;
+    const timer = setInterval(() => {
+      const target = document.querySelector(`[data-testid="section-${section}"], [data-testid="${section}"]`);
+      if (target) { target.scrollIntoView?.({ block: "start" }); clearInterval(timer); } else if (++tries >= 20) clearInterval(timer);
+    }, 150);
+    return () => clearInterval(timer);
+  }, [loaded, section]);
 
   // P9: the section holding the result line comes into view
   useEffect(() => {

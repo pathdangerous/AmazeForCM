@@ -45,3 +45,18 @@ test("every declared text/background combination meets WCAG AA normal-text contr
     expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), name).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test("phase 7.24: red, amber and green are fills with their own dark text; each pair is listed for light and dark", () => {
+  const vars = cssVariablesResolver(theme).variables;
+  for (const severity of ["red", "amber", "green"]) {
+    const fill = vars[`--amz-sev-${severity}`];
+    const text = vars[`--amz-sev-${severity}-text`];
+    expect(fill, severity).toMatch(/^#[0-9A-F]{6}$/i);
+    expect(text, severity).toMatch(/^#[0-9A-F]{6}$/i);
+    for (const scheme of ["light", "dark"]) {
+      const listed = CONTRAST_PAIRS.some(([name, fg, bg]) => name === `${scheme}: severity ${severity}`
+        && fg.toUpperCase() === text.toUpperCase() && bg.toUpperCase() === fill.toUpperCase());
+      expect(listed, `${scheme} ${severity}`).toBe(true);
+    }
+  }
+});

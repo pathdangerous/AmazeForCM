@@ -42,6 +42,13 @@ export const SHARED = {
   dlvQuarantinedText: "#3B1768",
   dlvAwaited: "#E5E7EB",
   dlvAwaitedText: "#1F2329",
+  // Phase 7.24: a feed's severity on Monitoring. The same pairs as the delivery fills; the word in the cell is the other signal.
+  sevRed: "#F8CFCB",
+  sevRedText: "#6B130C",
+  sevAmber: "#FFE08A",
+  sevAmberText: "#1F2329",
+  sevGreen: "#CDEBD3",
+  sevGreenText: "#14391F",
 };
 export const LIGHT = {
   page: "#F4F5F7",
@@ -126,6 +133,12 @@ export const CONTRAST_PAIRS = [
   ["dark: delivery held", "#6B2A06", "#FFD9B8"],
   ["dark: delivery resent and quarantined", "#3B1768", "#E6D9F7"],
   ["dark: delivery awaited", "#1F2329", "#E5E7EB"],
+  ["light: severity red", "#6B130C", "#F8CFCB"],
+  ["light: severity amber", "#1F2329", "#FFE08A"],
+  ["light: severity green", "#14391F", "#CDEBD3"],
+  ["dark: severity red", "#6B130C", "#F8CFCB"],
+  ["dark: severity amber", "#1F2329", "#FFE08A"],
+  ["dark: severity green", "#14391F", "#CDEBD3"],
 ] as const;
 
 const BRAND: MantineColorsTuple = [
@@ -189,6 +202,9 @@ export const cssVariablesResolver = (_theme?: unknown): ReturnType<CSSVariablesR
     "--amz-dlv-held": SHARED.dlvHeld, "--amz-dlv-held-text": SHARED.dlvHeldText,
     "--amz-dlv-quarantined": SHARED.dlvQuarantined, "--amz-dlv-quarantined-text": SHARED.dlvQuarantinedText,
     "--amz-dlv-awaited": SHARED.dlvAwaited, "--amz-dlv-awaited-text": SHARED.dlvAwaitedText,
+    "--amz-sev-red": SHARED.sevRed, "--amz-sev-red-text": SHARED.sevRedText,
+    "--amz-sev-amber": SHARED.sevAmber, "--amz-sev-amber-text": SHARED.sevAmberText,
+    "--amz-sev-green": SHARED.sevGreen, "--amz-sev-green-text": SHARED.sevGreenText,
     "--mantine-primary-color-contrast": SHARED.onBright,
     "--mantine-color-brand-contrast": SHARED.onBright,
   },
