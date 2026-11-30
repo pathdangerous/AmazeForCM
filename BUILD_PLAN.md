@@ -310,6 +310,26 @@ same-file check, never blocking. T7 demo story, docs, finish.
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.23.
   Push `phase-7.23`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0041).
 
+## Phase 7.24 — Monitoring and the Exception manager (across all feeds)
+
+Plan: `docs/plans/phase-7.24.md`. Owner ask: "schedule, monitoring, exception manager" in one place, across all feeds. **No
+migration, no new model call**: both pages read existing tables and the actions are the feed page's own endpoints. T1 `GET
+/api/amaze/exceptions` (every exception group of every held load: feed, product, rule, pattern, rows flagged, sample, first seen,
+age, status open / fix_proposed / waiting_owner / referred_to_provider / resolved / rerun_held / rerun_released, who decides next,
+consumers affected; counts by status, feed and rule; typed outcomes). T2 Operate -> Exception manager (filters, chips, DataGrid,
+group detail with the rule's Show rows, bulk Propose fixes / Approve selected / Rerun per load with per-feed outcomes). T3 `GET
+/api/amaze/monitoring?date=` (one row per registered feed: schedule and today's delivery, last load, held loads, open exception
+groups and drift findings, last pipeline run, next expected delivery, consumers, severity red / amber / green; recent alerts).
+T4 Overview -> Monitoring (sorted red, amber, green, filters, date picker, 60 s refresh that can pause, links to the feed page
+sections, fills with words in `theme.ts`). T5 menu, Operations overview links, `docs/demo.md` and the demo story.
+
+- Rules: no model call is added (Propose fixes is the existing `ExceptionFixAgent` call); every approval is a person's, through the
+  existing endpoints and their approver rules; no guard is loosened.
+- Out of scope: a per-group Propose fixes endpoint, a server bulk endpoint, paused feeds on Monitoring, time-travel of fix and drift
+  states for a past day, notifications from these pages.
+- **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.24.
+  Push `phase-7.24`; do not merge. No migration.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
