@@ -245,8 +245,8 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(diff).toContainText("best_fcf");
 
   // 7.14 and 7.24: version 2 was held (negative BEST_SALES). Monitoring shows the feed red: its latest load is held. The
-  // Exception manager lists the groups of flagged rows (a rule and a value pattern) across feeds: filter by the feed, select
-  // all, Propose fixes (the agent proposes one per group), Approve selected fixes (the operator is steward and registered
+  // Exception manager lists the groups of flagged rows (a rule and a value pattern) across feeds: filter by the feed and by
+  // version 2's held load, select all, Propose fixes (the agent proposes one per group), Approve selected fixes (the operator is steward and registered
   // owner), then Rerun: the held file is run again under the current configuration as a new, recorded load (the held one
   // stays held). Monitoring afterwards is no longer red.
   await page.goto(`${BACKEND}#/monitoring`);
@@ -256,7 +256,13 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // this feed has held earlier deliveries too
   await page.goto(`${BACKEND}#/exceptions`);
   await page.getByLabel("Feed", { exact: true }).selectOption({ label: FEED_CODE });
+  // the seeded Monday loads (and every earlier held delivery) stay held and untouched: choose the newest held load, the file
+  // of version 2 received today, in the Load filter (options run oldest first; "All loads" is the first)
+  const loadOptions = page.getByLabel("Load", { exact: true }).locator("option");
+  await expect.poll(() => loadOptions.count(), { timeout: 30_000 }).toBeGreaterThan(2);
+  await page.getByLabel("Load", { exact: true }).selectOption((await loadOptions.last().getAttribute("value"))!);
   const manager = page.getByTestId("manager-table");
+  await expect(manager.locator("tbody tr").first()).toBeVisible({ timeout: 30_000 });
   await expect(manager).toContainText("best_sales_not_negative", { timeout: 30_000 });
   const all = page.getByLabel("Select all groups on this page");
   await all.check();
@@ -274,6 +280,7 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await page.goto(`${BACKEND}#/monitoring`);
   await expect(watched.getByTestId("severity")).not.toContainText("Red", { timeout: 30_000 }); // green, or amber if the delivery was late
   await expect(watched).not.toContainText("Latest load held");
+  await expect(watched.getByTestId("held-loads")).not.toHaveText("0"); // the earlier held loads were not touched
   // the feed page's own Exceptions section is still there, and the deep link from Monitoring reaches it
   await page.goto(`${BACKEND}#/feed/${feedId}/exceptions`);
   await expect(page.getByTestId("section-exceptions")).toBeVisible({ timeout: 30_000 });
@@ -365,9 +372,7 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await page.goto(`${BACKEND}#/audit`);
   const audit = page.getByTestId("audit");
   await expect(audit.getByTestId("audit-row").first()).toBeVisible({ timeout: 30_000 });
-  // 7.24: the Exception manager's "select all" for the feed reran every held load of the feed that had a fix approved (this
-  // feed has held earlier deliveries too), each a recorded rerun: one or more rows, never none
-  await expect(audit.getByTestId("audit-row").filter({ hasText: "rerun of load" }).first()).toBeVisible();
+  await expect(audit.getByTestId("audit-row").filter({ hasText: "rerun of load" })).toHaveCount(1); // only version 2's load was rerun
   await expect(audit.getByTestId("audit-row").filter({ hasText: "(waiver)" }).first()).toBeVisible();
   await expect(audit.getByTestId("audit-row").filter({ hasText: /version \d+/ }).first()).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), audit.getByRole("button", { name: "Download CSV" }).click()]);

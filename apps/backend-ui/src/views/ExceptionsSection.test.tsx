@@ -128,6 +128,35 @@ test("a rerun that needs the owner's go-live says so", async () => {
   expect((await screen.findByTestId("rerun-result")).textContent).toContain("needs the data owner's go-live");
 });
 
+test("phase 7.24: the feed page's own section, end to end: Propose fixes, Approve selected, Rerun, in that order, on one load", async () => {
+  let state = "open";
+  const answer = () => view({ groups: [group({ state, fix: state === "open" ? undefined
+    : fix({ approvals: state === "fix_pending" ? 0 : 2, status: state === "fix_pending" ? "pending" : "approved" }) })] });
+  const stub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    let body: unknown = { detail: `not stubbed: ${method} ${url}` };
+    if (url === `/api/amaze/feeds/${FEED_ID}/exceptions`) body = [counts()];
+    else if (method === "GET" && url.startsWith("/api/amaze/loads/l1/exceptions")) body = answer();
+    else if (url.endsWith("/exceptions/propose")) { state = "fix_pending"; body = { result: { outcome: "fixes_proposed", log_id: "x", proposal_ids: ["p1"], no_fix: [] }, exceptions: answer() }; }
+    else if (url.endsWith("/exceptions/decision")) { state = "waived"; body = { result: { outcome: "fixes_decided", decided: [] }, exceptions: answer() }; }
+    else if (url.endsWith("/rerun")) body = { result: { outcome: "rerun_released", load_id: "n1", trust_score: "97.1", previous_score: "88.6", waived_rows: 6 } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", stub);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward", "data_owner"]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Propose fixes" }));
+  expect((await screen.findByTestId("exceptions-message")).textContent).toContain("Nothing changes until people decide them");
+  fireEvent.click(await screen.findByLabelText("Select group g1"));
+  fireEvent.click(screen.getByRole("button", { name: "Approve selected" }));
+  await waitFor(() => expect(screen.getByTestId("exceptions-message").textContent).toContain("Approved for 1 group(s)"));
+  fireEvent.change(screen.getByLabelText("Reason for the rerun"), { target: { value: "The fixes are approved." } });
+  fireEvent.click(screen.getByRole("button", { name: "Rerun this load" }));
+  expect((await screen.findByTestId("rerun-result")).textContent).toContain("Rerun released: trust 97.1 (it was 88.6); 6 rows waived");
+  const posts = stub.mock.calls.filter(([, i]) => i?.method === "POST").map(([u]) => String(u).replace("/api/amaze/loads/l1", ""));
+  expect(posts).toEqual(["/exceptions/propose", "/exceptions/decision", "/rerun"]);
+});
+
 test("a released load's groups are for information only", async () => {
   stubFetch({ [FEED_PATH]: [counts({ status: "released" })],
               "GET /api/amaze/loads/l1/exceptions?offset=0": view({ status: "released", can_fix: false }) });

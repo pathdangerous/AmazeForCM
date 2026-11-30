@@ -83,6 +83,42 @@ test("a chip and the filters read the list again with that filter", async () => 
   await waitFor(() => expect(stub.mock.calls.some(([u]) => String(u).endsWith("rule=best_sales_not_negative&page=1"))).toBe(true));
 });
 
+const BY_LOAD = [
+  { load_id: "l1", feed_code: "BEST_SEC", received_at: "2026-11-24T08:00:00Z", version: 2, groups: 2 },
+  { load_id: "l2", feed_code: "BEST_FX", received_at: "2026-11-23T08:00:00Z", version: 1, groups: 1 },
+];
+
+test("the Load filter names each held load by feed, received date and version, and lists one load's groups only", async () => {
+  const stub = show(STEWARD, {
+    [LIST]: found(THREE, { counts: counts({ by_load: BY_LOAD }) }),
+    "GET /api/amaze/exceptions?load=l1&page=1": found([THREE[0], THREE[2]], { counts: counts({ by_load: [BY_LOAD[0]] }) }),
+  });
+  await screen.findByTestId("manager-group-l2-g2");
+  const select = screen.getByLabelText("Load") as HTMLSelectElement;
+  expect([...select.options].map((o) => o.textContent)).toEqual(
+    ["All loads", expect.stringContaining("BEST_FX"), expect.stringContaining("BEST_SEC")]); // oldest first
+  expect(select.options[2].textContent).toMatch(/BEST_SEC, 24 Nov 2026, \d\d:\d\d, code version 2/);
+  fireEvent.change(select, { target: { value: "l1" } });
+  await waitFor(() => expect(stub.mock.calls.some(([u]) => String(u).endsWith("load=l1&page=1"))).toBe(true));
+  await waitFor(() => expect(screen.queryByTestId("manager-group-l2-g2")).toBeNull());
+  expect(screen.getByTestId("manager-group-l1-g1")).toBeTruthy();
+  expect((screen.getByLabelText("Load") as HTMLSelectElement).options.length).toBe(3); // the other loads stay choosable
+});
+
+test("a rerun acts only on the loads of the selected groups, not on the other loads of the page", async () => {
+  const stub = show(STEWARD, {
+    "POST /api/amaze/loads/l2/rerun": { result: { outcome: "rerun_released", load_id: "n2", trust_score: "97.1", previous_score: "88.6", waived_rows: 6 } },
+  });
+  await screen.findByTestId("manager-group-l2-g2");
+  fireEvent.click(screen.getByLabelText("Select group g2 of BEST_FX")); // l1 has two groups on the page; none is selected
+  fireEvent.change(screen.getByLabelText("Reason for the rerun"), { target: { value: "Fixed." } });
+  fireEvent.click(screen.getByRole("button", { name: "Rerun held load" }));
+  await screen.findByTestId("manager-result");
+  expect(posted(stub, "/loads/l2/rerun")).toHaveLength(1);
+  expect(stub.mock.calls.filter(([u, i]) => /\/rerun$/.test(String(u)) && i?.method === "POST")).toHaveLength(1);
+  expect(screen.getAllByTestId("manager-result")).toHaveLength(1);
+});
+
 test("the next page is the server's next page", async () => {
   const stub = show(STEWARD, {
     [LIST]: found(THREE, { total: 40 }),

@@ -133,6 +133,11 @@ drift states for a past day; notifying anyone from these pages; exporting; a sch
   their new fixes; and resolved groups being hidden by default left the rerun without rows to select (a hint now says to choose the
   resolved chip). The story's feed has four held loads, so "select all" reran four loads; two story assertions were relaxed to
   "at least one" (held loads, audit rerun rows).
+- **Load filter (owner's follow-up before merge):** `GET /api/amaze/exceptions?load=<id>` and `counts.by_load` (feed, received date,
+  the go-live code version the load ran under); the page's Load select lists them oldest first. Rerun acts only on the loads of
+  the selected groups (a test confirms it). The demo story now filters to the newest held load, so its two checks are exact again:
+  "Rerun released: trust 97.1 (it was 88.6); 6 rows waived" and exactly one "rerun of load" audit row. The feed page's own
+  Exceptions section has one end-to-end component test (propose, approve, rerun).
 - **The demo story no longer exercises the feed page's own Exceptions section end to end** (the manager does the same path); that
   section keeps its component tests and the story opens it through the deep link.
 - No migration, no guard changed, no model call added. Q1 to Q3 were taken on their defaults.

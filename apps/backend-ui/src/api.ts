@@ -179,18 +179,20 @@ export type ManagedGroup = {
 export type ManagerCounts = {
   by_status: Record<string, number>; by_feed: { feed_id: string; feed_code: string; groups: number }[];
   by_rule: { rule_key: string; groups: number }[];
+  by_load?: { load_id: string; feed_code: string; received_at: string; version: number | null; groups: number }[];
 };
 export type ExceptionManagerAnswer =
   | { outcome: "exceptions_found"; page: number; page_size: number; total: number; as_of: string; groups: ManagedGroup[]; counts: ManagerCounts }
   | { outcome: "no_exceptions"; reason: "no_held_load_has_exceptions" | "nothing_matches_the_filters"; counts: ManagerCounts }
   | { outcome: "feed_not_found"; feed: string };
-export type ManagerFilters = { feed: string; rule: string; status: ManagedStatus | ""; age: string };
+export type ManagerFilters = { feed: string; rule: string; status: ManagedStatus | ""; age: string; load: string };
 export function getExceptionManager(filters: ManagerFilters, page: number, devUser: string) {
   const query = new URLSearchParams();
   if (filters.feed) query.set("feed", filters.feed);
   if (filters.rule) query.set("rule", filters.rule);
   if (filters.status) query.set("status", filters.status);
   if (filters.age.trim() !== "" && Number.isInteger(Number(filters.age)) && Number(filters.age) >= 0) query.set("age", filters.age.trim());
+  if (filters.load) query.set("load", filters.load);
   query.set("page", String(page));
   return apiGet<ExceptionManagerAnswer>(`/api/amaze/exceptions?${query}`, devUser);
 }

@@ -95,7 +95,8 @@ function Detail({ group, devUser, name }: { group: ManagedGroup; devUser: string
 export default function ExceptionManagerView({ devUser, roles, people }: {
   devUser: string; roles: string[]; people: Record<string, string>;
 }) {
-  const [filters, setFilters] = useState<ManagerFilters>({ feed: "", rule: "", status: "", age: "" });
+  const [filters, setFilters] = useState<ManagerFilters>({ feed: "", rule: "", status: "", age: "", load: "" });
+  const [loads, setLoads] = useState<Record<string, { feed_code: string; received_at: string; version: number | null }>>({});
   const [page, setPage] = useState(1);
   const [answer, setAnswer] = useState<ExceptionManagerAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,6 +122,7 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
       setError(null);
       if (next.outcome !== "feed_not_found") {
         setFeeds((old) => ({ ...old, ...Object.fromEntries(next.counts.by_feed.map((c) => [c.feed_id, c.feed_code])) }));
+        setLoads((old) => ({ ...old, ...Object.fromEntries((next.counts.by_load ?? []).map((c) => [c.load_id, c])) }));
         setRules((old) => [...new Set([...old, ...next.counts.by_rule.map((c) => c.rule_key)])].sort());
       }
     }).catch((err: unknown) => { if (live) setError(describeError(err)); })
@@ -227,6 +229,10 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
           <Group gap="sm" align="end" mb="sm" data-testid="manager-filters">
             <NativeSelect label="Feed" value={filters.feed} onChange={(e) => change({ feed: e.currentTarget.value })}
                           data={[{ value: "", label: "All feeds" }, ...Object.entries(feeds).map(([id, code]) => ({ value: id, label: code }))]} />
+            <NativeSelect label="Load" value={filters.load} onChange={(e) => change({ load: e.currentTarget.value })}
+                          data={[{ value: "", label: "All loads" }, ...Object.entries(loads)
+                            .sort(([, a], [, b]) => a.received_at.localeCompare(b.received_at) || a.feed_code.localeCompare(b.feed_code))
+                            .map(([id, l]) => ({ value: id, label: `${l.feed_code}, ${formatWhen(l.received_at)}, code version ${l.version ?? "?"}` }))]} />
             <NativeSelect label="Rule" value={filters.rule} onChange={(e) => change({ rule: e.currentTarget.value })}
                           data={[{ value: "", label: "All rules" }, ...rules.map((r) => ({ value: r, label: r }))]} />
             <NativeSelect label="Status" value={filters.status} onChange={(e) => change({ status: e.currentTarget.value as ManagedStatus | "" })}
