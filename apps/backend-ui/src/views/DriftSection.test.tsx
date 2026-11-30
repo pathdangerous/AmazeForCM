@@ -62,5 +62,23 @@ test("without the right to act there are no buttons", async () => {
   stubFetch({ [PATH]: drift() });
   renderWithTheme(<DriftSection feedId={FEED_ID} devUser="dev-requester" canAct={false} />);
   await screen.findByTestId("drift-action-p1");
-  expect(screen.queryByRole("button")).toBeNull();
+  // phase 7.25: raising a defect is open to every backend role, so only the decision buttons are gone
+  expect(screen.queryByRole("button", { name: /^(Select|Reject|Add action)$/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Raise defect: new column BEST_FCF" })).toBeTruthy();
+});
+
+test("a finding that is a problem has a Raise defect button with the finding's ref, and a changed order has none", async () => {
+  const stub = stubFetch({ [PATH]: drift(), "POST /api/amaze/defects": { outcome: "raised", told: [], defect: {
+    id: "d1", number: "DEF-0001", severity: "low" } } });
+  renderWithTheme(<DriftSection feedId={FEED_ID} devUser="dev-operator" canAct />);
+  await screen.findByTestId("drift-action-p1");
+  const buttons = screen.getByTestId("drift-defects").querySelectorAll("button");
+  expect([...buttons].map((b) => b.textContent)).toEqual([
+    "Raise defect: new column BEST_FCF", "Raise defect: rule px_present flags more rows"]);
+  fireEvent.click(screen.getByRole("button", { name: "Raise defect: new column BEST_FCF" }));
+  fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+  await screen.findByText(/Raised/);
+  const call = stub.mock.calls.find(([u]) => String(u) === "/api/amaze/defects")!;
+  expect(JSON.parse(String(call[1]!.body))).toMatchObject({
+    source_kind: "drift_finding", source_ref: `${FEED_ID}|new_column|BEST_FCF`, title: "BEST_FCF is a new column in the delivery" });
 });

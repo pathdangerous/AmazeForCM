@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { StatusChip } from "../../../ui-shared/phase711";
 import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage } from "../api";
 import { formatWhen } from "../theme";
+import RaiseDefect from "./RaiseDefect";
 
 // Step 13 on a registered feed (phase 6 plan, section 10): the latest loads with their four stages and counts, and
 // Load now for operations (the job's own fetch and load of this one feed; it needs a go-live).
@@ -96,6 +97,13 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
                     <Table.Td>
                       <StatusBadge status={l.status} />
                       {l.failure && <div className="bad">{l.failure}</div>}
+                      {l.purpose === "scheduled" && (l.status === "held" || l.status === "failed_rolled_back") && (
+                        <div style={{ marginTop: 4 }}>
+                          <RaiseDefect devUser={devUser} label={`Raise defect for this ${l.status === "held" ? "held" : "failed"} load`}
+                                       source={{ kind: l.status === "held" ? "held_load" : "failed_load", ref: l.id,
+                                                 title: `${page.feed.code}: the ${formatWhen(l.received_at)} load was ${words(l.status)}`,
+                                                 description: l.failure ?? "" }} />
+                        </div>)}
                     </Table.Td>
                     <Table.Td><Certification load={l} /></Table.Td>
                     <Table.Td data-testid="stages">{stageText(l)}</Table.Td>

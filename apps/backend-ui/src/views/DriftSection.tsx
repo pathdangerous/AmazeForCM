@@ -1,9 +1,10 @@
 import { Button, NativeSelect, Text, Textarea } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
-  addDriftAction, decideProposal, describeError, getDrift, type DriftAction, type DriftView, type ImpactChange,
+  addDriftAction, decideProposal, defectRef, describeError, getDrift, type DriftAction, type DriftView, type ImpactChange,
 } from "../api";
 import ImpactPanel from "./ImpactPanel";
+import RaiseDefect from "./RaiseDefect";
 
 const ACTIONS = [
   { value: "map_new_column", label: "Map a new column" }, { value: "review_missing_column", label: "Look into a missing column" },
@@ -63,6 +64,15 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
     r.order_changed && "The column order changed. This is information only: columns are matched by name.",
     r.rule_rises.length > 0 && `Rules flagging more rows than in the last released load: ${r.rule_rises.map((x) => `${x.rule_key} (${(x.was * 100).toFixed(1)}% to ${(x.now * 100).toFixed(1)}%)`).join("; ")}.`,
   ].filter((x): x is string => typeof x === "string");
+  // Phase 7.25: each finding that is a problem can become a defect (an order change is information only)
+  const findings = [
+    ...r.new_columns.map((c) => ({ finding: "new_column", column: c, label: `new column ${c}`, title: `${c} is a new column in the delivery` })),
+    ...r.missing_columns.map((c) => ({ finding: "missing_column", column: c, label: `missing column ${c}`, title: `${c} is missing from the delivery` })),
+    ...r.type_changes.map((t) => ({ finding: "type_change", column: t.column, label: `type change of ${t.column}`,
+      title: `${t.column} changed type from ${t.was} to ${t.now}` })),
+    ...r.rule_rises.map((x) => ({ finding: "rule_rate_rise", column: x.rule_key, label: `rule ${x.rule_key} flags more rows`,
+      title: `${x.rule_key} flags more rows than in the last released load` })),
+  ];
 
   return (
     <div data-testid="drift">
@@ -70,6 +80,14 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
       <ul data-testid="drift-report" style={{ margin: "0 0 8px", paddingLeft: 18 }}>
         {lines.map((l) => <li key={l}>{l}</li>)}
       </ul>
+      {findings.length > 0 && (
+        <div data-testid="drift-defects" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 8px" }}>
+          {findings.map((f) => (
+            <RaiseDefect key={`${f.finding}:${f.column}`} devUser={devUser} label={`Raise defect: ${f.label}`}
+                         source={{ kind: "drift_finding", ref: defectRef.drift(feedId, f.finding, f.column), title: f.title }} />
+          ))}
+        </div>
+      )}
       {view.actions.length === 0 && <Text className="muted">No action was proposed.</Text>}
       <ul data-testid="drift-actions" style={{ listStyle: "none", padding: 0, margin: 0 }}>
         {view.actions.map((a) => (

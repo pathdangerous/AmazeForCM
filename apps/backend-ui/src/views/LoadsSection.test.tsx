@@ -25,6 +25,20 @@ test("a load without waived rows says nothing about waivers", () => {
   expect(screen.getByTestId("certification").textContent).not.toContain("waived");
 });
 
+test("a held scheduled load and a failed one can be raised as a defect; a released one and a test load cannot", () => {
+  const { unmount } = show(scheduledLoad({ id: "held-1", status: "held" }));
+  expect(screen.getByRole("button", { name: "Raise defect for this held load" })).toBeTruthy();
+  unmount();
+  const failed = show(scheduledLoad({ id: "failed-1", status: "failed_rolled_back", failure: "Synthetic." }));
+  expect(screen.getByRole("button", { name: "Raise defect for this failed load" })).toBeTruthy();
+  failed.unmount();
+  const released = show(scheduledLoad({ status: "released" }));
+  expect(screen.queryByRole("button", { name: /Raise defect/ })).toBeNull();
+  released.unmount();
+  show(scheduledLoad({ status: "held", purpose: "go_live_test" }));
+  expect(screen.queryByRole("button", { name: /Raise defect/ })).toBeNull();
+});
+
 test("a rerun says which load it reruns and why", () => {
   show(scheduledLoad({ rerun_of_load_id: "00000000-0000-4000-8000-0000000000aa", rerun_reason: "Waived the volumes." }));
   expect(screen.getByTestId("rerun-of").textContent).toContain("Rerun of load 00000000");

@@ -2,6 +2,7 @@ import { Button, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import { formatWhen } from "../theme";
 import { describeError, getCodePreview, getPipelineRuns, runPipeline, type PipelineOutcome, type PipelineRun } from "../api";
+import RaiseDefect from "./RaiseDefect";
 
 const RESULT: Record<PipelineOutcome, string> = {
   passed: "Passed",
@@ -65,6 +66,11 @@ export default function PipelinePanel({ feedId, devUser, sha256, canRun }: { fee
           </Text>
           {r.commit_hash && (
             <Text size="sm">Commit <code title={r.commit_hash}>{r.commit_hash.slice(0, 10)}</code>{r.commit_created ? "" : " (already in the repository)"}</Text>
+          )}
+          {r.outcome !== "passed" && (
+            <RaiseDefect devUser={devUser} label="Raise defect for this run"
+                         source={{ kind: "pipeline_run", ref: r.id, title: `The code pipeline of ${feedId.slice(0, 8)} ${RESULT[r.outcome].toLowerCase()}`,
+                                   description: r.stages.filter((s) => s.status === "failed").flatMap((s) => s.log).join(" ") }} />
           )}
           <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
             {r.stages.map((s) => (

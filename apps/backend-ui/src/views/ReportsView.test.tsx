@@ -75,6 +75,25 @@ test("a recurring pattern shows its dates as evidence, and a referred group appe
 const ALWAYS = [{ feed_id: "f1", feed_code: "syn_security_master", rule_key: "duplicate_key", failing_loads: 21,
   first_on: "2026-11-03", last_on: "2026-11-23" }];
 
+test("a pattern, a rule that fails every load and a referred group each have a Raise defect button with their own source", async () => {
+  const stub = stubFetch({ [`GET /api/amaze/reports/${ID}`]: report({ numbers: numbers({ always_failing: ALWAYS }) }),
+    "POST /api/amaze/defects": { outcome: "source_not_found", reason: "Not now." } });
+  renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={ID} />);
+  await screen.findByTestId("report-patterns");
+  const raised = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+    await screen.findByText("Not now.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    return JSON.parse(String(stub.mock.calls.filter(([u]) => String(u) === "/api/amaze/defects").at(-1)![1]!.body));
+  };
+  expect(await raised("Raise defect for the pattern")).toMatchObject({
+    source_kind: "recurring_pattern", source_ref: "f1|best_sales_not_negative|weekday|Monday" });
+  expect(await raised("Raise defect for the rule")).toMatchObject({ source_kind: "rule_failure", source_ref: "f1|duplicate_key" });
+  expect(await raised("Raise defect for the referral")).toMatchObject({
+    source_kind: "provider_referral", source_ref: "f1|best_sales_not_negative|-9.9", description: "Ask the provider." });
+});
+
 test("a rule that fails on every load has its own section, in a report and in a preview, and is no weekday pattern", async () => {
   stubFetch({ [LIST]: [], [`GET /api/amaze/reports/${ID}`]: report({ numbers: numbers({ patterns: [], always_failing: ALWAYS }) }),
     "GET /api/amaze/reports/preview?role=data_owner": numbers({ patterns: [], always_failing: ALWAYS }) });

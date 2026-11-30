@@ -148,6 +148,27 @@ test("a click on a row opens the group: samples, its fix, the decisions so far, 
   expect(within(detail).getByRole("button", { name: "Show rows of best_sales_not_negative" })).toBeTruthy();
 });
 
+test("a group's details raise a defect for its feed, rule and pattern; a referred group can also raise one for the referral", async () => {
+  const stub = stubFetch({ [LIST]: found([group(), group({ group_key: "g5", status: "referred_to_provider",
+    fix: fix({ action: "refer", reason: "Only the provider can say." }) })]),
+    "POST /api/amaze/defects": { outcome: "raised", told: ["dev-data-owner"], defect: { id: "d1", number: "DEF-0001", severity: "medium" } } });
+  renderWithTheme(<ExceptionManagerView devUser="dev-data-steward" roles={STEWARD} people={{}} />);
+  fireEvent.click(await screen.findByTestId("manager-group-l1-g1"));
+  let detail = await screen.findByRole("dialog");
+  expect(within(detail).queryByRole("button", { name: "Raise defect for the referral" })).toBeNull();
+  fireEvent.click(within(detail).getByRole("button", { name: "Raise defect" }));
+  fireEvent.click(within(detail).getByRole("button", { name: "Raise" }));
+  await within(detail).findByText(/Raised/);
+  const call = stub.mock.calls.find(([u]) => String(u) === "/api/amaze/defects")!;
+  expect(JSON.parse(String(call[1]!.body))).toMatchObject({ source_kind: "exception_group", source_ref: "f1|best_sales_not_negative|-9.9",
+    title: "best_sales_not_negative flags 2 rows of BEST_SEC" });
+  fireEvent.click(within(detail).getAllByRole("button", { name: "Close" }).at(-1)!);
+  fireEvent.keyDown(detail, { key: "Escape" });
+  fireEvent.click(await screen.findByTestId("manager-group-l1-g5"));
+  detail = (await screen.findAllByRole("dialog")).at(-1)!;
+  expect(within(detail).getByRole("button", { name: "Raise defect for the referral" })).toBeTruthy();
+});
+
 test("a rule with no current row has no Show rows button", async () => {
   stubFetch({ [LIST]: found([group({ rule_id: null, rule_key: "duplicate_key" })]) });
   renderWithTheme(<ExceptionManagerView devUser="dev-data-steward" roles={STEWARD} people={{}} />);

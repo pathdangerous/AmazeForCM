@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { FEED_ID, renderWithTheme, stubFetch } from "../test/fixtures";
 import PipelinePanel from "./PipelinePanel";
@@ -36,6 +36,20 @@ test("a run is shown as a result in words, with its stages, logs and the short c
   expect(runs[1].textContent).toContain("Passed");
   expect(runs[1].textContent).toContain("raw: 70 rows in, 70 rows out");
   expect(screen.queryByRole("button", { name: "Run pipeline" })).toBeNull(); // an approved version is only read
+});
+
+test("a run that failed can be raised as a defect with its run id; a run that passed cannot", async () => {
+  const stub = stubFetch({ [RUNS]: [failed, passed("r1")],
+    "POST /api/amaze/defects": { outcome: "source_not_found", reason: "No pipeline run has that id." } });
+  renderWithTheme(<PipelinePanel feedId={FEED_ID} devUser="dev-operator" sha256={SHA} canRun={false} />);
+  const runs = await screen.findAllByTestId("pipeline-run");
+  expect(runs[1].querySelector("button")).toBeNull();
+  fireEvent.click(within(runs[0]).getByRole("button", { name: "Raise defect for this run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+  await screen.findByText("No pipeline run has that id.");
+  const call = stub.mock.calls.find(([u]) => String(u) === "/api/amaze/defects")!;
+  expect(JSON.parse(String(call[1]!.body))).toMatchObject({ source_kind: "pipeline_run", source_ref: "r0",
+    description: "rules/bad.sql: the sandbox refuses it: a rule is a SELECT, not DELETE" });
 });
 
 test("only the runs of the shown code are listed", async () => {

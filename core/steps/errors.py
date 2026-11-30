@@ -55,5 +55,10 @@ def needs_a_note(decision: str, note: str | None) -> None:
         raise NoteNeeded("A rejection needs a note that says why")
 
 
+class DefectTextRefused(StepInputError):
+    """Phase 7.25: a defect's title, description or comment is blank or too long, or its severity is not one of the four. The
+    API answers 422."""
+
+
 class ChoiceNotOffered(StepInputError):
     """The option or candidate chosen is not one the proposal offers (phase 5)."""

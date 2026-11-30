@@ -157,6 +157,28 @@ test("phase 7.24: the feed page's own section, end to end: Propose fixes, Approv
   expect(posts).toEqual(["/exceptions/propose", "/exceptions/decision", "/rerun"]);
 });
 
+test("a held group has a Raise defect button whose source is the feed, the rule and the pattern; a released load's has none", async () => {
+  const stub = stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view(),
+    "POST /api/amaze/defects": { outcome: "already_open", defect_id: "d1", number: "DEF-0004", status: "assigned" } });
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-operator" />);
+  const row = await screen.findByTestId("exception-group-g1");
+  fireEvent.click(within(row).getByRole("button", { name: "Raise defect" }));
+  fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+  expect((await screen.findByRole("status")).textContent).toContain("DEF-0004 is already open");
+  const call = stub.mock.calls.find(([u]) => String(u) === "/api/amaze/defects")!;
+  expect(JSON.parse(String(call[1]!.body))).toMatchObject({
+    source_kind: "exception_group", source_ref: `${FEED_ID}|best_sales_not_negative|-9.9`,
+    title: "best_sales_not_negative flags 2 rows (pattern -9.9)", description: "Best sales is not negative." });
+});
+
+test("a released load's groups have no Raise defect button", async () => {
+  stubFetch({ [FEED_PATH]: [counts({ status: "released" })],
+              "GET /api/amaze/loads/l1/exceptions?offset=0": view({ status: "released", can_fix: false }) });
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-operator" />);
+  await screen.findByTestId("exception-group-g1");
+  expect(screen.queryByRole("button", { name: "Raise defect" })).toBeNull();
+});
+
 test("a released load's groups are for information only", async () => {
   stubFetch({ [FEED_PATH]: [counts({ status: "released" })],
               "GET /api/amaze/loads/l1/exceptions?offset=0": view({ status: "released", can_fix: false }) });

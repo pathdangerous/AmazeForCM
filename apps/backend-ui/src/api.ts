@@ -923,6 +923,36 @@ export type ElementDependencies =
 export const getElementDependencies = (key: string, devUser: string) =>
   apiGet<ElementDependencies>(`/api/amaze/glossary/elements/${encodeURIComponent(key)}/dependencies`, devUser);
 
+// ---- phase 7.25: the defect repository (every answer is a typed outcome in a 200 body)
+export const DEFECT_SEVERITIES = ["critical", "high", "medium", "low"] as const;
+export type DefectSeverity = (typeof DEFECT_SEVERITIES)[number];
+export type DefectSourceKind = "exception_group" | "drift_finding" | "held_load" | "failed_load" | "pipeline_run" | "delivery"
+  | "provider_referral" | "recurring_pattern" | "rule_failure" | "manual";
+export type DefectStatus = "open" | "assigned" | "in_progress" | "fixed" | "verified" | "closed" | "rejected" | "duplicate" | "wont_fix";
+export type Defect = {
+  id: string; number: string; title: string; source_kind: DefectSourceKind; source_ref: string; feed_id: string | null;
+  feed_code: string | null; product_id: string | null; product_code: string | null; rule_key: string | null;
+  element_key: string | null; owner: string; created_by: string; created_at: string; status: DefectStatus;
+  assignee: string | null; severity: DefectSeverity; updated_at: string; closed_at: string | null;
+};
+export type RaiseAnswer =
+  | { outcome: "raised"; defect: Defect; told: string[] }
+  | { outcome: "already_open"; defect_id: string; number: string; status: DefectStatus }
+  | { outcome: "source_not_found"; reason: string };
+export type RaiseBody = {
+  source_kind: DefectSourceKind; source_ref: string | null; title: string; description: string;
+  severity: DefectSeverity | null; feed?: string | null; rule_key?: string | null; element_key?: string | null;
+};
+export const raiseDefect = (body: RaiseBody, devUser: string) => apiPost<RaiseAnswer>("/api/amaze/defects", body, devUser);
+
+// ---- phase 7.25: the one place that builds the ref of a source, so the page and the server agree (plan, assumption 2)
+export const defectRef = {
+  group: (feedId: string, ruleKey: string, pattern: string) => `${feedId}|${ruleKey}|${pattern}`,
+  pattern: (feedId: string, ruleKey: string, dimension: string, value: string) => `${feedId}|${ruleKey}|${dimension}|${value}`,
+  drift: (feedId: string, finding: string, column: string) => `${feedId}|${finding}|${column}`,
+  delivery: (feedId: string, dueAt: string) => `${feedId}|${dueAt}`,
+};
+
 // A sentence for the person, never a bare status code.
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) {

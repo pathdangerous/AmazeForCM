@@ -2,8 +2,9 @@ import { NativeSelect, Table, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { LoadingSkeleton } from "../../../ui-shared/phase711";
 import {
-  apiGet, describeError, type DeliveriesAnswer, type DeliveriesShown, type DeliveryRowT, type DeliveryStatus,
+  apiGet, defectRef, describeError, type DeliveriesAnswer, type DeliveriesShown, type DeliveryRowT, type DeliveryStatus,
 } from "../api";
+import RaiseDefect from "./RaiseDefect";
 import { describeSchedule } from "./ScheduleForm";
 
 // Phase 7.21, T4: a feed's Deliveries tab. Expected against actual arrivals, from the one table the API returns: the headline
@@ -131,13 +132,14 @@ function RowsChart({ rows }: { rows: DeliveryRowT[] }) {
   );
 }
 
-function DeliveryTable({ rows }: { rows: DeliveryRowT[] }) {
+function DeliveryTable({ rows, feedId, devUser }: { rows: DeliveryRowT[]; feedId: string; devUser: string }) {
   return (
     <Table.ScrollContainer minWidth={640}>
       <Table data-testid="dlv-table" verticalSpacing={4}>
         <Table.Thead>
           <Table.Tr><Table.Th>Expected</Table.Th><Table.Th>Arrived</Table.Th><Table.Th>Minutes from expected</Table.Th>
-            <Table.Th>Status</Table.Th><Table.Th>Result</Table.Th><Table.Th>Rows</Table.Th><Table.Th>Schedule</Table.Th></Table.Tr>
+            <Table.Th>Status</Table.Th><Table.Th>Result</Table.Th><Table.Th>Rows</Table.Th><Table.Th>Schedule</Table.Th>
+            <Table.Th>Defect</Table.Th></Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {[...rows].reverse().map((r) => (
@@ -149,6 +151,10 @@ function DeliveryTable({ rows }: { rows: DeliveryRowT[] }) {
               <Table.Td>{r.result ?? ""}</Table.Td>
               <Table.Td>{r.rows ?? ""}</Table.Td>
               <Table.Td>v{r.schedule_version}</Table.Td>
+              <Table.Td>{(r.status === "missing" || r.status === "late") && (
+                <RaiseDefect devUser={devUser} label={`Raise defect for the ${r.status} delivery`}
+                             source={{ kind: "delivery", ref: defectRef.delivery(feedId, r.due_at),
+                                       title: `The ${day(r.due_at)} ${hhmm(r.due_at)} delivery was ${r.status}` }} />)}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -157,7 +163,7 @@ function DeliveryTable({ rows }: { rows: DeliveryRowT[] }) {
   );
 }
 
-function Recurring({ shown }: { shown: DeliveriesShown }) {
+function Recurring({ shown, feedId, devUser }: { shown: DeliveriesShown; feedId: string; devUser: string }) {
   const f = shown.figures;
   return (
     <>
@@ -181,7 +187,7 @@ function Recurring({ shown }: { shown: DeliveriesShown }) {
           <Title order={4} mt="md" mb="xs">Rows in each delivery</Title>
           <RowsChart rows={shown.rows} />
           <Title order={4} mt="md" mb="xs">Every expected delivery</Title>
-          <DeliveryTable rows={shown.rows} />
+          <DeliveryTable rows={shown.rows} feedId={feedId} devUser={devUser} />
         </>
       )}
       {shown.unexpected.length > 0 && (
@@ -252,7 +258,7 @@ export default function DeliveriesTab({ feedId, devUser, changed, onOpenSchedule
                         data={[{ value: "30", label: "Last 30 days" }, { value: "90", label: "Last 90 days" },
                                { value: "all", label: "Since the feed began loading" }]}
                         onChange={(e) => setWindowDays(e.currentTarget.value as "30" | "90" | "all")} />
-          <Recurring shown={answer} />
+          <Recurring shown={answer} feedId={feedId} devUser={devUser} />
         </>
       )}
     </section>

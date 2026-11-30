@@ -1,11 +1,12 @@
 import { Button, Group, NativeSelect, Table, Text, TextInput, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
-  addExceptionFix, decideExceptionGroups, describeError, getFeedExceptions, getLoadExceptions, proposeExceptionFixes,
+  addExceptionFix, decideExceptionGroups, defectRef, describeError, getFeedExceptions, getLoadExceptions, proposeExceptionFixes,
   rerunHeldLoad, words,
   type ExceptionGroup, type GroupFix, type LoadExceptionCounts, type LoadExceptions, type RerunResult,
 } from "../api";
 import { formatWhen } from "../theme";
+import RaiseDefect from "./RaiseDefect";
 
 // Phase 7.14: a load's exceptions (a flagged row and one rule), grouped by the rule and the shape of the values it looks
 // at (digits 9, capitals A, small letters a). Only a held load's groups take fixes: the ExceptionFixAgent proposes one
@@ -186,7 +187,8 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
             <Table data-testid="exception-groups" verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr><Table.Th></Table.Th><Table.Th>Rule</Table.Th><Table.Th>Pattern</Table.Th><Table.Th>Exceptions</Table.Th>
-                  <Table.Th>Sample rows</Table.Th><Table.Th>State</Table.Th><Table.Th>Fix</Table.Th></Table.Tr>
+                  <Table.Th>Sample rows</Table.Th><Table.Th>State</Table.Th><Table.Th>Fix</Table.Th>
+                  {view.can_fix && <Table.Th>Defect</Table.Th>}</Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {view.groups.map((g) => (
@@ -204,6 +206,14 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
                     </ul></Table.Td>
                     <Table.Td>{words(g.state)}</Table.Td>
                     <Table.Td>{g.fix ? <FixText fix={g.fix} /> : <span className="muted">-</span>}</Table.Td>
+                    {view.can_fix && (
+                      <Table.Td>
+                        <RaiseDefect devUser={devUser} source={{
+                          kind: "exception_group", ref: defectRef.group(feedId, g.rule_key, g.pattern),
+                          title: `${g.rule_key} flags ${g.exceptions} row${g.exceptions === 1 ? "" : "s"} (pattern ${g.pattern})`,
+                          description: g.description ?? "" }} />
+                      </Table.Td>
+                    )}
                   </Table.Tr>
                 ))}
               </Table.Tbody>

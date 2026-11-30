@@ -75,6 +75,19 @@ test("the calendar has one cell per expected delivery, each with its status in w
   for (const word of ["On time", "Late", "Missing", "Held", "Resent, quarantined", "Awaited"]) expect(legend).toContain(word);
 });
 
+test("a missing and a late delivery have a Raise defect button with the feed and the due time; an on-time one has none", async () => {
+  const stub = stubFetch({ [URL()]: shown(), "POST /api/amaze/defects": { outcome: "source_not_found", reason: "Not now." } });
+  renderWithTheme(<DeliveriesTab feedId={FEED_ID} devUser={TEAM.id} changed={0} onOpenSchedule={() => undefined} />);
+  const rows = await screen.findAllByTestId("dlv-row");
+  expect(rows.filter((r) => r.querySelector("button")).map((r) => r.getAttribute("data-status")).sort()).toEqual(["late", "missing"]);
+  const missing = rows.find((r) => r.getAttribute("data-status") === "missing")!;
+  fireEvent.click(within(missing).getByRole("button", { name: "Raise defect for the missing delivery" }));
+  fireEvent.click(screen.getByRole("button", { name: "Raise" }));
+  await screen.findByText("Not now.");
+  const call = stub.mock.calls.find(([u]) => String(u) === "/api/amaze/defects")!;
+  expect(JSON.parse(String(call[1]!.body))).toMatchObject({ source_kind: "delivery", source_ref: `${FEED_ID}|2026-11-11T07:00:00Z` });
+});
+
 test("the table lists every expected delivery with its arrival, its minutes from expected and its rows", async () => {
   show(shown());
   const rows = await screen.findAllByTestId("dlv-row");

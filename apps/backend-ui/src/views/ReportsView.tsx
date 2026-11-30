@@ -1,10 +1,11 @@
 import { Button, Group, Table, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
-  describeError, getReport, getReportPreview, getReports, makeReport, words, type ReportNumbers, type ReportPattern,
+  defectRef, describeError, getReport, getReportPreview, getReports, makeReport, words, type ReportNumbers, type ReportPattern,
   type ReportRowT, type ReportT,
 } from "../api";
 import { formatWhen } from "../theme";
+import RaiseDefect from "./RaiseDefect";
 
 // Phase 7.15: the reports of a data owner or a data steward. The numbers are counted by code from the tables; the narrative
 // (the ReportSummariserAgent, logged) is shown apart and never changes one: a narrative that stated a figure the report does
@@ -38,7 +39,7 @@ function Totals({ t }: { t: ReportNumbers["totals"] }) {
 }
 
 // The figures of a report or of a preview: the same table, feeds, patterns and referred groups.
-function NumbersBody({ n }: { n: ReportNumbers }) {
+function NumbersBody({ n, devUser }: { n: ReportNumbers; devUser: string }) {
   return (
     <>
       <Title order={4}>Numbers</Title>
@@ -75,6 +76,9 @@ function NumbersBody({ n }: { n: ReportNumbers }) {
           <li key={`${p.feed_id}${p.rule_key}${p.dimension}${p.value}`}>
             <code>{p.rule_key}</code> in {p.feed_code}: {when(p)}
             <div className="muted">{p.evidence.map((e) => e.received_on).join(", ")}</div>
+            <RaiseDefect devUser={devUser} label="Raise defect for the pattern"
+                         source={{ kind: "recurring_pattern", ref: defectRef.pattern(p.feed_id, p.rule_key, p.dimension, p.value),
+                                   title: `${p.rule_key} in ${p.feed_code} fails ${when(p)}` }} />
           </li>))}
         </ul>
       )}
@@ -84,6 +88,9 @@ function NumbersBody({ n }: { n: ReportNumbers }) {
           <li key={`${a.feed_id}${a.rule_key}`}>
             <code>{a.rule_key}</code> in {a.feed_code} fails on every load: {a.failing_loads} loads, {a.first_on} to {a.last_on}.
             <div className="muted">A standing defect of the data or the rule, not a pattern of a day.</div>
+            <RaiseDefect devUser={devUser} label="Raise defect for the rule"
+                         source={{ kind: "rule_failure", ref: `${a.feed_id}|${a.rule_key}`,
+                                   title: `${a.rule_key} in ${a.feed_code} fails on every load` }} />
           </li>))}
         </ul>
       )}
@@ -92,6 +99,9 @@ function NumbersBody({ n }: { n: ReportNumbers }) {
         <ul>{n.referred_groups.map((g) => (
           <li key={`${g.feed_id}${g.rule_key}${g.pattern}`} data-testid="report-referred">
             <code>{g.rule_key}</code> ({g.pattern}) in {g.feed_code}: {g.reason} ({g.decided_by})
+            <RaiseDefect devUser={devUser} label="Raise defect for the referral"
+                         source={{ kind: "provider_referral", ref: defectRef.group(g.feed_id, g.rule_key, g.pattern),
+                                   title: `${g.feed_code} sent ${g.rule_key} values the provider must correct`, description: g.reason }} />
           </li>))}
         </ul>
       )}
@@ -143,7 +153,7 @@ function ReportDetail({ id, devUser, roles }: { id: string; devUser: string; rol
         {report.narrative_status === "refused" && <Text className="bad">{report.narrative_note}</Text>}
         {report.narrative_status === "none" && <Text className="muted">No narrative for this version.</Text>}
       </div>
-      <NumbersBody n={n} />
+      <NumbersBody n={n} devUser={devUser} />
       <Text className="muted" size="sm" mt="md">Numbers fingerprint {report.numbers_sha256.slice(0, 12)} (set by the database).</Text>
       {mine && <Button mt="sm" disabled={busy} onClick={() => void again()}>New version</Button>}
     </div>
@@ -205,7 +215,7 @@ export default function ReportsView({ devUser, roles, reportId }: { devUser: str
             Preview: not stored. Counted like a report from the tables right now; no report, notice or narrative is made.
             Stored reports are of past periods.
           </Text>
-          <NumbersBody n={preview} />
+          <NumbersBody n={preview} devUser={devUser} />
         </div>
       )}
       {rows !== null && rows.length === 0 && <Text className="muted">No report yet.</Text>}

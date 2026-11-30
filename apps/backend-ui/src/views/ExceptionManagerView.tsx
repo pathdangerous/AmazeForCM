@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import DataGrid, { type DataGridColumn } from "../../../ui-shared/DataGrid";
 import { LoadingSkeleton, SectionCard } from "../../../ui-shared/phase711";
 import {
-  MANAGED_STATUSES, decideExceptionGroups, describeError, getExceptionManager, proposeExceptionFixes, rerunHeldLoad, words,
+  MANAGED_STATUSES, decideExceptionGroups, defectRef, describeError, getExceptionManager, proposeExceptionFixes, rerunHeldLoad,
+  words,
   type ExceptionManagerAnswer, type ManagedGroup, type ManagedStatus, type ManagerFilters,
 } from "../api";
 import { formatWhen } from "../theme";
+import RaiseDefect from "./RaiseDefect";
 import { rerunWords, sample } from "./ExceptionsSection";
 import RuleRowsButton from "./RuleRowsPanel";
 
@@ -87,6 +89,18 @@ function Detail({ group, devUser, name }: { group: ManagedGroup; devUser: string
       <Group gap="sm" mt="md">
         {group.rule_id && <RuleRowsButton ruleId={group.rule_id} ruleKey={group.rule_key} devUser={devUser} />}
         <a href={`#/feed/${group.feed_id}/exceptions`}>Open feed</a>
+      </Group>
+      <Group gap="sm" mt="xs" align="start" data-testid="manager-defect">
+        <RaiseDefect devUser={devUser} source={{
+          kind: "exception_group", ref: defectRef.group(group.feed_id, group.rule_key, group.pattern),
+          title: `${group.rule_key} flags ${plural(group.rows_flagged, "row")} of ${group.feed_code}`,
+          description: group.description ?? "" }} />
+        {group.status === "referred_to_provider" && (
+          <RaiseDefect devUser={devUser} label="Raise defect for the referral" source={{
+            kind: "provider_referral", ref: defectRef.group(group.feed_id, group.rule_key, group.pattern),
+            title: `${group.feed_code} sent ${group.rule_key} values the provider must correct`,
+            description: group.fix?.reason ?? "" }} />
+        )}
       </Group>
     </div>
   );
