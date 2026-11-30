@@ -229,7 +229,7 @@ def _shared_with(session: Session, feed_id: UUID, keys: set[str]) -> list[Shared
     if not keys:
         return []
     found: dict[UUID, set[str]] = defaultdict(set)
-    for row in _current_mapping_rows(session, element_keys=keys):
+    for row in current_mapping_rows(session, element_keys=keys):
         if row.feed_id != feed_id:
             found[row.feed_id].add(row.element_key)
     feeds = FeedRepository(session)
@@ -237,7 +237,7 @@ def _shared_with(session: Session, feed_id: UUID, keys: set[str]) -> list[Shared
                   key=lambda s: s.feed.code)
 
 
-def _current_mapping_rows(session: Session, *, element_keys: set[str]) -> list[MappingRow]:
+def current_mapping_rows(session: Session, *, element_keys: set[str]) -> list[MappingRow]:
     """The latest mapping row of every (feed, source column) that names one of the elements."""
     newest = (select(MappingRow).ext(distinct_on(MappingRow.feed_id, MappingRow.source_field))
               .order_by(MappingRow.feed_id, MappingRow.source_field, MappingRow.version.desc()).subquery())
@@ -277,7 +277,7 @@ def element_dependencies(session: Session, element_key: str) -> ElementDependenc
     except UnknownGlossaryElement:
         return DependencyTargetNotFound(detail=f"No glossary element with key {element_key!r}")
     feeds = FeedRepository(session)
-    rows = _current_mapping_rows(session, element_keys={element_key})
+    rows = current_mapping_rows(session, element_keys={element_key})
     mapped = {r.feed_id: r.source_field for r in rows}
     holders = session.execute(
         select(ProductRow.code, ProductRow.name, ProductRow.feed_id)

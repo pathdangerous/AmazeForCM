@@ -5,6 +5,7 @@ case (an unknown feed or element is `dependency_target_not_found`).
 
 GET /api/amaze/feeds/{id}/dependencies              T1
 GET /api/amaze/glossary/elements/{key}/dependencies  T1
+POST /api/amaze/impact                              T2 (the body is {feed_id?, changes: [...]}; it reads and writes nothing)
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from core.steps.impact import (
     element_dependencies,
     feed_dependencies,
 )
+from core.steps.impact_of import ImpactRequest, ImpactResult, impact_of
 from ports.config import Settings
 from ports.identity import Identity
 
@@ -53,3 +55,10 @@ def dependencies_of_feed(feed_id: UUID, session: DbSession, identity: IdentityPo
 @router.get("/glossary/elements/{key}/dependencies", response_model=ElementDependenciesResult)
 def dependencies_of_element(key: str, session: DbSession) -> ElementDependenciesResult:
     return read(session, lambda: element_dependencies(session, key))
+
+
+@router.post("/impact", response_model=ImpactResult)
+def impact_of_changes(body: ImpactRequest, session: DbSession, identity: IdentityPort) -> ImpactResult:
+    """What the pending changes would touch. A POST because the changes are a body; it only reads (the transaction is rolled
+    back) and calls no model."""
+    return read(session, lambda: impact_of(session, body, names=names_from(identity)))

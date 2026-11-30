@@ -48,3 +48,30 @@ async def test_an_elements_dependencies_are_served(world, client):
 async def test_a_consumer_without_a_backend_role_is_refused(client):
     response = await client.get(f"{BASE}/glossary/elements/volume/dependencies", headers=CONSUMER)
     assert response.status_code == 403
+    posted = await client.post(f"{BASE}/impact", headers=CONSUMER, json={"changes": [{"kind": "feed_paused"}]})
+    assert posted.status_code == 403
+
+
+async def test_the_impact_of_a_type_change_names_the_column_and_the_people(world, client):
+    body = {"feed_id": str(world.feed.id), "changes": [
+        {"kind": "column_type_changed", "column": "traded_qty", "was": "BIGINT", "now": "VARCHAR"}]}
+    response = await client.post(f"{BASE}/impact", headers=STEWARD, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["outcome"] == "impact_found" and result["severity"] == "breaking"
+    [item] = result["items"]
+    assert item["product_name"] == "Syn loadable" and item["columns"][0]["source_column"] == "traded_qty"
+    assert set(item["consumers"]["names"]) == {"Riley Requester", "Olive Operator"} and item["consumers"]["count"] == 2
+
+
+async def test_an_impact_request_with_no_change_or_an_unknown_kind_is_refused(world, client):
+    assert (await client.post(f"{BASE}/impact", headers=STEWARD, json={"changes": []})).status_code == 422
+    assert (await client.post(f"{BASE}/impact", headers=STEWARD, json={"changes": [{"kind": "nope"}]})).status_code == 422
+
+
+async def test_an_impact_with_nothing_to_judge_is_a_typed_answer_not_an_error(world, client):
+    body = {"feed_id": str(world.feed.id), "changes": [{"kind": "new_code_version"}]}
+    result = (await client.post(f"{BASE}/impact", headers=STEWARD, json=body)).json()
+    assert result["outcome"] == "no_impact"
+    missing = {"feed_id": "00000000-0000-0000-0000-000000000000", "changes": [{"kind": "feed_paused"}]}
+    assert (await client.post(f"{BASE}/impact", headers=STEWARD, json=missing)).json()["outcome"] == "impact_target_not_found"
