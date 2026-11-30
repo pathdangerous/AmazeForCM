@@ -192,7 +192,7 @@ Built as designed, with these notes:
 - **T2, menus:** the menu structure is unchanged (`NAV_GROUPS`). Each persona's pages are the ones it acts on; every other page
   stays visible and read-only, with one line naming the role that acts. No data is hidden. Drift and Deliveries stay readable;
   Eden raises defects from them; drift actions remain the backend team's (a profile action is decided by `backend_team`, which Eden
-  does not hold). **Not done:** a per-persona landing page.
+  does not hold). Built afterwards, on the owner's request (see the end of this file): a menu and a landing page per persona.
 - **T3, notices:** Eden holds `operations`, so held-load, late and missing-delivery notices reach her with no recipient change, and
   Olive no longer receives them as an operations holder. The registered owner is still told about her own feed's held load (the
   registration, not the role): Olive's bell therefore still has "Load held" for feeds she owns. New: "Waiver decided" to every
@@ -222,6 +222,20 @@ A run alone (`pytest -q -n 6`) gave 5 failed, 4538 passed. Root causes, each rep
    December. The role list was not the cause. `month_of()` now converts to UTC. Pinned by a helper test and by an audit test with
    events at 19:49 UTC, 23:59:59 UTC and 00:00:00 UTC either side of the boundary (the audit test passed before the fix: the code
    was right).
+
+## Persona menus (the owner's request after the first review)
+
+- `apps/backend-ui/src/navigation.ts` defines the menus (`menuFor(userId)`, pure): **Olive** (`dev-operator`) lands on Onboardings,
+  menu Onboard (Onboardings, Feeds) and Govern (Glossary, Defects); **Eden** (`dev-exceptions`) lands on Monitoring, menu Overview
+  (Monitoring, Operations overview), Operate (Exception manager), Govern (Defects), Insights (Reports, Audit). Every other page is
+  under **More** (a disclosure, closed until a page in it is open or it is pressed). Riley is the consumer app, unchanged. Any other
+  user, with four-eyes on or off, has the full menu, no More and no persona line. The persona is the user id, as in
+  `ui-shared/devPersona.ts`; no role decides it.
+- The persona's name and one line sit at the top of the menu (the line moved there from the header; test id `persona-line`).
+- **Landing:** when the person is known and no page is open (empty address), or the page open is the previous persona's landing page.
+  A feed page, a deep link or any other page is never replaced (the stories switch persona in the middle of a page).
+- Nothing is hidden: a page under More opens by its address and by the link, read-only where the role cannot act (the 7.26 T2 rules,
+  unchanged). No server change.
 
 The report narrative prompt (`report_summariser.v1`) still names "a data owner or a data steward"; it is not edited (prompts are
 never edited) and the model receives `subject_role`. A v2 prompt is left for the phase that needs the wording.

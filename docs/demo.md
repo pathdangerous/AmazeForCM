@@ -19,7 +19,7 @@ Mock provider (the default): every answer is the same each run. To show the real
 **Phase 7.26: three people, each doing their own job.** With four-eyes off the picker (top right) shows three personas, each with
 one line under it: **Operator** (Olive Operator: onboards a feed, approves its mappings, go-live and, as the registered owner, the
 waiver step), **Exceptions** (Eden Exceptions: Monitoring, the Exception manager, fixes, reruns, deliveries, defects, Load now)
-and **User** (Riley Requester: the consumer app). Run `alembic upgrade head` (0043) on dev and on Replit first. Eden holds
+and **User** (Riley Requester: the consumer app). Run `alembic upgrade head` (0043 and 0044) on dev and on Replit first. Eden holds
 `exception_manager` and `operations`; Olive holds the onboarding roles and **not** `operations`, so held-load and missing-delivery
 notices reach Eden's bell, and the owner steps (a waiver waiting for the owner, go-live) reach Olive's. Riley sees the product and
 its notices. The script below says who does each row; where it does not, it is Olive. See "What changed in 7.26".
@@ -238,7 +238,15 @@ The same path is the Playwright story `e2e/tests/demo_story.spec.ts`.
 - **Database:** migration 0043 puts `exception_manager` in the three role CHECKs and lets an `exception_fix` name
   `(exception_manager, data_owner)` or `(exception_manager)` as well as the old shapes. No trigger changed, no row is rewritten.
   Downgrade stops while a row names the new role.
-- **Not done:** per-feed assignment of an exception manager, a report for the role, a second person to verify a defect.
+- **Menus and landing pages:** each persona sees its own menu first and lands on its own page. Olive lands on Onboardings; her menu
+  is Onboard (Onboardings, Feeds) and Govern (Glossary, Defects). Eden lands on Monitoring; her menu is Overview (Monitoring,
+  Operations overview), Operate (Exception manager), Govern (Defects) and Insights (Reports, Audit). Every other page is one click
+  away under **More** (still readable, read-only where the role cannot act) and every address still works. The persona's name and
+  one line about its job are at the top of the menu. Anyone else (the four-eyes-on cast) keeps the full menu. A persona lands on its
+  page when no page is open, or when the page open is the previous persona's landing page; a feed page or a deep link stays.
+- **Reports:** each exception manager has a daily and a monthly report of their own (all feeds), counting the decisions made in
+  that role. Migration **0044** (run `alembic upgrade head` on dev and Replit: it goes to 0044).
+- **Not done:** per-feed assignment of an exception manager, a second person to verify a defect.
 
 ## What changed in 7.22 (and what did not)
 

@@ -282,7 +282,8 @@ Order of precedence when they disagree:
   when someone who is not one decides a fix step (`tell_managers()`). **Migration `0044`** re-creates `ck_reports_subject_role`: each
   exception manager has a daily and a monthly report of their own (all feeds, like a steward's), and a steward's or exception
   manager's decisions block counts the approvals made in that role (`approvals.role`). Audit months are UTC calendar months.
-  Never work around these checks.
+  The backend menu is per persona (`apps/backend-ui/src/navigation.ts`): Olive lands on Onboardings and Eden on Monitoring, the other
+  pages under "More"; any other user keeps the full menu. Never work around these checks.
 - Phase 7.25 (`docs/plans/phase-7.25.md`, migration `0042`): the defect repository. **No defect is ever raised by an agent**: the one
   new model call is the `DefectDrafterAgent` (A1, `approver_roles ()`, prompt `defect_drafter.v1`), which drafts a title and description
   from the code-made evidence and returns no proposal; a person presses Raise (`POST /api/amaze/defects/draft` writes only its logged

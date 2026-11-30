@@ -1,5 +1,5 @@
 import { Anchor, NativeSelect, Title } from "@mantine/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
 import DefectsView from "./views/DefectsView";
@@ -20,6 +20,7 @@ import UploadView from "./views/UploadView";
 
 const TITLE = "Amaze Backend Workbench";
 import { choosePersona, initialUser, personaLabel, personaLine, personaUsers, remember } from "../../ui-shared/devPersona";
+import { menuFor, type NavName } from "./navigation";
 
 // Views, chosen by the URL hash (#/status). No router library (plan, assumption 17).
 const VIEWS = {
@@ -76,14 +77,6 @@ function reportFromHash(): string | null {
   return match ? match[1] : null;
 }
 
-const NAV_GROUPS: { label: string; items: (keyof typeof VIEWS)[] }[] = [
-  { label: "Overview", items: ["overview", "monitoring"] },
-  { label: "Onboard", items: ["onboardings", "feeds"] },
-  { label: "Govern", items: ["glossary", "defects"] },
-  { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
-  { label: "Masters", items: [] },
-  { label: "Insights", items: ["reports", "audit"] },
-];
 
 // #/feed/<id> and, from Monitoring (phase 7.24), #/feed/<id>/<section>: deliveries, loads, exceptions, drift, code, impact
 function feedFromHash(): string | null {
@@ -111,6 +104,7 @@ function App() {
   const [meError, setMeError] = useState<string | null>(null);
   const [people, setPeople] = useState<Record<string, string>>({}); // phase 7.5, P3 and P8: id -> display name
   const [menuOpen, setMenuOpen] = useState(() => window.innerWidth >= 768);
+  const [moreToggled, setMoreToggled] = useState<boolean | null>(null); // null: open only while a page under More is open
   const [search, setSearch] = useState("");
   const [feedSearch, setFeedSearch] = useState("");
   // phase 5: bumped when an action or a finished glossary run changes what the banner and the views show
@@ -157,12 +151,35 @@ function App() {
       });
   }, [selected]);
 
+  // Phase 7.26: a persona lands on its own page: when nothing particular is open (no page, or the page the person before them
+  // landed on). A deep link, or a page someone is in the middle of, is never replaced.
+  const lastLanding = useRef<NavName | null>(null);
+  const meId = me?.id;
+  useEffect(() => {
+    if (!meId) return;
+    const landing = menuFor(meId).landing;
+    const here = window.location.hash.replace(/^#\/?/, "");
+    if (landing && (here === "" || here === lastLanding.current)) window.location.hash = `#/${landing}`;
+    lastLanding.current = landing;
+    setMoreToggled(null); // another person's menu starts closed
+  }, [meId]);
+
   useEffect(() => {
     if (!me) return;
     apiGet<Person[]>("/api/amaze/people", me.id)
       .then((list) => setPeople(Object.fromEntries(list.map((p) => [p.id, p.display_name]))))
       .catch(() => setPeople({})); // ids then show as themselves
   }, [me]);
+
+  const menu = menuFor(me?.id ?? "");
+  const inMore = menu.more.includes(NAV_OF[view]); // a page under More is open: show where it is
+  const moreOpen = moreToggled ?? inMore;
+  const setMoreOpen = (update: (open: boolean) => boolean) => setMoreToggled(update(moreOpen));
+  const navLink = (name: NavName) => (
+    <Anchor key={name} href={`#/${name}`} aria-current={NAV_OF[view] === name ? "page" : undefined}
+            onClick={() => { if (window.innerWidth < 768) setMenuOpen(false); }}>
+      {VIEWS[name]}{name === "notifications" && inbox.unseen > 0 ? ` (${inbox.unseen})` : ""}
+    </Anchor>);
 
   return (
     <div className="operator-shell">
@@ -200,7 +217,6 @@ function App() {
                             if (user && choosePersona(user, "backend")) setSelected(user.id);
                           }}
                           data={users.map((u) => ({ value: u.id, label: personaLabel(u, fourEyes) }))} />
-            {!fourEyes && personaLine(selected) && <span data-testid="persona-line" className="who-name">{personaLine(selected)}</span>}
             <span data-testid="signed-in-as" className="who-name" aria-label="Signed in user">
               {me ? me.display_name : meError ? <span className="who-error">{meError}</span> : ""}
             </span>
@@ -212,13 +228,21 @@ function App() {
         onKeyDown={(event) => {
           if (event.key === "Escape") { setMenuOpen(false); document.getElementById("operator-menu-toggle")?.focus(); }
         }}>
-        {NAV_GROUPS.map((group) => <div key={group.label}>
+        {menu.persona && me && (
+          <div className="nav-persona" data-testid="menu-persona">
+            <strong>{me.display_name}</strong>
+            <span data-testid="persona-line">{personaLine(me.id)}</span>
+          </div>)}
+        {menu.groups.map((group) => <div key={group.label}>
           <div className="nav-group-label">{group.label}</div>
-          {group.items.map((name) => <Anchor key={name} href={`#/${name}`} aria-current={NAV_OF[view] === name ? "page" : undefined}
-            onClick={() => { if (window.innerWidth < 768) setMenuOpen(false); }}>
-            {VIEWS[name]}{name === "notifications" && inbox.unseen > 0 ? ` (${inbox.unseen})` : ""}
-          </Anchor>)}
+          {group.items.map(navLink)}
         </div>)}
+        {menu.more.length > 0 && (
+          <div>
+            <button type="button" className="nav-more" data-testid="nav-more" aria-expanded={moreOpen} aria-controls="nav-more-items"
+                    onClick={() => setMoreOpen((open) => !open)}>More</button>
+            {moreOpen && <div id="nav-more-items" data-testid="nav-more-items">{menu.more.map(navLink)}</div>}
+          </div>)}
       </nav>
       <div className="operator-content">
       <main className="app-main">

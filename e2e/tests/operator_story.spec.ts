@@ -22,12 +22,23 @@ test("the three personas switch apps and retain identity on local ports", async 
     "dev-operator", "dev-exceptions", "dev-requester"]);
   await expect(picker).toHaveValue("dev-operator");
   await expect(page.getByTestId("persona-line")).toContainText("Operator: onboards a feed");
+  // phase 7.26: each persona lands on its own page and sees its own menu first, the rest under More
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await expect(page).toHaveURL(`${BACKEND}#/onboardings`);
+  await expect(menu.getByRole("link", { name: "Onboardings" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Glossary" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Monitoring" })).toHaveCount(0);
   await picker.selectOption("dev-exceptions");
-  await expect(page).toHaveURL(BACKEND);
+  await expect(page).toHaveURL(`${BACKEND}#/monitoring`);
   await expect(page.getByTestId("signed-in-as")).toContainText("Eden Exceptions");
   await expect(page.getByTestId("persona-line")).toContainText("Exceptions: runs the day after");
+  await expect(menu.getByRole("link", { name: "Exception manager" })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Onboardings" })).toHaveCount(0);
+  await menu.getByTestId("nav-more").click();
+  await expect(menu.getByRole("link", { name: "Onboardings" })).toBeVisible(); // read-only for Eden, but not hidden
   await picker.selectOption("dev-operator");
   await expect(page.getByTestId("signed-in-as")).toContainText("Olive Operator");
+  await expect(page).toHaveURL(`${BACKEND}#/onboardings`);
   await picker.selectOption("dev-requester");
   await expect(page).toHaveURL(CONSUMER);
   await expect(picker).toHaveValue("dev-requester");
@@ -35,7 +46,7 @@ test("the three personas switch apps and retain identity on local ports", async 
   await page.reload();
   await expect(picker).toHaveValue("dev-requester");
   await picker.selectOption("dev-operator");
-  await expect(page).toHaveURL(BACKEND);
+  await expect(page).toHaveURL(`${BACKEND}#/onboardings`); // the backend app again: Olive lands on her own page
   await expect(picker).toHaveValue("dev-operator");
   await expect(page.getByTestId("signed-in-as")).toContainText("Olive Operator");
 });

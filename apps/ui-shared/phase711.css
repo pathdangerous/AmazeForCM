@@ -46,6 +46,14 @@ button:disabled { cursor: not-allowed; }
 .operator-sidebar a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 20px; color: #e5e7eb; text-decoration: none; font-size: 14px; }
 .operator-sidebar a:hover { background: #3a414c; }
 .operator-sidebar a[aria-current="page"] { background: #fab800; color: #1f2329; font-weight: 600; }
+.nav-persona { display: flex; flex-direction: column; gap: 4px; padding: 6px 20px 10px; border-bottom: 1px solid #3a414c; }
+.nav-persona strong { font-size: 14px; color: #f3f4f6; }
+.nav-persona span { font-size: 12px; line-height: 1.4; color: #b2bac5; }
+.nav-more { display: flex; align-items: center; width: 100%; min-height: 40px; margin-top: 8px; padding: 8px 20px; background: none; border: 0;
+  border-top: 1px solid #3a414c; color: #e5e7eb; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.nav-more::after { content: "\25BE"; margin-left: auto; }
+.nav-more[aria-expanded="true"]::after { content: "\25B4"; }
+.nav-more:hover { background: #3a414c; }
 .nav-count { margin-left: auto; background: #3a414c; color: #f3f4f6; border-radius: 12px; padding: 0 7px; font-size: 11px; }
 .operator-content { flex: 1; min-width: 0; }
 .app-main { max-width: none; margin: 0; padding: 20px 32px 0; }
