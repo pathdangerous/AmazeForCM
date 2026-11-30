@@ -4,6 +4,8 @@ POST /api/amaze/uploads?filename=..[&sheet=..&header_row=..]  the raw file is th
     so no python-multipart): stored and inspected. 200 inspected or needs_image_extraction; 413 too_large;
     422 unsupported_format or not_a_table (the outcome is in the JSON body).
 POST /api/amaze/uploads/{upload_id}/inspect  the stored original read again with another sheet or header row.
+POST /api/amaze/uploads/{upload_id}/overlap  (7.23) which feeds already load these columns, and which have this very file;
+    read only, never blocks. The confirm body may carry the answer ("continue"), written to the new onboarding's timeline.
 POST /api/amaze/uploads/{upload_id}/extract  a scanned (image-only) PDF: its pages go to the model, which proposes
     the table (task 2.3). 200 table_extracted; 404 unknown upload; 422 not_a_table or the model refused;
     503 the model did not answer.
@@ -22,7 +24,7 @@ in. The confirmation is one transaction (apps/api/transactions.py); the file is 
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -47,6 +49,8 @@ from core.steps.onboarding import start_session
 from apps.api.transactions import in_transaction, read
 from core.repositories.errors import NotADropzoneFeed, UploadNotFound
 from core.repositories.feeds import FeedRepository
+from core.repositories.onboarding import OnboardingRepository
+from core.steps.overlap import NoOverlap, OverlapResult, overlap_of, read_upload_for_overlap
 from core.steps.s00_intake import (
     DEFAULT_CONDITIONS,
     Inspected,
@@ -142,6 +146,24 @@ def inspect_again(upload_id: UUID, body: InspectBody, blobs: Blobs):
     return _reply(result)
 
 
+@router.post("/{upload_id}/overlap", response_model=OverlapResult)
+def overlap(upload_id: UUID, body: InspectBody, session: DbSession, blobs: Blobs) -> OverlapResult:
+    """Phase 7.23, T6: does this data already exist? Which feeds already load the file's columns, and which have the very same
+    file. Read only, no model, and it never blocks: a file that is no table, or of another format, is no_overlap. The stored file
+    is read before the database is used, so no connection is held while it is parsed."""
+    if format_of(body.filename) is None:
+        return NoOverlap()
+    try:
+        plan = read_upload_for_overlap(upload_id, filename=body.filename, sheet=body.sheet, header_row=body.header_row,
+                                       blob_store=blobs)
+    except UploadNotFound:
+        raise HTTPException(status_code=404, detail="Not found") from None
+    if plan is None:
+        return NoOverlap()
+    columns, sha256 = plan
+    return read(session, lambda: overlap_of(session, columns=columns, sha256=sha256, blob_store=blobs))
+
+
 class ExtractBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -177,6 +199,19 @@ class ConfirmBody(BaseModel):
     redistribution: Condition | None = None
     description: Annotated[str, StringConstraints(max_length=500)] = ""
     schedule: ScheduleInput  # phase 7.21: recurring or one-time, required; written with the feed
+    overlap: OverlapChoice | None = None  # phase 7.23: the person saw "this data may already exist" and went on
+
+
+class OverlapChoice(BaseModel):
+    """The answer to the overlap panel, written to the new onboarding's timeline. Only "continue" creates a feed: opening the
+    existing product creates nothing, so it has nothing to record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    choice: Literal["continue"]
+    feeds: Annotated[list[Annotated[str, StringConstraints(max_length=60)]], Field(max_length=10)] = []
+    percent: Annotated[int, Field(ge=0, le=100)] | None = None
+    same_file: Annotated[list[Annotated[str, StringConstraints(max_length=60)]], Field(max_length=10)] = []
 
 
 class UploadedAndOnboarding(Uploaded):
@@ -205,6 +240,9 @@ def confirm(upload_id: UUID, body: ConfirmBody, session: DbSession, user: Operat
         if isinstance(result, NotATableResult):
             return result
         started = start_session(session, feed_id=result.feed_id, user=user)  # the profile job is queued with it
+        if body.overlap is not None:  # 7.23: the person saw that the data may exist and chose to go on; it is on the timeline
+            OnboardingRepository(session).add_event(started.id, step="upload", event="overlap_choice", actor=user.id,
+                                                    detail=body.overlap.model_dump())
         return UploadedAndOnboarding(**result.model_dump(), onboarding_id=started.id)
 
     result = in_transaction(session, work)

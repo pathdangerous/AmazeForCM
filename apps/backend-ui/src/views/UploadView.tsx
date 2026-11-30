@@ -1,10 +1,11 @@
 import { Alert, Button, NativeSelect, Table, Text, TextInput, Title } from "@mantine/core";
 import { useRef, useState } from "react";
 import { LoadingSkeleton } from "../../../ui-shared/phase711";
+import OverlapPanel from "./OverlapPanel";
 import ScheduleForm, { EMPTY_SCHEDULE, scheduleBody, scheduleValid, type ScheduleValue } from "./ScheduleForm";
 import {
   ApiError, confirmUpload, describeError, reinspect, uploadFile,
-  type InspectedUpload, type NeedsImageExtraction, type UploadAnswer, type UploadRefusal, type User,
+  type InspectedUpload, type NeedsImageExtraction, type OverlapAnswer, type UploadAnswer, type UploadRefusal, type User,
 } from "../api";
 
 const CODE_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -66,6 +67,7 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
   const [conditions, setConditions] = useState(DEFAULT_CONDITIONS);
   const [description, setDescription] = useState("");
   const [schedule, setSchedule] = useState<ScheduleValue>(EMPTY_SCHEDULE); // phase 7.21: unanswered until a person chooses
+  const [overlap, setOverlap] = useState<OverlapAnswer | null>(null); // phase 7.23: what the overlap check found; never blocks
   const latest = useRef(0); // only the newest read may change the screen
 
   if (!me || !me.roles.includes("backend_team")) {
@@ -135,6 +137,9 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
       const answer = await confirmUpload(result.upload_id, devUser, {
         filename: result.filename, feed_code: feedCode, feed_name: feedName.trim(),
         sheet: result.sheet, header_row: Number(headerRow), ...conditions, description, schedule: scheduleBody(schedule),
+        ...(overlap?.outcome === "overlap_found" ? { overlap: {  // 7.23: creating the feed after seeing this goes on the timeline
+          choice: "continue" as const, feeds: overlap.feeds.map((f) => f.feed_code), percent: overlap.feeds[0]?.percent ?? null,
+          same_file: overlap.same_file.map((s) => s.feed_code) } } : {}),
       });
       if (answer.outcome === "uploaded") {
         if (answer.onboarding_id) onUploaded(answer.feed_id, answer.onboarding_id);
@@ -234,6 +239,9 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
                                               verticalAlign: "middle", marginRight: 6 }} />
             Highlighted cells hold a placeholder (ALL, NA, N/A, -) or are empty.
           </p>
+
+          <OverlapPanel uploadId={result.upload_id} filename={result.filename} sheet={result.sheet} headerRow={result.header_row}
+                        devUser={devUser} onAnswer={setOverlap} onContinue={() => undefined} />
 
           <Title order={3} mb="xs">The feed</Title>
           <div className="toolbar">

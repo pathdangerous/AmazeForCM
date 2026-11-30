@@ -226,6 +226,11 @@ def _stored_key(upload_id: UUID, blob_store: BlobStore) -> str:
     return keys[0]
 
 
+def stored_original(upload_id: UUID, blob_store: BlobStore) -> bytes:
+    """The bytes the operator uploaded, as stored. UploadNotFound if no file is stored under the id."""
+    return blob_store.get(_stored_key(upload_id, blob_store))
+
+
 def reinspect_upload(upload_id: UUID, *, filename: str, blob_store: BlobStore, sheet: str | None,
                      header_row: int | None) -> InspectResult:
     """The stored original read again with other options. UploadNotFound if no file is stored under the id."""

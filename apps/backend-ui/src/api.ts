@@ -573,9 +573,22 @@ export async function reinspect(uploadId: string, filename: string, devUser: str
   return uploadAnswer(path, response);
 }
 
+// phase 7.23, T6: does this data already exist? Never blocks; the answer goes with the confirm when a person goes on.
+export type OverlapAnswer =
+  | { outcome: "overlap_found"; same_file: { feed_id: string; feed_code: string; received_at: string | null }[];
+      feeds: { feed_id: string; feed_code: string; feed_name: string; product_code: string | null; product_name: string | null;
+               percent: number; matched_count: number; column_count: number;
+               matched: { column: string; element_key: string; element_name: string }[] }[] }
+  | { outcome: "no_overlap" };
+export type OverlapChoice = { choice: "continue"; feeds: string[]; percent: number | null; same_file: string[] };
+export async function getOverlap(uploadId: string, filename: string, devUser: string, opts: ReadOptions): Promise<OverlapAnswer> {
+  return apiPost<OverlapAnswer>(`/api/amaze/uploads/${uploadId}/overlap`,
+                                { filename, sheet: opts.sheet ?? null, header_row: opts.header_row ?? null }, devUser);
+}
+
 // Creates the feed. A 409 (feed code taken) throws an ApiError; a table that no longer reads is a refusal answer.
 export async function confirmUpload(uploadId: string, devUser: string, body: {
-  filename: string; feed_code: string; feed_name: string; schedule: ScheduleBody } & ReadOptions & UploadConditions
+  filename: string; feed_code: string; feed_name: string; schedule: ScheduleBody; overlap?: OverlapChoice } & ReadOptions & UploadConditions
 ): Promise<UploadedFeed | UploadRefusal> {
   const path = `/api/amaze/uploads/${uploadId}/confirm`;
   const response = await fetch(path, {
