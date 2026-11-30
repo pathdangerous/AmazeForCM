@@ -59,7 +59,7 @@ async def test_a_decision_shows_the_code_version_in_force_when_it_was_made(own_s
     from tests.test_api_exceptions import held_on
 
     feed, load = held_on(own_schema, tmp_path)
-    steward = {"X-Dev-User": "dev-data-steward"}
+    steward = {"X-Dev-User": "dev-exceptions"}  # phase 7.26: the exception manager (the name is phase 7.14's)
 
     async def refer(client, rule):
         view = (await client.get(f"/api/amaze/loads/{load}/exceptions", headers=steward)).json()

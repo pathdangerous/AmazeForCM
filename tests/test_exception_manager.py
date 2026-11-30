@@ -38,7 +38,7 @@ from tests.test_exception_fixes import (  # noqa: F401 (agent is a fixture)
 from tests.test_exception_rerun import rerun, template, waived  # noqa: F401 (template is an autouse fixture)
 from tests.test_exceptions_view import deliver, world  # noqa: F401 (world is a fixture)
 
-STEWARD, OWNER = dev_user_for("data_steward"), dev_user_for("data_owner")
+STEWARD, OWNER = dev_user_for("exception_manager"), dev_user_for("data_owner")  # 7.26: the name is 7.14's
 
 
 def listed(world, **filters):
@@ -88,12 +88,12 @@ def test_a_held_load_shows_each_status_as_its_groups_are_fixed_and_decided(world
     first = listed(world)
     assert {g.rule_key for g in first.groups} == {VOLUME_RULE, NEGATIVE_RULE, ID_RULE}
     assert {g.status for g in first.groups} == {"open"}
-    assert {(g.next_role, g.next_person) for g in first.groups} == {("data_steward", None)}
+    assert {(g.next_role, g.next_person) for g in first.groups} == {("exception_manager", None)}
 
     propose(world, agent, held.id)
     proposed = by_rule(listed(world))
     assert {g.status for g in proposed.values()} == {"fix_proposed"}
-    assert {g.next_role for g in proposed.values()} == {"data_steward"}
+    assert {g.next_role for g in proposed.values()} == {"exception_manager"}
 
     approve(world, held.id, [VOLUME_RULE, NEGATIVE_RULE, ID_RULE], STEWARD)
     steward_done = by_rule(listed(world))
@@ -115,9 +115,9 @@ def test_a_group_shows_its_fix_and_the_decisions_so_far(world, agent):
     approve(world, held.id, [NEGATIVE_RULE], STEWARD)
     group = by_rule(listed(world))[NEGATIVE_RULE]
     assert group.fix is not None and group.fix.action == "waive" and group.fix.required_approver_roles == [
-        "data_steward", "data_owner"]
+        "exception_manager", "data_owner"]
     assert [(d.step, d.role, d.decided_by, d.decision) for d in group.decisions] == [
-        (1, "data_steward", "dev-data-steward", "approved")]
+        (1, "exception_manager", "dev-exceptions", "approved")]
     assert group.samples and group.samples[0].values and group.rows_flagged == 1
     assert group.load_id == held.id and group.product_code is None
 
@@ -133,7 +133,7 @@ def test_a_rerun_still_held_makes_the_fixed_groups_rerun_held_and_leaves_the_res
     assert old == {VOLUME_RULE: "rerun_held", NEGATIVE_RULE: "rerun_held", ID_RULE: "open"}
     new = [g for g in found.groups if g.load_id == finished.run.load.id]
     assert [(g.rule_key, g.status) for g in new] == [(ID_RULE, "open")]  # the new held load has its own open group
-    assert {g.next_role for g in found.groups if g.status == "rerun_held"} == {"data_steward"}
+    assert {g.next_role for g in found.groups if g.status == "rerun_held"} == {"exception_manager"}
     assert found.counts.by_status["rerun_held"] == 2 and found.counts.by_status["open"] == 2
 
 

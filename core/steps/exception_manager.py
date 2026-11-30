@@ -163,7 +163,7 @@ def _next(status: ManagedStatus, fix: GroupFixView | None, owner: str | None) ->
     if status == "fix_proposed" and fix is not None and fix.required_approver_roles:
         role = fix.required_approver_roles[min(fix.approvals, len(fix.required_approver_roles) - 1)]
         return role, owner if role == "data_owner" else None
-    return "data_steward", None
+    return "exception_manager", None
 
 
 class Lineage:

@@ -14,6 +14,7 @@ from tests.conftest import running_app
 pytestmark = pytest.mark.anyio
 TEAM, STEWARD, OWNER, REQUESTER = ({"X-Dev-User": u} for u in ("dev-backend-team", "dev-data-steward", "dev-data-owner",
                                                                 "dev-requester"))
+MANAGER = {"X-Dev-User": "dev-exceptions"}  # phase 7.26: assign, status, severity and reopen are the exception manager's
 MANUAL = {"source_kind": "manual", "title": "Prices are stale", "description": "The 7 May prices are the 6 May prices."}
 
 
@@ -62,23 +63,40 @@ async def test_a_source_that_is_not_there_is_a_typed_outcome_with_a_reason(clien
 async def test_a_defect_walks_the_lifecycle_through_the_endpoints(client):
     defect = await raised(client)
     path = f"defects/{defect['id']}"
-    assigned = await post(client, f"{path}/assign", {"assignee": "dev-data-steward"}, headers=OWNER)
+    assigned = await post(client, f"{path}/assign", {"assignee": "dev-data-steward"}, headers=MANAGER)
     assert assigned["outcome"] == "defect_changed" and assigned["defect"]["status"] == "assigned"
     for to in ("in_progress", "fixed", "verified", "closed"):
-        moved = await post(client, f"{path}/status", {"to": to}, headers=STEWARD)
+        moved = await post(client, f"{path}/status", {"to": to}, headers=MANAGER)
         assert (moved["outcome"], moved["defect"]["status"]) == ("defect_changed", to)
-    reopened = await post(client, f"{path}/reopen", headers=OWNER)
+    reopened = await post(client, f"{path}/reopen", headers=MANAGER)
     assert (reopened["outcome"], reopened["defect"]["status"]) == ("defect_changed", "open")
 
 
 async def test_a_refused_move_is_a_typed_outcome_naming_what_is_open(client):
     defect = await raised(client)
-    body = await post(client, f"defects/{defect['id']}/status", {"to": "closed"})
+    body = await post(client, f"defects/{defect['id']}/status", {"to": "closed"}, headers=MANAGER)
     assert body["outcome"] == "move_not_allowed" and body["allowed"] == ["assigned", "rejected", "duplicate", "wont_fix"]
-    assert (await post(client, f"defects/{defect['id']}/status", {"to": "wont_fix"}))["outcome"] == "reason_required"
-    assert (await post(client, f"defects/{defect['id']}/status", {"to": "duplicate"}))["outcome"] == "duplicate_target_required"
-    assert (await post(client, f"defects/{defect['id']}/assign", {"assignee": "dev-requester"}))["outcome"] == "assignee_not_allowed"
-    assert (await post(client, f"defects/{defect['id']}/reopen"))["outcome"] == "not_reopenable"
+    assert (await post(client, f"defects/{defect['id']}/status", {"to": "wont_fix"}, headers=MANAGER))["outcome"] == (
+        "reason_required")
+    assert (await post(client, f"defects/{defect['id']}/status", {"to": "duplicate"}, headers=MANAGER))["outcome"] == (
+        "duplicate_target_required")
+    assert (await post(client, f"defects/{defect['id']}/assign", {"assignee": "dev-requester"}, headers=MANAGER))[
+        "outcome"] == "assignee_not_allowed"
+    assert (await post(client, f"defects/{defect['id']}/reopen", headers=MANAGER))["outcome"] == "not_reopenable"
+
+
+async def test_only_the_exception_manager_assigns_moves_grades_and_reopens_but_every_backend_role_raises_and_comments(client):
+    defect = await raised(client)  # raised by the backend team
+    path = f"defects/{defect['id']}"
+    for tail, body in (("assign", {"assignee": "dev-data-steward"}), ("status", {"to": "rejected", "note": "x"}),
+                       ("severity", {"severity": "high"}), ("reopen", {})):
+        for who in (TEAM, OWNER, STEWARD):
+            refused = await post(client, f"{path}/{tail}", body, headers=who)
+            assert (refused["outcome"], refused["role"]) == ("not_exception_manager", "exception_manager"), tail
+    for who in (TEAM, OWNER, STEWARD):  # a comment is open to every backend role
+        assert (await post(client, f"{path}/comment", {"note": "Seen."}, headers=who))["outcome"] == "defect_changed"
+    assert (await post(client, f"{path}/assign", {"assignee": "dev-data-steward"}, headers=MANAGER))["outcome"] == "defect_changed"
+    assert (await client.post(f"/api/amaze/{path}/comment", json={"note": "x"}, headers=REQUESTER)).status_code == 403
 
 
 async def test_comment_and_severity_and_an_unknown_defect(client):
@@ -86,10 +104,10 @@ async def test_comment_and_severity_and_an_unknown_defect(client):
     path = f"defects/{defect['id']}"
     assert (await post(client, f"{path}/comment", {"note": "The provider says Monday."}))["outcome"] == "defect_changed"
     assert (await client.post(f"/api/amaze/{path}/comment", json={"note": "  "}, headers=TEAM)).status_code == 422
-    changed = await post(client, f"{path}/severity", {"severity": "critical", "note": "trading stops"})
+    changed = await post(client, f"{path}/severity", {"severity": "critical", "note": "trading stops"}, headers=MANAGER)
     assert changed["defect"]["severity"] == "critical"
     assert (await client.post(f"/api/amaze/{path}/severity", json={"severity": "urgent"}, headers=TEAM)).status_code == 422
     ghost = f"defects/{uuid.uuid4()}"
     for tail, body in (("assign", {"assignee": "dev-data-steward"}), ("status", {"to": "rejected"}), ("comment", {"note": "x"}),
                        ("severity", {"severity": "low"}), ("reopen", {})):
-        assert (await post(client, f"{ghost}/{tail}", body))["outcome"] == "defect_not_found"
+        assert (await post(client, f"{ghost}/{tail}", body, headers=MANAGER))["outcome"] == "defect_not_found"

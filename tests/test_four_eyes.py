@@ -55,10 +55,9 @@ def test_no_row_means_on(db_session, four_eyes):
     assert four_eyes.history() == []
 
 
-def test_the_operator_holds_every_role_but_requester(operator):
-    assert "requester" not in operator.roles
-    assert operator.roles == ["backend_team", "data_owner", "data_steward", "checker", "glossary_owner",
-                              "operations"]
+def test_the_operator_holds_the_onboarding_roles_and_neither_operations_nor_exception_manager(operator):
+    assert "requester" not in operator.roles  # phase 7.26: operations and exception_manager are Eden's (dev-exceptions)
+    assert operator.roles == ["backend_team", "data_owner", "data_steward", "checker", "glossary_owner"]
 
 
 def test_on_the_same_person_cannot_decide_two_steps(db_session, make_proposal, operator):

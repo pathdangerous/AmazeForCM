@@ -41,7 +41,10 @@ function Evidence({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-export default function DefectDetail({ id, devUser, people }: { id: string; devUser: string; people: Record<string, string> }) {
+export default function DefectDetail({ id, devUser, people, roles = [] }: {
+  id: string; devUser: string; people: Record<string, string>; roles?: string[];
+}) {
+  const manager = roles.includes("exception_manager"); // phase 7.26: assign, moves, severity and reopen; a comment is open to all
   const [answer, setAnswer] = useState<DefectDetailAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -93,13 +96,13 @@ export default function DefectDetail({ id, devUser, people }: { id: string; devU
           Next load passed: the load received {formatWhen(d.next_load_passed.received_at, { time: true })} was released
           {d.rule_key ? ` and ${d.rule_key} flagged no row in it` : ""}
           {d.next_load_passed.trust_score !== null ? ` (trust score ${d.next_load_passed.trust_score})` : ""}. Verify the fix?{" "}
-          <Button size="xs" disabled={busy} onClick={() => void act(() => moveDefect(id, "verified", devUser))}>Mark verified</Button>
+          {manager && <Button size="xs" disabled={busy} onClick={() => void act(() => moveDefect(id, "verified", devUser))}>Mark verified</Button>}
         </Alert>
       )}
       {d.recurred && (
         <Alert color="red" role="status" mt="xs" data-testid="recurred">
           Recurred: this {SOURCE_WORDS[d.source_kind]} showed again after the defect was closed.{" "}
-          <Button size="xs" disabled={busy} onClick={() => void act(() => reopenDefect(id, devUser))}>Reopen</Button>
+          {manager && <Button size="xs" disabled={busy} onClick={() => void act(() => reopenDefect(id, devUser))}>Reopen</Button>}
         </Alert>
       )}
       {refused && <Alert role="alert" color="red" mt="xs" data-testid="defect-refused">{refused}</Alert>}
@@ -121,7 +124,10 @@ export default function DefectDetail({ id, devUser, people }: { id: string; devU
       <Evidence data={answer.evidence} />
 
       <Title order={3} mt="md" mb="xs">Actions</Title>
-      {open ? (
+      {!manager && (
+        <Text size="sm" className="muted" data-testid="defect-read-only">
+          Assigning, moving, grading and reopening a defect is for the exception manager. You can read everything here and comment.</Text>)}
+      {open && manager ? (
         <div style={{ display: "grid", gap: 10 }} data-testid="defect-actions">
           <div style={{ display: "flex", gap: 8, alignItems: "end", flexWrap: "wrap" }}>
             <NativeSelect label="Assign to" value={assignee} onChange={(e) => setAssignee(e.currentTarget.value)}
@@ -145,8 +151,8 @@ export default function DefectDetail({ id, devUser, people }: { id: string; devU
                     onClick={() => void act(() => moveDefect(id, "duplicate", devUser, { duplicate_of: duplicateOf.trim() }))}>Link duplicate</Button>
           </div>
         </div>
-      ) : <Text size="sm" className="muted">This defect is {words(d.status)}: it takes no more moves{["closed"].includes(d.status) ? " but a reopening" : ""}.</Text>}
-      {["fixed", "verified", "closed"].includes(d.status) && !d.recurred && (
+      ) : !open && <Text size="sm" className="muted">This defect is {words(d.status)}: it takes no more moves{["closed"].includes(d.status) ? " but a reopening" : ""}.</Text>}
+      {manager && ["fixed", "verified", "closed"].includes(d.status) && !d.recurred && (
         <Button mt="xs" size="xs" variant="default" disabled={busy} onClick={() => void act(() => reopenDefect(id, devUser))}>Reopen</Button>)}
       <Textarea mt="sm" label="Comment" rows={2} value={note} maxLength={2000} onChange={(e) => setNote(e.currentTarget.value)} />
       <Button mt="xs" size="xs" variant="default" disabled={busy || note.trim() === ""}

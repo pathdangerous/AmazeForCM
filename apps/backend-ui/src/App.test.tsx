@@ -23,18 +23,35 @@ test("the dev-user select lists the stubbed users", async () => {
   expect(who.getAttribute("aria-label")).toBe("Signed in user");
 });
 
-test("four-eyes off exposes exactly operator and requester", async () => {
-  const users = [
-    { id: "dev-operator", display_name: "Operator", roles: ["backend_team"], app: "backend" },
-    { id: "dev-requester", display_name: "Requester", roles: ["requester"], app: "consumer" },
-    { id: "dev-data-steward", display_name: "Steward", roles: ["data_steward"], app: "backend" },
-  ];
+const PERSONAS = [
+  { id: "dev-requester", display_name: "Requester", roles: ["requester"], app: "consumer" },
+  { id: "dev-exceptions", display_name: "Eden Exceptions", roles: ["exception_manager", "operations"], app: "backend" },
+  { id: "dev-data-steward", display_name: "Steward", roles: ["data_steward"], app: "backend" },
+  { id: "dev-operator", display_name: "Operator", roles: ["backend_team"], app: "backend" },
+];
+
+test("four-eyes on lists every user, Eden Exceptions included, with the first role in brackets", async () => {
+  stubFetch({ ...shellRoutes(), "GET /api/dev/users": PERSONAS, "GET /api/health": { four_eyes: true } });
+  renderWithTheme(<App />);
+  const select = await screen.findByTestId("dev-user");
+  await within(select).findByText("Eden Exceptions (exception_manager)");
+  expect(within(select).getAllByRole("option").map(o => (o as HTMLOptionElement).value))
+    .toEqual(["dev-requester", "dev-exceptions", "dev-data-steward", "dev-operator"]);
+  expect(screen.queryByTestId("persona-line")).toBeNull(); // the one-line descriptions are for the three-person picker
+});
+
+test("four-eyes off exposes exactly Operator, Exceptions and User, each with its line", async () => {
+  const users = PERSONAS;
   stubFetch({ ...shellRoutes(), "GET /api/dev/users": users, "GET /api/health": { four_eyes: false } });
   renderWithTheme(<App />);
   const select = await screen.findByTestId("dev-user");
   await within(select).findByText("Operator");
   expect(within(select).getAllByRole("option").map(o => (o as HTMLOptionElement).value))
-    .toEqual(["dev-operator", "dev-requester"]);
+    .toEqual(["dev-operator", "dev-exceptions", "dev-requester"]);
+  expect((await screen.findByTestId("persona-line")).textContent).toContain("Operator: onboards a feed");
+  fireEvent.change(select, { target: { value: "dev-exceptions" } });
+  expect((await screen.findByTestId("persona-line")).textContent).toContain("Exceptions: runs the day after");
+  expect(localStorage.getItem("amaze.devUser")).toBe("dev-exceptions");
   const assign = vi.spyOn(navigation, "assign").mockImplementation(() => {});
   fireEvent.change(select, { target: { value: "dev-requester" } });
   expect(assign).toHaveBeenCalledWith("/market/");

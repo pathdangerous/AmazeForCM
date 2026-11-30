@@ -205,8 +205,9 @@ def decide_transformation(session: Session, *, proposal_id: UUID, user: User, de
     proposal = proposals.lock(proposal_id)
     if proposal.status != "pending":
         raise ProposalAlreadyDecided(f"Proposal {proposal_id} is already {proposal.status}")
-    if "data_steward" not in user.roles:
-        raise NotAnApprover(f"Proposal {proposal_id} needs role data_steward; {user.id} has {user.roles}")
+    needed = proposal.required_approver_roles[0]  # the data steward; an exception fix since 7.26: the exception manager
+    if needed not in user.roles:
+        raise NotAnApprover(f"Proposal {proposal_id} needs role {needed}; {user.id} has {user.roles}")
     source_field = proposal.payload["source_field"]
     if decision == "rejected":
         proposals.record_decision(proposal_id, user=user, decision="rejected", note=note)

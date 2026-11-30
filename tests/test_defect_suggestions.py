@@ -34,6 +34,7 @@ from tests.test_exception_manager import approve
 from tests.test_exceptions_view import world  # noqa: F401 (world is a fixture)
 
 STEWARD, BACKEND = dev_user_for("data_steward"), dev_user_for("backend_team")
+MANAGER = dev_user_for("exception_manager")  # phase 7.26: moving a defect is the exception manager's
 SETTINGS = Settings(_env_file=None)
 NOW = datetime(2026, 11, 30, 12, tzinfo=UTC)
 
@@ -63,7 +64,7 @@ def raise_from(world, s, now=NOW):
 def referral(world, agent):
     held = a_held_load_with_three_kinds_of_group(world)
     propose(world, agent, held.id)
-    approve(world, held.id, [VOLUME_RULE], STEWARD)  # the volume group is referred to the provider
+    approve(world, held.id, [VOLUME_RULE], MANAGER)  # the volume group is referred to the provider
 
 
 def failing_loads(world, days, rule="r", flags=3, **kw):
@@ -146,7 +147,7 @@ def test_a_suggestion_is_hidden_while_a_defect_is_open_on_its_source_and_back_wh
     done = raise_from(world, s)
     assert isinstance(done, Raised)
     assert of_kind(suggested(world), "rule_failure") == []
-    move_defect(world.session, user=BACKEND, defect_id=done.defect.id, to="rejected", note="not ours", notifier=InAppNotifier(world.session))
+    move_defect(world.session, user=MANAGER, defect_id=done.defect.id, to="rejected", note="not ours", notifier=InAppNotifier(world.session))
     assert len(of_kind(suggested(world), "rule_failure")) == 1
 
 

@@ -14,11 +14,12 @@ from sqlalchemy.orm import Session
 from agents.exception_fix import ExceptionFixAgent
 from apps.api.deps import (
     backend_user,
-    data_steward_user,
+    exception_manager_user,
     get_app_settings,
     get_daily_fetch,
     get_db_session,
     get_exception_fix_agent,
+    get_identity_port,
     get_request_notifier,
 )
 from apps.api.jobs import DailyFetch
@@ -40,12 +41,12 @@ from core.steps.exceptions import (
     propose_fixes,
 )
 from ports.config import Settings
-from ports.identity.base import User
+from ports.identity.base import Identity, User
 from ports.notify.base import Notifier
 
 router = APIRouter(prefix="/api/amaze", tags=["exceptions"], dependencies=[Depends(backend_user)])
 DbSession = Annotated[Session, Depends(get_db_session)]
-Steward = Annotated[User, Depends(data_steward_user)]
+Steward = Annotated[User, Depends(exception_manager_user)]  # phase 7.26: the exception manager (name kept: no churn)
 FixAgent = Annotated[ExceptionFixAgent, Depends(get_exception_fix_agent)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 Daily = Annotated[DailyFetch, Depends(get_daily_fetch)]
@@ -101,11 +102,13 @@ class BulkDecisionResponse(BaseModel):
 
 @router.post("/loads/{load_id}/exceptions/decision", response_model=BulkDecisionResponse)
 def decide_exception_groups(load_id: UUID, body: DecisionBody, session: DbSession,
-                            user: Annotated[User, Depends(backend_user)], notifier: RequestNotifier) -> BulkDecisionResponse:
-    """Bulk decision: this person's decision on each selected group's pending fix, all or nothing."""
+                            user: Annotated[User, Depends(backend_user)], notifier: RequestNotifier,
+                            identity: Annotated[Identity, Depends(get_identity_port)]) -> BulkDecisionResponse:
+    """Bulk decision: this person's decision on each selected group's pending fix, all or nothing. The exception managers
+    are told when the data owner decides (phase 7.26)."""
     result = in_transaction(session, lambda: decide_exception_fixes(
         session, load_id=load_id, group_keys=body.group_keys, user=user, decision=body.decision, note=body.note,
-        notifier=notifier))
+        notifier=notifier, managers=[u.id for u in identity.list_users() if "exception_manager" in u.roles]))
     return BulkDecisionResponse(result=result, exceptions=read(session, lambda: load_exceptions(session, load_id)))
 
 

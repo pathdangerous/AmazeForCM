@@ -16,10 +16,13 @@ def identity():
 
 
 def test_exactly_one_user_per_role(identity):
-    # phase 7.8: dev-operator holds every role but requester (REQUIRE_FOUR_EYES=false); the others hold one each
-    roles = Counter(role for user in identity.list_users() if user.id != "dev-operator" for role in user.roles)
-    assert roles == Counter({role: 1 for role in ROLES})
-    assert len(ROLES) == 7
+    # phase 7.8: dev-operator holds the onboarding roles (REQUIRE_FOUR_EYES=false); phase 7.26: dev-exceptions holds
+    # exception_manager and operations. The others hold one each, so every role has one single-role user, and Eden's two
+    # roles are the only ones held twice.
+    roles = Counter(role for user in identity.list_users() if user.id not in ("dev-operator", "dev-exceptions")
+                    for role in user.roles)
+    assert roles == Counter({role: 1 for role in ROLES if role != "exception_manager"})
+    assert len(ROLES) == 8
 
 
 def test_ids_unique_and_synthetic(identity):
@@ -32,7 +35,7 @@ def test_ids_unique_and_synthetic(identity):
 def test_requester_is_consumer_others_are_backend(identity):
     assert [u.id for u in identity.list_users(app="consumer")] == ["dev-requester"]
     backend = identity.list_users(app="backend")
-    assert len(backend) == 7  # phase 7.8: dev-operator
+    assert len(backend) == 8  # phase 7.8: dev-operator; phase 7.26: dev-exceptions
     assert "dev-requester" not in {u.id for u in backend}
 
 

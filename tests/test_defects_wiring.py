@@ -29,6 +29,7 @@ from tests.conftest import dev_user_for
 from tests.test_monitoring import DAILY, FIXED, feed_with, real_now
 
 BACKEND, STEWARD, OWNER = dev_user_for("backend_team"), dev_user_for("data_steward"), dev_user_for("data_owner")
+MANAGER = dev_user_for("exception_manager")  # phase 7.26: assign, move, severity and reopen are the exception manager's
 SETTINGS = Settings(_env_file=None)
 LOOKUP = DevIdentity().get_user
 
@@ -40,8 +41,8 @@ def raised(session, *, feed=None, severity="medium", title="Prices are stale", u
     return done
 
 
-def close(session, defect, user=STEWARD):
-    assign_defect(session, user=OWNER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(session))
+def close(session, defect, user=MANAGER):
+    assign_defect(session, user=MANAGER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(session))
     for to in ("in_progress", "fixed", "verified", "closed"):
         move_defect(session, user=user, defect_id=defect.id, to=to, notifier=InAppNotifier(session))
 
@@ -55,7 +56,7 @@ def test_each_feed_row_shows_its_open_defects_by_severity_and_the_page_shows_the
     raised(db_session, feed="syn_def_a", severity="low")
     raised(db_session, feed="syn_def_b", severity="high")
     ended = raised(db_session, feed="syn_def_a", severity="high").defect
-    move_defect(db_session, user=STEWARD, defect_id=ended.id, to="rejected", note="no", notifier=InAppNotifier(db_session))
+    move_defect(db_session, user=MANAGER, defect_id=ended.id, to="rejected", note="no", notifier=InAppNotifier(db_session))
     raised(db_session, feed=None, severity="medium")  # a defect of no feed is in the total only
     answer = monitoring_for(db_session, now=FIXED, settings=SETTINGS)
     assert isinstance(answer, MonitoringShown)
@@ -94,13 +95,13 @@ def month_of(defect) -> str:
 def test_every_decision_on_a_defect_is_an_audit_row_and_a_comment_is_not(db_session):
     feed_with(db_session, "syn_def_audit", DAILY)
     defect = raised(db_session, feed="syn_def_audit", severity="medium", title="Prices are stale").defect
-    assign_defect(db_session, user=OWNER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(db_session))
-    set_defect_severity(db_session, user=OWNER, defect_id=defect.id, severity="high", note="trading waits")
+    assign_defect(db_session, user=MANAGER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(db_session))
+    set_defect_severity(db_session, user=MANAGER, defect_id=defect.id, severity="high", note="trading waits")
     comment_defect(db_session, user=STEWARD, defect_id=defect.id, note="Looking.")
-    move_defect(db_session, user=STEWARD, defect_id=defect.id, to="rejected", note="not ours", notifier=InAppNotifier(db_session))
+    move_defect(db_session, user=MANAGER, defect_id=defect.id, to="rejected", note="not ours", notifier=InAppNotifier(db_session))
     rows = [r for r in audit_rows(db_session, month=month_of(defect)) if r.kind == "defect"]
     assert [(r.who, r.decision) for r in rows] == [
-        (BACKEND.id, "raised"), (OWNER.id, "assigned"), (OWNER.id, "moved"), (OWNER.id, "severity"), (STEWARD.id, "moved")]
+        (BACKEND.id, "raised"), (MANAGER.id, "assigned"), (MANAGER.id, "moved"), (MANAGER.id, "severity"), (MANAGER.id, "moved")]
     first, assigned, moved_in, severity, ended = rows
     assert (first.item, first.by, first.feed_code, first.agent, first.role) == ("defect", "manual", "syn_def_audit", None, None)
     assert first.summary == f"{defect.number}: Prices are stale"
@@ -114,12 +115,14 @@ def test_the_audit_filters_by_feed_and_person_and_the_csv_has_the_rows(db_sessio
     a, b = feed_with(db_session, "syn_def_fa", DAILY), feed_with(db_session, "syn_def_fb", DAILY)
     one = raised(db_session, feed="syn_def_fa", user=BACKEND).defect
     two = raised(db_session, feed="syn_def_fb", user=STEWARD).defect
-    move_defect(db_session, user=STEWARD, defect_id=two.id, to="rejected", note="=1+1", notifier=InAppNotifier(db_session))
+    move_defect(db_session, user=MANAGER, defect_id=two.id, to="rejected", note="=1+1", notifier=InAppNotifier(db_session))
     month = month_of(one)
     on_a = [r for r in audit_rows(db_session, month=month, feed_id=a.id) if r.kind == "defect"]
     assert [r.feed_code for r in on_a] == ["syn_def_fa"]
     by_steward = [r for r in audit_rows(db_session, month=month, person=STEWARD.id) if r.kind == "defect"]
-    assert [(r.who, r.decision) for r in by_steward] == [(STEWARD.id, "raised"), (STEWARD.id, "moved")]
+    assert [(r.who, r.decision) for r in by_steward] == [(STEWARD.id, "raised")]  # the move was the exception manager's
+    by_manager = [r for r in audit_rows(db_session, month=month, person=MANAGER.id) if r.kind == "defect"]
+    assert [(r.who, r.decision) for r in by_manager] == [(MANAGER.id, "moved")]
     csv_text = audit_csv(audit_rows(db_session, month=month))
     assert "defect,syn_def_fa" in csv_text and ",raised," in csv_text
     assert "'=1+1" in csv_text  # a cell that starts like a formula is quoted, as for every other row
@@ -128,7 +131,7 @@ def test_the_audit_filters_by_feed_and_person_and_the_csv_has_the_rows(db_sessio
 def test_a_reopening_is_a_row_too(db_session):
     defect = raised(db_session).defect
     close(db_session, defect)
-    reopen_defect(db_session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(db_session))
+    reopen_defect(db_session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(db_session))
     decisions = [r.decision for r in audit_rows(db_session, month=month_of(defect)) if r.kind == "defect"]
     assert decisions[0] == "raised" and decisions[-1] == "reopened" and decisions.count("moved") == 4 + 1  # assigned + 4 moves
 
@@ -179,7 +182,7 @@ def test_a_defect_outlives_its_deleted_feed_and_stays_on_the_page_with_its_timel
     found = defect_detail(db_session, defect.id, settings=SETTINGS)
     assert isinstance(found, DefectFound) and [e.event for e in found.events] == ["raised", "comment"]
     assert open_defect_counts_total(db_session) >= 1  # still counted among the open ones
-    move_defect(db_session, user=STEWARD, defect_id=defect.id, to="rejected", note="the feed is gone", notifier=InAppNotifier(db_session))
+    move_defect(db_session, user=MANAGER, defect_id=defect.id, to="rejected", note="the feed is gone", notifier=InAppNotifier(db_session))
     assert DefectRepository(db_session).get(defect.id).status == "rejected"  # it can still be worked, to its end
 
 

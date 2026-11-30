@@ -102,3 +102,6 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Defects (phase 7.25) | There is no bulk assign or bulk close: ten defects are ten visits | Tick boxes and one action bar, as the Exception manager | open |
 | backend-ui, Suggested (phase 7.25) | A dismissal has no note box and what was dismissed cannot be listed | A note field and a "Dismissed" list | open |
 | backend-ui, Monitoring (phase 7.25) | The Open defects column is the twelfth column of a table that already scrolls sideways | Merge it into the Status cell on a narrow screen | open |
+| backend-ui, Persona picker (phase 7.26) | The one-line persona description sits beside the select and wraps on a narrow screen | Put it under the select in the header's second row | open |
+| backend-ui, Defect detail (phase 7.26) | A person who is not the exception manager sees one muted line and no controls at all | Show the controls disabled with the role named | open |
+| backend-ui, Feed page Exceptions (phase 7.26) | A notice's link opens the feed page, whose Exceptions section picks the first held load, not the load of the notice | Deep-link a notice to its load | open |

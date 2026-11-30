@@ -1,9 +1,9 @@
-"""ExceptionFixAgent (phase 7.14, A2; approvers: the data steward, and for a waiver then the feed's data owner).
+"""ExceptionFixAgent (phase 7.14, A2; approvers from 7.26: the exception manager, and for a waiver then the feed's data owner).
 
 Per exception group of a held load it proposes one fix: a transformation (the existing `transformation` proposal,
 marked with its group, steps from the fixed safe set only), a waiver with its reason, a referral to the provider, or
 none. It never changes data (rule 1): a person approves each fix; a waiver is applied by the engine to a rerun's NEW
-records, never to the held load's. roles_for() gives a waiver both roles, everything else the steward's alone.
+records, never to the held load's. roles_for() gives a waiver both roles, everything else the exception manager's alone.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ class ExceptionFixAgent(Agent):
     name = "ExceptionFixAgent"
     prompt_id = "exception_fix"
     autonomy = "A2"
-    approver_roles = ("data_steward", "data_owner")
+    approver_roles = ("exception_manager", "data_owner")  # phase 7.26 (was data_steward, phase 7.14)
     input_schema = ExceptionFixInput
     output_schema = ExceptionFixOutput
 

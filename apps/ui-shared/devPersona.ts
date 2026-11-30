@@ -6,8 +6,21 @@ export function personaLabel(user: { display_name: string; roles: string[] }, fo
   return fourEyes && user.roles.length ? `${user.display_name} (${user.roles[0]})` : user.display_name;
 }
 
+// Phase 7.26: with four-eyes off the picker is three people, each doing its own job, in this order.
+const PERSONA_LINES: Record<string, string> = {
+  "dev-operator": "Operator: onboards a feed, from the file to its first load, and approves its mappings and go-live.",
+  "dev-exceptions": "Exceptions: runs the day after, held loads, exception fixes, reruns, deliveries and defects.",
+  "dev-requester": "User: searches the marketplace for data and asks for what is missing.",
+};
+const PERSONA_ORDER = Object.keys(PERSONA_LINES);
+
+export function personaLine(userId: string): string | undefined {
+  return PERSONA_LINES[userId];
+}
+
 export function personaUsers<T extends Persona>(users: T[], fourEyes: boolean): T[] {
-  return fourEyes ? users : users.filter(u => ["dev-operator", "dev-requester"].includes(u.id));
+  if (fourEyes) return users;
+  return PERSONA_ORDER.flatMap(id => users.filter(u => u.id === id));
 }
 
 export function remember(id: string): void {

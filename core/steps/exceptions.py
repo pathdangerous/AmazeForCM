@@ -490,8 +490,8 @@ def add_manual_fix(session: Session, *, load_id: UUID, group_key: str, action: L
     """A person's fix for one open group of a held load: no model call, no log row (rule 4 logs model calls; 0028).
     NotAnApprover (not a data steward), LoadNotHeld, UnknownExceptionGroup, ItemAlreadyPending (a fix waits),
     TransformationAlreadyProposed, ManualFixRefused (a blank reason, steps for a group of several columns)."""
-    if "data_steward" not in user.roles:
-        raise NotAnApprover(f"A fix is added by a data steward; {user.id} has {user.roles}")
+    if "exception_manager" not in user.roles:
+        raise NotAnApprover(f"A fix is added by an exception manager; {user.id} has {user.roles}")
     if not reason.strip():
         raise ManualFixRefused("A fix needs a reason")
     load = LoadRepository(session).get(load_id)
@@ -516,8 +516,8 @@ def add_manual_fix(session: Session, *, load_id: UUID, group_key: str, action: L
         payload = TransformationProposalPayload(source_field=field, element_key=element, steps=checked.steps,
                                                 reason=reason.strip(), confidence=1.0).model_dump(mode="json")
         return proposals.create_manual(kind="transformation", payload={**payload, "exception_group": ref},
-                                       required_approver_roles=["data_steward"], feed_id=load.feed_id, author=user.id)
-    roles = ["data_steward", "data_owner"] if action == "waive" else ["data_steward"]
+                                       required_approver_roles=["exception_manager"], feed_id=load.feed_id, author=user.id)
+    roles = ["exception_manager", "data_owner"] if action == "waive" else ["exception_manager"]
     return proposals.create_manual(kind="exception_fix", feed_id=load.feed_id, author=user.id,
                                    required_approver_roles=roles,
                                    payload={**ref, "element_keys": group.elements, "action": action,
@@ -567,7 +567,7 @@ def _tell_owner(session: Session, load: Load, notifier: Notifier, decided: Seque
     if waiting:
         notifier.notify(recipient=owner, subject=f"Waivers wait for you: {feed.code}", link=link,
                         body=f"{_plural(len(waiting), 'waiver')} of exception groups in the held load of {feed.code} "
-                             "wait for your decision. The data steward has approved them.")
+                             "wait for your decision as the data owner. The exception manager has approved them.")
     done = [d for d in decided if d.state in ("waived", "referred", "transformation_approved")]
     if done:
         proposals = ProposalRepository(session)
@@ -578,9 +578,26 @@ def _tell_owner(session: Session, load: Load, notifier: Notifier, decided: Seque
                              "when a data steward starts it.")
 
 
+def tell_managers(session: Session, *, feed_id: UUID, user: User, decision: Literal["approved", "rejected"], count: int,
+                  note: str | None, notifier: Notifier, managers: Sequence[str]) -> list[str]:
+    """Phase 7.26: the exception managers are told when someone who is not one of them (the feed's data owner, the second
+    step of a waiver) decides fixes of a held load. An exception manager's own step tells nobody; the actor is never told."""
+    if "exception_manager" in user.roles:
+        return []
+    told = [m for m in dict.fromkeys(managers) if m != user.id]
+    feed = FeedRepository(session).get(feed_id)
+    follow = ("Rerun the load when every group you want is resolved." if decision == "approved"
+              else "The group is open again: propose or add another fix.")
+    for person in told:
+        notifier.notify(recipient=person, subject=f"Waiver decided: {feed.code}", link=f"#/feed/{feed.id}",
+                        body=f"{user.display_name}, as the data owner, {decision} {_plural(count, 'waiver')} of the held "
+                             f"load of {feed.code}" + (f" ({note.strip()})" if note and note.strip() else "") + f". {follow}")
+    return told
+
+
 def decide_exception_fixes(session: Session, *, load_id: UUID, group_keys: Sequence[str], user: User,
                            decision: Literal["approved", "rejected"], note: str | None = None,
-                           notifier: Notifier | None = None) -> FixesDecided | NothingSelected:
+                           notifier: Notifier | None = None, managers: Sequence[str] = ()) -> FixesDecided | NothingSelected:
     """Bulk decision (plan, 2.5): each selected group's pending fix gets this person's decision through its own step
     function (a transformation: decide_transformation; a waiver or referral: decide_exception_fix), one approvals row
     per step, as "Approve all confident" does. All or nothing, in a savepoint: a group with no pending fix, or whose next
@@ -614,6 +631,9 @@ def decide_exception_fixes(session: Session, *, load_id: UUID, group_keys: Seque
     decided = [GroupDecided(group_key=key, proposal_id=pid, state=now[key].state) for pid, key, _ in chosen]
     if notifier is not None and decision == "approved":
         _tell_owner(session, load, notifier, decided)
+    if notifier is not None and managers:
+        tell_managers(session, feed_id=load.feed_id, user=user, decision=decision, count=len(decided), note=note,
+                      notifier=notifier, managers=managers)
     return FixesDecided(decided=decided)
 
 
@@ -713,8 +733,8 @@ def start_rerun(session: Session, *, load_id: UUID, reason: str, user: User) -> 
     rerun), rerun_in_progress (a received load exists), rerun_needs_go_live (the configuration is not the latest
     go-live's: a transformation fix waits for the owner's step 11). NotAnApprover (not a data steward), StepInputError
     (no reason). Lock: the feed row."""
-    if "data_steward" not in user.roles:
-        raise NotAnApprover(f"A rerun is started by a data steward; {user.id} has {user.roles}")
+    if "exception_manager" not in user.roles:
+        raise NotAnApprover(f"A rerun is started by an exception manager; {user.id} has {user.roles}")
     if not reason.strip():
         raise StepInputError("A rerun needs a reason")
     from core.engine.run import configuration_changed

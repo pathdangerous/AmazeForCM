@@ -39,7 +39,8 @@ from tests.configured import VOLUME_RULE, approved_rule, go_live, transformation
 from tests.step_chains import end_read
 from tests.test_exceptions_view import HEADER, ID_RULE, ID_SQL, deliver, world  # noqa: F401 (world is a fixture)
 
-STEWARD, OWNER = dev_user_for("data_steward"), dev_user_for("data_owner")
+# Phase 7.26: the first step of a fix is the exception manager's (the name STEWARD is phase 7.14's, kept to limit churn).
+STEWARD, OWNER = dev_user_for("exception_manager"), dev_user_for("data_owner")
 NEGATIVE_RULE = "volume_not_negative"
 
 
@@ -102,12 +103,12 @@ def test_every_existing_agent_still_gives_its_proposals_its_full_declared_roles(
 
 
 def test_the_fix_agent_gives_a_waiver_both_roles_and_the_rest_the_steward(agent):
-    assert agent.approver_roles == ("data_steward", "data_owner")
+    assert agent.approver_roles == ("exception_manager", "data_owner")
     waive = AgentProposal(kind="exception_fix", payload={"action": "waive"})
     refer = AgentProposal(kind="exception_fix", payload={"action": "refer"})
     trim = AgentProposal(kind="transformation", payload={})
     assert [agent.roles_for(d) for d in (waive, refer, trim)] == [
-        ("data_steward", "data_owner"), ("data_steward",), ("data_steward",)]
+        ("exception_manager", "data_owner"), ("exception_manager",), ("exception_manager",)]
 
 
 def test_roles_that_are_not_a_prefix_discard_the_answer_after_the_call_is_logged(world, agent, monkeypatch):
@@ -168,11 +169,11 @@ def test_one_logged_call_proposes_a_referral_a_waiver_and_a_transformation(world
                  ProposalRepository(world.session).get(i) for i in result.proposal_ids}
     refer, waive, trim = proposals[VOLUME_RULE], proposals[NEGATIVE_RULE], proposals[ID_RULE]
     assert (refer.kind, refer.payload["action"], refer.required_approver_roles) == (
-        "exception_fix", "refer", ["data_steward"])
+        "exception_fix", "refer", ["exception_manager"])
     assert (waive.kind, waive.payload["action"], waive.required_approver_roles) == (
-        "exception_fix", "waive", ["data_steward", "data_owner"])
+        "exception_fix", "waive", ["exception_manager", "data_owner"])
     assert (trim.kind, trim.payload["source_field"], trim.payload["steps"], trim.required_approver_roles) == (
-        "transformation", "instr_id", [{"op": "trim"}], ["data_steward"])
+        "transformation", "instr_id", [{"op": "trim"}], ["exception_manager"])
     assert trim.payload["exception_group"]["load_id"] == str(held.id)
     assert {p.proposal_log_id for p in proposals.values()} == {result.log_id}
     assert {g.rule_key: g.state for g in load_exceptions(world.session, held.id).groups} == {
@@ -239,7 +240,7 @@ def test_a_referral_approved_by_the_steward_is_recorded_as_the_agents(world, age
     assert (decided.status, decided.waiting_for) == ("approved", None)
     [row] = resolutions(world)
     assert (row.action, row.applied_by, row.decided_by, row.rule_key) == (
-        "referred", "agent", "dev-data-steward", VOLUME_RULE)
+        "referred", "agent", "dev-exceptions", VOLUME_RULE)
     assert by_rule(world, held.id)[VOLUME_RULE].state == "referred"
 
 
@@ -247,7 +248,7 @@ def test_a_waiver_waits_for_the_registered_owner_after_the_steward(world, agent)
     held = a_held_load_with_three_kinds_of_group(world)
     waive = fixes(world, agent, held)["waive"]
     operator = dev_user_for("backend_team").model_copy(update={"id": "dev-operator",
-                                                               "roles": ["data_owner", "data_steward"]})
+                                                               "roles": ["data_owner", "exception_manager"]})
     first = decide_exception_fix(world.session, proposal_id=waive.id, user=operator, decision="approved")
     assert (first.status, first.waiting_for) == ("pending", "data_owner")  # not the registered owner: one step only
     assert resolutions(world) == [] and by_rule(world, held.id)[NEGATIVE_RULE].state == "waiting_for_owner"
@@ -292,7 +293,7 @@ def test_a_person_adds_a_fix_with_no_model_call(world):
                           reason="Leading spaces.", user=STEWARD, steps=[{"op": "trim"}])
     assert calls(world) == before
     assert (waive.origin, waive.author, waive.proposal_log_id, waive.required_approver_roles) == (
-        "manual", "dev-data-steward", None, ["data_steward", "data_owner"])
+        "manual", "dev-exceptions", None, ["exception_manager", "data_owner"])
     assert (trim.kind, trim.origin, trim.payload["exception_group"]["group_key"]) == (
         "transformation", "manual", groups[ID_RULE].group_key)
     decide_exception_fix(world.session, proposal_id=waive.id, user=STEWARD, decision="approved")

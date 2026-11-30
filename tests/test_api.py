@@ -152,11 +152,11 @@ async def test_a_refused_model_call_gives_422_with_its_reason(client):
 
 async def test_dev_users(client):
     users = (await client.get("/api/dev/users")).json()
-    assert len(users) == 8  # phase 7.8: dev-operator
+    assert len(users) == 9  # phase 7.8: dev-operator; phase 7.26: dev-exceptions
     assert {"id", "display_name", "email", "roles", "app"} <= set(users[0])
 
 
-@pytest.mark.parametrize(("app_name", "count"), [("backend", 7), ("consumer", 1)])
+@pytest.mark.parametrize(("app_name", "count"), [("backend", 8), ("consumer", 1)])
 async def test_dev_users_by_app(client, app_name, count):
     users = (await client.get("/api/dev/users", params={"app": app_name})).json()
     assert len(users) == count

@@ -110,9 +110,25 @@ class NotReopenable(StepResult):
     status: str
 
 
+class NotExceptionManager(StepResult):
+    """Phase 7.26: assigning, moving, changing the severity of and reopening a defect are the exception manager's."""
+
+    outcome: Literal["not_exception_manager"] = "not_exception_manager"
+    role: Literal["exception_manager"] = "exception_manager"
+    action: str
+    detail: str
+
+
+def _needs_manager(user: User, action: str) -> NotExceptionManager | None:
+    if "exception_manager" in user.roles:
+        return None
+    return NotExceptionManager(action=action, detail=f"{action.capitalize()} needs the exception manager role; "
+                                                     f"{user.display_name} has {', '.join(user.roles)}.")
+
+
 RaiseResult = Annotated[Raised | AlreadyOpen | SourceNotFound, Field(discriminator="outcome")]
 ChangeResult = Annotated[DefectChanged | DefectNotFoundResult | MoveNotAllowed | ReasonRequired | DuplicateTargetRequired
-                         | AssigneeNotAllowed | DefectIsTerminal | NotReopenable | AlreadyOpen,
+                         | AssigneeNotAllowed | DefectIsTerminal | NotReopenable | AlreadyOpen | NotExceptionManager,
                          Field(discriminator="outcome")]
 
 
@@ -236,6 +252,8 @@ def raise_defect(session: Session, *, user: User, source_kind: str, source_ref: 
 def assign_defect(session: Session, *, user: User, defect_id: UUID, assignee: str, lookup: Callable[[str], User | None],
                   notifier: Notifier) -> ChangeResult:
     """Assumption 7: an open defect that is assigned also moves open -> assigned (two events, one transaction)."""
+    if (refused := _needs_manager(user, "assigning a defect")):
+        return refused
     repo = DefectRepository(session)
     repo.lock(defect_id)
     defect = _find(repo, defect_id)
@@ -260,6 +278,8 @@ def assign_defect(session: Session, *, user: User, defect_id: UUID, assignee: st
 def move_defect(session: Session, *, user: User, defect_id: UUID, to: str, note: str | None = None,
                 duplicate_of: str | None = None, notifier: Notifier) -> ChangeResult:
     """One `status` event. The moves are the lifecycle of assumption 6; `duplicate_of` is a number (DEF-0007) or an id."""
+    if (refused := _needs_manager(user, "moving a defect")):
+        return refused
     repo = DefectRepository(session)
     repo.lock(defect_id)
     defect = _find(repo, defect_id)
@@ -316,6 +336,8 @@ def comment_defect(session: Session, *, user: User, defect_id: UUID, note: str) 
 
 def set_defect_severity(session: Session, *, user: User, defect_id: UUID, severity: str, note: str | None = None) -> ChangeResult:
     """An open defect only. The same severity writes nothing. Tells nobody."""
+    if (refused := _needs_manager(user, "changing a defect's severity")):
+        return refused
     if severity not in DEFECT_SEVERITIES:
         raise DefectTextRefused(f"The severity is one of {', '.join(DEFECT_SEVERITIES)}")
     repo = DefectRepository(session)
@@ -334,6 +356,8 @@ def set_defect_severity(session: Session, *, user: User, defect_id: UUID, severi
 
 def reopen_defect(session: Session, *, user: User, defect_id: UUID, notifier: Notifier) -> ChangeResult:
     """fixed, verified or closed back to open. Locks the source, then the defect; refused if another defect is open on the source."""
+    if (refused := _needs_manager(user, "reopening a defect")):
+        return refused
     repo = DefectRepository(session)
     found = _find(repo, defect_id)  # the source of a defect never changes: read it before the locks
     if isinstance(found, DefectNotFoundResult):

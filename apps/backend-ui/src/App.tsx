@@ -19,7 +19,7 @@ import StatusView from "./views/StatusView";
 import UploadView from "./views/UploadView";
 
 const TITLE = "Amaze Backend Workbench";
-import { choosePersona, initialUser, personaUsers, remember, personaLabel } from "../../ui-shared/devPersona";
+import { choosePersona, initialUser, personaLabel, personaLine, personaUsers, remember } from "../../ui-shared/devPersona";
 
 // Views, chosen by the URL hash (#/status). No router library (plan, assumption 17).
 const VIEWS = {
@@ -200,6 +200,7 @@ function App() {
                             if (user && choosePersona(user, "backend")) setSelected(user.id);
                           }}
                           data={users.map((u) => ({ value: u.id, label: personaLabel(u, fourEyes) }))} />
+            {!fourEyes && personaLine(selected) && <span data-testid="persona-line" className="who-name">{personaLine(selected)}</span>}
             <span data-testid="signed-in-as" className="who-name" aria-label="Signed in user">
               {me ? me.display_name : meError ? <span className="who-error">{meError}</span> : ""}
             </span>
@@ -235,7 +236,7 @@ function App() {
           <GlossaryView devUser={me ? selected : ""} canDecide={!!me && me.roles.includes("glossary_owner")} people={people}
                         changed={changed} onChange={onChange} initialKey={elementKey} />
         )}
-        {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} />}
+        {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} roles={me?.roles ?? []} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (

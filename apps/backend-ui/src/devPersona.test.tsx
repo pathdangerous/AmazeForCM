@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { choosePersona, initialUser, navigation, personaUrl, personaUsers, remember, personaLabel } from "../../ui-shared/devPersona";
+import { choosePersona, initialUser, navigation, personaLine, personaUrl, personaUsers, remember, personaLabel } from "../../ui-shared/devPersona";
 
 const operator = { id: "dev-operator", app: "backend" as const };
 const requester = { id: "dev-requester", app: "consumer" as const };
@@ -13,9 +13,28 @@ test("picker labels use only the name when off and only the first role when on",
 });
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 
-test("four-eyes off shows exactly the two personas; on retains all users", () => {
-  expect(personaUsers(users, false).map(u => u.id)).toEqual(["dev-requester", "dev-operator"]);
-  expect(personaUsers(users, true)).toEqual(users);
+const exceptions = { id: "dev-exceptions", app: "backend" as const };
+const everyone = [steward, requester, exceptions, operator];
+
+test("four-eyes off shows exactly the three personas, Operator, Exceptions, User, in that order", () => {
+  expect(personaUsers(everyone, false).map(u => u.id)).toEqual(["dev-operator", "dev-exceptions", "dev-requester"]);
+});
+
+test("four-eyes on retains every user, Eden Exceptions included", () => {
+  expect(personaUsers(everyone, true)).toEqual(everyone);
+  expect(personaUsers(everyone, true).map(u => u.id)).toContain("dev-exceptions");
+});
+
+test("each of the three personas has one line saying its job, and nobody else has one", () => {
+  for (const id of ["dev-operator", "dev-exceptions", "dev-requester"]) {
+    const line = personaLine(id);
+    expect(line, id).toBeTruthy();
+    expect(line).not.toContain("\n");
+  }
+  expect(personaLine("dev-operator")).toMatch(/onboard/i);
+  expect(personaLine("dev-exceptions")).toMatch(/exception/i);
+  expect(personaLine("dev-requester")).toMatch(/data/i);
+  expect(personaLine("dev-data-steward")).toBeUndefined();
 });
 
 test("one choice is shared; invalid and other-app saved choices fall back safely", () => {

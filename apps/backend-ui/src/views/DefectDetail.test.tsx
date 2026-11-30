@@ -29,12 +29,31 @@ const posted = (stub: ReturnType<typeof stubFetch>, tail: string) => {
   const call = stub.mock.calls.filter(([u, i]) => String(u) === `/api/amaze/defects/d1/${tail}` && i?.method === "POST").at(-1);
   return call ? JSON.parse(String(call[1]!.body)) : undefined; // the latest one
 };
-const show = (routes: Record<string, unknown>) => {
+const show = (routes: Record<string, unknown>, roles: string[] = ["exception_manager"]) => {
   if (!(GET in routes)) routes[GET] = detail(); // the object itself is the stub's, so a test may change an answer later
   const stub = stubFetch(routes);
-  renderWithTheme(<DefectDetail id="d1" devUser="dev-data-owner" people={PEOPLE} />);
+  renderWithTheme(<DefectDetail id="d1" devUser="dev-data-owner" people={PEOPLE} roles={roles} />);
   return stub;
 };
+
+// Phase 7.26: assign, status moves, severity and reopen are the exception manager's; a comment is every backend role's.
+test("a person who is not the exception manager sees the defect and may comment, but nothing else", async () => {
+  show({ [GET]: detail({}, { status: "fixed" }) }, ["data_steward", "backend_team"]);
+  await screen.findByTestId("defect-detail");
+  expect(screen.getByTestId("defect-read-only").textContent).toMatch(/exception manager/i);
+  for (const name of ["Assign", "Change severity", "Start work", "Reject", "Won't fix", "Link duplicate", "Reopen"]) {
+    expect(screen.queryByRole("button", { name }), name).toBeNull();
+  }
+  expect(screen.getByRole("button", { name: "Add comment" })).toBeTruthy();
+  expect(screen.getByTestId("defect-description").textContent).toContain("Eight negative values."); // data stays visible
+});
+
+test("the exception manager gets the actions and no read-only line", async () => {
+  show({}, ["exception_manager", "operations"]);
+  await screen.findByTestId("defect-actions");
+  expect(screen.getByRole("button", { name: "Assign" })).toBeTruthy();
+  expect(screen.queryByTestId("defect-read-only")).toBeNull();
+});
 
 test("the header, the summary, the description, the evidence and the timeline", async () => {
   show({ [GET]: detail({ events: [event(1), event(2, { event: "assigned", from_value: null, to_value: "dev-data-steward", actor: "dev-data-owner" }),

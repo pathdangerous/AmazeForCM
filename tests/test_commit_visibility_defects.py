@@ -12,6 +12,7 @@ from tests.test_commit_visibility import committed, own_schema  # noqa: F401 (ow
 
 pytestmark = pytest.mark.anyio
 TEAM, OWNER = {"X-Dev-User": "dev-backend-team"}, {"X-Dev-User": "dev-data-owner"}
+MANAGER = {"X-Dev-User": "dev-exceptions"}  # phase 7.26: assign, status, severity and reopen are the exception manager's
 MANUAL = {"source_kind": "manual", "title": "Prices are stale", "description": "The 7 May prices are the 6 May prices."}
 
 
@@ -43,7 +44,7 @@ async def test_raising_a_defect_commits_the_defect_its_raised_event_and_the_owne
 async def test_assigning_commits_both_events_and_the_notice(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)
-        await post(client, f"defects/{defect_id}/assign", {"assignee": "dev-data-steward"}, headers=OWNER)
+        await post(client, f"defects/{defect_id}/assign", {"assignee": "dev-data-steward"}, headers=MANAGER)
     assert [e[0] for e in events(own_schema, defect_id)] == ["raised", "assigned", "status"]
     assert committed(own_schema, "SELECT status, assignee FROM defect_current") == [("assigned", "dev-data-steward")]
     assert committed(own_schema, "SELECT count(*) FROM notifications WHERE recipient = 'dev-data-steward' "
@@ -53,8 +54,8 @@ async def test_assigning_commits_both_events_and_the_notice(own_schema):
 async def test_moving_a_defect_commits_the_status_event(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)
-        await post(client, f"defects/{defect_id}/status", {"to": "rejected", "note": "not a defect"}, headers=OWNER)
-    assert events(own_schema, defect_id)[-1] == ("status", "open", "rejected", "dev-data-owner")
+        await post(client, f"defects/{defect_id}/status", {"to": "rejected", "note": "not a defect"}, headers=MANAGER)
+    assert events(own_schema, defect_id)[-1] == ("status", "open", "rejected", "dev-exceptions")
     assert committed(own_schema, "SELECT status FROM defect_current") == [("rejected",)]
 
 
@@ -68,7 +69,7 @@ async def test_a_comment_is_committed(own_schema):
 async def test_a_severity_change_is_committed(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)
-        await post(client, f"defects/{defect_id}/severity", {"severity": "critical"})
+        await post(client, f"defects/{defect_id}/severity", {"severity": "critical"}, headers=MANAGER)
     assert committed(own_schema, "SELECT severity FROM defect_current") == [("critical",)]
 
 
@@ -107,9 +108,9 @@ async def test_dismissing_a_suggestion_is_committed(own_schema):
 async def test_reopening_a_defect_is_committed(own_schema):
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         defect_id = await raised(client)
-        await post(client, f"defects/{defect_id}/assign", {"assignee": "dev-data-steward"})
+        await post(client, f"defects/{defect_id}/assign", {"assignee": "dev-data-steward"}, headers=MANAGER)
         for to in ("in_progress", "fixed"):
-            await post(client, f"defects/{defect_id}/status", {"to": to})
-        await post(client, f"defects/{defect_id}/reopen", headers=OWNER)
-    assert events(own_schema, defect_id)[-1] == ("reopened", "fixed", "open", "dev-data-owner")
+            await post(client, f"defects/{defect_id}/status", {"to": to}, headers=MANAGER)
+        await post(client, f"defects/{defect_id}/reopen", headers=MANAGER)
+    assert events(own_schema, defect_id)[-1] == ("reopened", "fixed", "open", "dev-exceptions")
     assert committed(own_schema, "SELECT status FROM defect_current") == [("open",)]

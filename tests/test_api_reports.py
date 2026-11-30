@@ -12,7 +12,7 @@ from tests.test_commit_visibility import committed, own_schema  # noqa: F401 (ow
 from tests.test_reports import at, feeds, sql  # noqa: F401 (feeds is a fixture)
 
 pytestmark = pytest.mark.anyio
-OPERATOR = {"X-Dev-User": "dev-operator"}
+OPERATOR = {"X-Dev-User": "dev-exceptions"}  # phase 7.26: operations is Eden's, not Olive's (the name is phase 7.16's)
 OWNER = {"X-Dev-User": "dev-data-owner"}
 STEWARD = {"X-Dev-User": "dev-data-steward"}
 BODY = {"kind": "daily", "period_start": "2026-11-02", "role": "data_owner"}

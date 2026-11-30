@@ -46,7 +46,7 @@ test("each group shows its fix, who made it and who decides next", async () => {
     group({ group_key: "g2", state: "fix_pending", fix: fix({ proposal_id: "p2", kind: "transformation", action: "transformation",
       origin: "manual", author: "dev-data-steward", approvals: 0, required_approver_roles: ["data_steward"], steps: [{ op: "trim" }] }) }),
   ] }) });
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   const waived = await screen.findByTestId("exception-group-g1");
   expect(within(waived).getByTestId("exception-fix").textContent).toContain("Waive: Credits are real. (agent)");
   expect(within(waived).getByTestId("exception-fix").textContent).toContain("waits for the data owner");
@@ -58,7 +58,7 @@ test("a steward proposes fixes for the open groups", async () => {
   const fetchStub = stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view(),
     "POST /api/amaze/loads/l1/exceptions/propose": { result: { outcome: "fixes_proposed", log_id: "x", proposal_ids: ["p1"], no_fix: [] },
       exceptions: view({ groups: [group({ state: "fix_pending", fix: fix({ approvals: 0 }) })] }) } });
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   fireEvent.click(await screen.findByRole("button", { name: "Propose fixes" }));
   await waitFor(() => expect(fetchStub.mock.calls.some(([u, i]) => String(u).endsWith("/exceptions/propose") && i?.method === "POST")).toBe(true));
   expect((await screen.findByTestId("exception-fix")).textContent).toContain("waits for the data steward");
@@ -67,7 +67,7 @@ test("a steward proposes fixes for the open groups", async () => {
 test("a steward adds a fix by hand; a person without the role sees no button", async () => {
   const fetchStub = stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view(),
     "POST /api/amaze/loads/l1/exceptions/fixes": { proposal: {}, exceptions: view() } });
-  const { unmount } = renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  const { unmount } = renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   fireEvent.click(await screen.findByRole("button", { name: "Add a fix" }));
   fireEvent.change(screen.getByLabelText("Fix"), { target: { value: "refer" } });
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Ask the provider." } });
@@ -81,11 +81,20 @@ test("a steward adds a fix by hand; a person without the role sees no button", a
   expect(screen.queryByRole("button", { name: "Add a fix" })).toBeNull();
 });
 
+test("Olive, who onboards (data steward), reads the exceptions and may not propose, add or rerun", async () => {
+  stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view() });
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-operator"
+                                     roles={["backend_team", "data_owner", "data_steward", "checker", "glossary_owner"]} />);
+  await screen.findByTestId("exception-group-g1");
+  for (const name of ["Propose fixes", "Add a fix", "Rerun this load"]) expect(screen.queryByRole("button", { name }), name).toBeNull();
+  expect(screen.getByTestId("exceptions-read-only").textContent).toMatch(/exception manager/i);
+});
+
 test("selected groups are decided in bulk; a rejection needs a note", async () => {
   const fetchStub = stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view({ groups: [
     group({ state: "fix_pending", fix: fix({ approvals: 0 }) }), group({ group_key: "g2", rule_key: "other", fix: null })] }),
     "POST /api/amaze/loads/l1/exceptions/decision": { result: { outcome: "fixes_decided" }, exceptions: view() } });
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   await screen.findByTestId("exception-group-g1");
   expect(screen.queryByLabelText("Select group g2")).toBeNull();  // no fix to decide yet
   const approve = screen.getByRole("button", { name: "Approve selected" }) as HTMLButtonElement;
@@ -104,7 +113,7 @@ test("a held load is rerun with a reason; the typed result is said in words", as
   const fetchStub = stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view(),
     "POST /api/amaze/loads/l1/rerun": { result: { outcome: "rerun_still_held", load_id: "l2", trust_score: "83.3",
       previous_score: "50.0", open_groups: 1 } } });
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   await screen.findByTestId("exception-group-g1");
   const rerun = screen.getByRole("button", { name: "Rerun this load" }) as HTMLButtonElement;
   expect(rerun.disabled).toBe(true);  // a reason first
@@ -121,7 +130,7 @@ test("a held load is rerun with a reason; the typed result is said in words", as
 test("a rerun that needs the owner's go-live says so", async () => {
   stubFetch({ [FEED_PATH]: [counts()], "GET /api/amaze/loads/l1/exceptions?offset=0": view(),
     "POST /api/amaze/loads/l1/rerun": { result: { outcome: "rerun_needs_go_live", load_id: "l1", detail: "The owner approves a go-live." } } });
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager"]} />);
   await screen.findByTestId("exception-group-g1");
   fireEvent.change(screen.getByLabelText("Reason for the rerun"), { target: { value: "Trimmed." } });
   fireEvent.click(screen.getByRole("button", { name: "Rerun this load" }));
@@ -144,7 +153,7 @@ test("phase 7.24: the feed page's own section, end to end: Propose fixes, Approv
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   vi.stubGlobal("fetch", stub);
-  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-data-steward" roles={["data_steward", "data_owner"]} />);
+  renderWithTheme(<ExceptionsSection feedId={FEED_ID} devUser="dev-exceptions" roles={["exception_manager", "data_owner"]} />);
   fireEvent.click(await screen.findByRole("button", { name: "Propose fixes" }));
   expect((await screen.findByTestId("exceptions-message")).textContent).toContain("Nothing changes until people decide them");
   fireEvent.click(await screen.findByLabelText("Select group g1"));

@@ -269,6 +269,17 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.26 (`docs/plans/phase-7.26.md`, migration `0043`): three personas, **no model call added**. The role `exception_manager` and
+  the dev user `dev-exceptions` (Eden Exceptions: `exception_manager`, `operations`); `dev-operator` (Olive) keeps the onboarding roles
+  and no longer holds `operations`. Propose fixes, a fix by hand, a rerun, the first step of an `exception_fix` (and of an
+  exception-group `transformation`: `decide_transformation()` reads the proposal's own first role) need `exception_manager`; a waiver is
+  now **exception manager, then the registered owner** (supersedes 7.14's steward; the `data_owner` step and
+  `trg_approvals_d_waiver_owner` are unchanged, and a fix proposed before 7.26 still names the steward). A defect's assign, status
+  moves, severity and reopen need `exception_manager` (typed outcome `not_exception_manager`, code only: no trigger); raising,
+  dismissing and commenting stay open to every backend role. 0043 re-creates `ck_proposals_known_roles`, `ck_approvals_role`,
+  `ck_product_grants_known_role` and `ck_proposals_exception_fix` (the old shapes stay valid); no trigger changed. The picker shows
+  Operator, Exceptions, User with four-eyes off (every user, Eden too, with it on). The exception managers are told "Waiver decided"
+  when someone who is not one decides a fix step (`tell_managers()`). Never work around these checks.
 - Phase 7.25 (`docs/plans/phase-7.25.md`, migration `0042`): the defect repository. **No defect is ever raised by an agent**: the one
   new model call is the `DefectDrafterAgent` (A1, `approver_roles ()`, prompt `defect_drafter.v1`), which drafts a title and description
   from the code-made evidence and returns no proposal; a person presses Raise (`POST /api/amaze/defects/draft` writes only its logged

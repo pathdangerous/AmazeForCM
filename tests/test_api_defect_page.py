@@ -35,7 +35,9 @@ async def test_an_empty_repository_is_a_typed_answer_with_the_sla(client):
 
 async def test_the_list_filters_and_counts(client):
     a, b = await raise_one(client, "a", "high"), await raise_one(client, "b", "low")
-    await client.post(f"/api/amaze/defects/{b['id']}/status", headers=TEAM, json={"to": "rejected", "note": "no"})
+    moved = await client.post(f"/api/amaze/defects/{b['id']}/status", headers={"X-Dev-User": "dev-exceptions"},
+                              json={"to": "rejected", "note": "no"})  # phase 7.26: the exception manager moves it
+    assert moved.json()["outcome"] == "defect_changed"
     everything = (await client.get("/api/amaze/defects", headers=STEWARD)).json()
     assert everything["outcome"] == "defects_found" and everything["total"] == 2 and everything["page_size"] == 25
     assert [d["number"] for d in everything["defects"]] == [b["number"], a["number"]]  # newest first

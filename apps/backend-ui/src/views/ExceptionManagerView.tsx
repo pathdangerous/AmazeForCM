@@ -23,12 +23,12 @@ const TONE: Record<ManagedStatus, "good" | "attention" | "neutral"> = {
   rerun_held: "attention", rerun_released: "good",
 };
 const NEXT: Record<ManagedStatus, string> = {
-  open: "the data steward proposes or adds a fix",
+  open: "the exception manager proposes or adds a fix",
   fix_proposed: "a fix waits for a decision",
   waiting_owner: "a waiver waits for the data owner",
-  referred_to_provider: "the data steward reruns once the provider has corrected the file",
-  resolved: "the data steward reruns the load",
-  rerun_held: "the data steward reruns the load again, or fixes what is still flagged",
+  referred_to_provider: "the exception manager reruns once the provider has corrected the file",
+  resolved: "the exception manager reruns the load",
+  rerun_held: "the exception manager reruns the load again, or fixes what is still flagged",
   rerun_released: "nothing: the rerun was released",
 };
 const STATE_WORDS: Record<string, string> = {
@@ -123,7 +123,7 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false); // an action is done and the list is being read again: nothing on it is current
   const [results, setResults] = useState<Outcome[]>([]);
-  const steward = roles.includes("data_steward");
+  const steward = roles.includes("exception_manager"); // phase 7.26: propose and rerun are the exception manager's
   const decider = steward || roles.includes("data_owner");
   const name = (id: string) => people[id] ?? id;
 
@@ -314,7 +314,7 @@ export default function ExceptionManagerView({ devUser, roles, people }: {
                   </>
                 )}
                 {!decider && <Text size="sm" className="muted" data-testid="manager-read-only">
-                  Proposing fixes and rerunning is for a data steward; approving is for a data steward or the data owner.</Text>}
+                  Proposing fixes and rerunning is for the exception manager; approving is for the exception manager, then the data owner for a waiver.</Text>}
               </Group>
               <DataGrid rows={groups} columns={columns} rowKey={keyOf} pageSize={Math.max(25, groups.length)} filters={false}
                         showPagination={false} aria-label="Exception groups" data-testid="manager-table"

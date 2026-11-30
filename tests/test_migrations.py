@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0042"  # old: "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0043"  # old: "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -1709,3 +1709,28 @@ def test_0042_downgrade_refuses_while_a_defect_event_exists(scratch_schema):
                            {"d": defect})
     with pytest.raises(DBAPIError, match="migration 0042"):
         command.downgrade(config, "0041")
+
+
+def _role_checks(engine) -> dict[str, str]:
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conname IN "
+            "('ck_proposals_known_roles', 'ck_approvals_role', 'ck_product_grants_known_role', 'ck_proposals_exception_fix') "
+            "AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())"))  # this schema only (xdist)
+        return {name: definition for name, definition in rows}
+
+
+def test_0043_adds_exception_manager_to_the_role_checks_and_downgrade_takes_it_out(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0042")
+    assert not any("exception_manager" in d for d in _role_checks(engine).values())
+    command.upgrade(config, "0043")
+    after = _role_checks(engine)
+    assert set(after) == {"ck_proposals_known_roles", "ck_approvals_role", "ck_product_grants_known_role",
+                          "ck_proposals_exception_fix"}
+    assert all("exception_manager" in d for d in after.values())
+    assert "data_steward" in after["ck_proposals_exception_fix"]  # the old shape stays valid: no row is rewritten
+    command.downgrade(config, "0042")
+    assert not any("exception_manager" in d for d in _role_checks(engine).values())
+    command.upgrade(config, "0043")  # and up again

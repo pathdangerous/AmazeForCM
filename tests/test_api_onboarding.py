@@ -882,7 +882,7 @@ async def test_the_drift_and_code_endpoints_commit_and_serve_committed_rows(real
         stored = await r.client.post(f"{base}/files", params={"filename": V2_FILE.name}, content=V2_FILE.read_bytes(),
                                      headers={**OP, **OCTET})
         assert stored.status_code == 200, stored.text
-        loaded = await r.client.post(f"{base}/loads", json={}, headers=OP)
+        loaded = await r.client.post(f"{base}/loads", json={}, headers={"X-Dev-User": "dev-exceptions"})  # 7.26: Load now is operations'
         assert loaded.status_code == 200, loaded.text
 
         drift = (await r.client.get(f"{base}/drift", headers=OP)).json()

@@ -702,11 +702,14 @@ def _decide_by_kind(session: Session, *, proposal_id: UUID, body: DecisionBody, 
     if kind == "transformation":  # phase 7.8, task 4.3: the data steward
         return decide_transformation(session, proposal_id=proposal_id, user=user, decision=body.decision,
                                      note=body.note)
-    if kind == "exception_fix":  # phase 7.14: the data steward, then (a waiver) the feed's registered owner
-        from core.steps.exceptions import decide_exception_fix
+    if kind == "exception_fix":  # phase 7.14, 7.26: the exception manager, then (a waiver) the feed's registered owner
+        from core.steps.exceptions import decide_exception_fix, tell_managers
 
-        return decide_exception_fix(session, proposal_id=proposal_id, user=user, decision=body.decision,
-                                    note=body.note)
+        decided = decide_exception_fix(session, proposal_id=proposal_id, user=user, decision=body.decision, note=body.note)
+        tell_managers(session, feed_id=ProposalRepository(session).get(proposal_id).feed_id, user=user,
+                      decision=body.decision, count=1, note=body.note, notifier=notifier,
+                      managers=_users_with(identity, "exception_manager"))
+        return decided
     raise ProposalNotFound(f"No glossary, mapping, rule, transformation or go-live proposal with id {proposal_id}")
 
 

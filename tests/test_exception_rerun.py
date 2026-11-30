@@ -38,7 +38,7 @@ from tests.test_exception_fixes import (  # noqa: F401 (agent is a fixture)
 )
 from tests.test_exceptions_view import deliver, world  # noqa: F401 (world is a fixture)
 
-STEWARD, OWNER = dev_user_for("data_steward"), dev_user_for("data_owner")
+STEWARD, OWNER = dev_user_for("exception_manager"), dev_user_for("data_owner")  # 7.26: the name is 7.14's
 
 
 def volume_template(world):

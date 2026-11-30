@@ -38,6 +38,7 @@ from tests.reporting import loaded_on
 from tests.test_exceptions_view import world  # noqa: F401 (world is a fixture)
 
 BACKEND, STEWARD, OWNER = dev_user_for("backend_team"), dev_user_for("data_steward"), dev_user_for("data_owner")
+MANAGER = dev_user_for("exception_manager")  # phase 7.26: assign, move, severity and reopen are the exception manager's
 SETTINGS = Settings(_env_file=None)
 LOOKUP = DevIdentity().get_user
 
@@ -64,13 +65,13 @@ def failing_source(world, days=(3, 4, 5), rule="r") -> Raised:
     return done
 
 
-def step(world, defect, to, *, user=STEWARD, **kw):
+def step(world, defect, to, *, user=MANAGER, **kw):
     return move_defect(world.session, user=user, defect_id=defect.id, to=to, note=kw.pop("note", None),
                        notifier=InAppNotifier(world.session), **kw)
 
 
 def walk(world, defect, upto):
-    assign_defect(world.session, user=OWNER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP,
+    assign_defect(world.session, user=MANAGER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP,
                   notifier=InAppNotifier(world.session))
     for to in ("in_progress", "fixed", "verified", "closed"):
         if upto == "assigned":
@@ -111,7 +112,7 @@ def test_changing_the_severity_changes_the_due_date_and_a_closed_defect_is_never
     defect = manual(world, severity="low").defect
     later = defect.created_at + timedelta(days=5)
     assert not {r.id: r for r in listed(world, now=later).defects}[defect.id].overdue
-    set_defect_severity(world.session, user=OWNER, defect_id=defect.id, severity="high")
+    set_defect_severity(world.session, user=MANAGER, defect_id=defect.id, severity="high")
     assert {r.id: r for r in listed(world, now=later).defects}[defect.id].overdue
     step(world, defect, "rejected", note="not a defect")
     assert not {r.id: r for r in listed(world, now=later).defects}[defect.id].overdue
@@ -131,7 +132,7 @@ def test_filters_by_status_severity_feed_assignee_source_and_age(world):
     a = manual(world, title="a", severity="high").defect
     b = manual(world, title="b", severity="low", feed=False).defect
     c = failing_source(world).defect
-    assign_defect(world.session, user=OWNER, defect_id=a.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(world.session))
+    assign_defect(world.session, user=MANAGER, defect_id=a.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(world.session))
     step(world, b, "rejected", note="no")
 
     def ids(**kw):
@@ -192,13 +193,13 @@ def test_a_page_is_25_rows_newest_first(world):
 
 def test_the_detail_has_the_evidence_the_timeline_and_the_moves_open_to_it(world):
     defect = failing_source(world).defect
-    assign_defect(world.session, user=OWNER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(world.session))
+    assign_defect(world.session, user=MANAGER, defect_id=defect.id, assignee=STEWARD.id, lookup=LOOKUP, notifier=InAppNotifier(world.session))
     comment_defect(world.session, user=STEWARD, defect_id=defect.id, note="Looking at it.")
     found = defect_detail(world.session, defect.id, settings=SETTINGS)
     assert isinstance(found, DefectFound)
     assert found.defect.status == "assigned" and found.description == "It fails."
     assert found.evidence["consecutive_loads"] == 3 and found.evidence["rule_key"] == "r"
-    assert [(e.event, e.actor) for e in found.events] == [("raised", BACKEND.id), ("assigned", OWNER.id), ("status", OWNER.id),
+    assert [(e.event, e.actor) for e in found.events] == [("raised", BACKEND.id), ("assigned", MANAGER.id), ("status", MANAGER.id),
                                                           ("comment", STEWARD.id)]
     assert found.allowed_moves == ["in_progress", "rejected", "duplicate", "wont_fix"]
     assert found.events[-1].note == "Looking at it." and found.duplicate_of is None
@@ -277,7 +278,7 @@ def test_after_a_reopening_only_the_loads_received_after_it_count(world):
     walk(world, defect, "fixed")
     loaded_on(world.session, world.feed, world.live.id, raised_at + timedelta(microseconds=1), flags={})  # after the raise
     assert row_of(world, defect).next_load_passed is not None
-    reopen_defect(world.session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(world.session))
+    reopen_defect(world.session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(world.session))
     for to in ("assigned", "in_progress", "fixed"):  # the assignee is still there
         step(world, defect, to)
     assert row_of(world, defect).next_load_passed is None  # that load was received before the reopening
@@ -340,7 +341,7 @@ def test_reopening_a_recurred_defect_makes_it_open_and_no_longer_recurred(world)
     walk(world, defect, "closed")
     loaded_on(world.session, world.feed, world.live.id, soon(1), flags={"r": 3})
     assert row_of(world, defect).recurred is True
-    reopen_defect(world.session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(world.session))
+    reopen_defect(world.session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(world.session))
     assert (row_of(world, defect).status, row_of(world, defect).recurred) == ("open", False)
 
 

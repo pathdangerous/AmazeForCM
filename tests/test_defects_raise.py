@@ -37,6 +37,7 @@ from tests.test_exception_manager import approve
 from tests.test_exceptions_view import deliver, world  # noqa: F401 (world is a fixture)
 
 STEWARD, OWNER, BACKEND = dev_user_for("data_steward"), dev_user_for("data_owner"), dev_user_for("backend_team")
+MANAGER = dev_user_for("exception_manager")  # phase 7.26: moving a defect is the exception manager's
 SETTINGS = Settings(_env_file=None)
 
 
@@ -81,10 +82,10 @@ def test_an_exception_group_is_raised_with_its_rows_and_samples_as_evidence(worl
 def test_a_group_referred_to_the_provider_is_raised_with_the_referral(world, agent):
     held = a_held_load_with_three_kinds_of_group(world)
     propose(world, agent, held.id)
-    approve(world, held.id, [VOLUME_RULE], STEWARD)  # the volume group is a referral
+    approve(world, held.id, [VOLUME_RULE], MANAGER)  # the volume group is a referral
     done = raised_ok(world, "provider_referral", f"{world.feed}|{VOLUME_RULE}|9")
     ev = raised_event(world, done.defect).detail["evidence"]
-    assert (ev["rule_key"], ev["pattern"], ev["decided_by"]) == (VOLUME_RULE, "9", STEWARD.id) and ev["reason"]
+    assert (ev["rule_key"], ev["pattern"], ev["decided_by"]) == (VOLUME_RULE, "9", MANAGER.id) and ev["reason"]
     assert done.defect.rule_key == VOLUME_RULE
 
 
@@ -280,7 +281,7 @@ def test_a_source_may_be_raised_again_once_its_defect_is_closed(world):
 
     held = a_held_load_with_three_kinds_of_group(world)
     first = raised_ok(world, "held_load", str(held.id))
-    move_defect(world.session, user=BACKEND, defect_id=first.defect.id, to="rejected", note="not ours", notifier=InAppNotifier(world.session))
+    move_defect(world.session, user=MANAGER, defect_id=first.defect.id, to="rejected", note="not ours", notifier=InAppNotifier(world.session))
     second = raised_ok(world, "held_load", str(held.id))
     assert second.defect.id != first.defect.id and second.defect.number != first.defect.number
 

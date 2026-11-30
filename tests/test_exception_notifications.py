@@ -53,6 +53,47 @@ def test_a_waiver_waiting_for_the_owner_tells_them_and_resolutions_tell_them_by_
     assert "1 group" in last.body and "1 by agent proposal" in last.body
 
 
+MANAGERS = ["dev-exceptions"]  # phase 7.26: every holder of exception_manager
+
+
+def test_the_waiver_notice_to_the_owner_names_both_roles(world, agent):
+    held = a_held_load_with_three_kinds_of_group(world)
+    propose(world, agent, held.id)
+    groups = {g.rule_key: g for g in load_exceptions(world.session, held.id).groups}
+    decide_exception_fixes(world.session, load_id=held.id, user=STEWARD, decision="approved",
+                           notifier=InAppNotifier(world.session), group_keys=[groups[NEGATIVE_RULE].group_key])
+    [waits] = told(world, "Waivers wait")
+    assert "as the data owner" in waits.body and "exception manager" in waits.body
+
+
+def test_the_exception_manager_is_told_when_the_owner_decides_a_waiver_and_not_for_their_own_step(world, agent):
+    held = a_held_load_with_three_kinds_of_group(world)
+    propose(world, agent, held.id)
+    notifier = InAppNotifier(world.session)
+    key = {g.rule_key: g for g in load_exceptions(world.session, held.id).groups}[NEGATIVE_RULE].group_key
+    decide_exception_fixes(world.session, load_id=held.id, user=STEWARD, decision="approved", notifier=notifier,
+                           group_keys=[key], managers=MANAGERS)
+    assert told(world, "Waiver decided") == []  # the exception manager's own step tells nobody
+    decide_exception_fixes(world.session, load_id=held.id, user=OWNER, decision="approved", notifier=notifier,
+                           group_keys=[key], managers=MANAGERS)
+    [decided] = told(world, "Waiver decided")
+    assert decided.recipient == "dev-exceptions" and decided.link == f"#/feed/{held.feed_id}"
+    assert "approved" in decided.body and "data owner" in decided.body and "rerun" in decided.body.lower()
+
+
+def test_the_exception_manager_is_told_when_the_owner_rejects_a_waiver(world, agent):
+    held = a_held_load_with_three_kinds_of_group(world)
+    propose(world, agent, held.id)
+    notifier = InAppNotifier(world.session)
+    key = {g.rule_key: g for g in load_exceptions(world.session, held.id).groups}[NEGATIVE_RULE].group_key
+    decide_exception_fixes(world.session, load_id=held.id, user=STEWARD, decision="approved", notifier=notifier,
+                           group_keys=[key], managers=MANAGERS)
+    decide_exception_fixes(world.session, load_id=held.id, user=OWNER, decision="rejected", note="Not a real value.",
+                           notifier=notifier, group_keys=[key], managers=MANAGERS)
+    [decided] = told(world, "Waiver decided")
+    assert decided.recipient == "dev-exceptions" and "rejected" in decided.body and "Not a real value." in decided.body
+
+
 def test_a_fix_added_by_hand_is_counted_by_hand(world):
     held = a_held_load_with_three_kinds_of_group(world)
     key = group_of(world, held.id, NEGATIVE_RULE).group_key

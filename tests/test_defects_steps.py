@@ -36,6 +36,7 @@ from tests.conftest import dev_user_for
 from tests.test_exceptions_view import world  # noqa: F401 (world is a fixture)
 
 STEWARD, OWNER, BACKEND = dev_user_for("data_steward"), dev_user_for("data_owner"), dev_user_for("backend_team")
+MANAGER = dev_user_for("exception_manager")  # phase 7.26: assign, move, severity and reopen are the exception manager's
 LOOKUP = DevIdentity().get_user
 
 
@@ -51,12 +52,12 @@ def notes(world, person) -> list[str]:
     return [n.subject for n in NotificationRepository(world.session).list_for(person)]
 
 
-def assign(world, defect, to=STEWARD.id, user=OWNER):
+def assign(world, defect, to=STEWARD.id, user=MANAGER):
     return assign_defect(world.session, user=user, defect_id=defect.id, assignee=to, lookup=LOOKUP,
                          notifier=InAppNotifier(world.session))
 
 
-def move(world, defect, to, *, user=STEWARD, note=None, duplicate_of=None):
+def move(world, defect, to, *, user=MANAGER, note=None, duplicate_of=None):
     return move_defect(world.session, user=user, defect_id=defect.id, to=to, note=note, duplicate_of=duplicate_of,
                        notifier=InAppNotifier(world.session))
 
@@ -158,8 +159,8 @@ def test_an_unknown_defect_is_a_typed_outcome(world):
     ghost = type("G", (), {"id": uuid.uuid4()})
     for result in (move(world, ghost, "rejected"), assign(world, ghost),
                    comment_defect(world.session, user=OWNER, defect_id=ghost.id, note="hi"),
-                   set_defect_severity(world.session, user=OWNER, defect_id=ghost.id, severity="high"),
-                   reopen_defect(world.session, user=OWNER, defect_id=ghost.id, notifier=InAppNotifier(world.session))):
+                   set_defect_severity(world.session, user=MANAGER, defect_id=ghost.id, severity="high"),
+                   reopen_defect(world.session, user=MANAGER, defect_id=ghost.id, notifier=InAppNotifier(world.session))):
         assert isinstance(result, DefectNotFoundResult)
 
 
@@ -188,11 +189,11 @@ def test_a_blank_comment_is_a_refused_input(world):
 
 def test_the_severity_is_changed_by_an_event_and_the_old_one_stays_in_the_timeline(world):
     defect = make(world, severity="low").defect
-    done = changed(set_defect_severity(world.session, user=OWNER, defect_id=defect.id, severity="critical", note="trading is stopped"))
+    done = changed(set_defect_severity(world.session, user=MANAGER, defect_id=defect.id, severity="critical", note="trading is stopped"))
     assert done.defect.severity == "critical"
     event = DefectRepository(world.session).events(defect.id)[-1]
     assert (event.event, event.from_value, event.to_value, event.note) == ("severity", "low", "critical", "trading is stopped")
-    changed(set_defect_severity(world.session, user=OWNER, defect_id=defect.id, severity="critical"))  # the same one: no new event
+    changed(set_defect_severity(world.session, user=MANAGER, defect_id=defect.id, severity="critical"))  # the same one: no new event
     assert [e.event for e in DefectRepository(world.session).events(defect.id)].count("severity") == 1
 
 
@@ -200,7 +201,7 @@ def test_assigning_or_changing_the_severity_of_a_terminal_defect_is_defect_is_te
     defect = make(world).defect
     changed(move(world, defect, "rejected", note="no"))
     assert isinstance(assign(world, defect), DefectIsTerminal)
-    result = set_defect_severity(world.session, user=OWNER, defect_id=defect.id, severity="high")
+    result = set_defect_severity(world.session, user=MANAGER, defect_id=defect.id, severity="high")
     assert isinstance(result, DefectIsTerminal) and result.status == "rejected"
 
 
@@ -208,7 +209,7 @@ def test_assigning_or_changing_the_severity_of_a_terminal_defect_is_defect_is_te
 def test_a_fixed_verified_or_closed_defect_is_reopened_and_keeps_its_assignee(world, stop):
     defect = make(world).defect
     walk_to(world, defect, stop)
-    done = changed(reopen_defect(world.session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(world.session)))
+    done = changed(reopen_defect(world.session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(world.session)))
     assert (done.defect.status, done.defect.assignee) == ("open", STEWARD.id)
     event = DefectRepository(world.session).events(defect.id)[-1]
     assert (event.event, event.from_value, event.to_value) == ("reopened", stop, "open")
@@ -221,7 +222,7 @@ def test_any_other_defect_is_not_reopenable(world, stop):
         walk_to(world, defect, stop)
     elif stop != "open":
         changed(move(world, defect, stop, note="why"))
-    result = reopen_defect(world.session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(world.session))
+    result = reopen_defect(world.session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(world.session))
     assert isinstance(result, NotReopenable) and result.status == stop
 
 
@@ -239,7 +240,7 @@ def test_a_closed_defect_cannot_be_reopened_while_another_is_open_on_its_source(
     walk_to(world, old, "closed")
     new = raise_held()
     assert isinstance(new, Raised)
-    result = reopen_defect(world.session, user=OWNER, defect_id=old.id, notifier=notifier)
+    result = reopen_defect(world.session, user=MANAGER, defect_id=old.id, notifier=notifier)
     assert isinstance(result, AlreadyOpen) and result.number == new.defect.number
     assert status(world, old) == "closed"
 
@@ -250,36 +251,36 @@ def test_a_closed_defect_cannot_be_reopened_while_another_is_open_on_its_source(
 def test_assigning_tells_the_assignee_and_the_owner_not_the_person_who_assigned(world):
     defect = make(world, user=BACKEND).defect
     owner = defect.owner
-    before = {p: len(notes(world, p)) for p in (STEWARD.id, owner, BACKEND.id)}
-    done = changed(assign(world, defect, STEWARD.id, user=BACKEND))
-    assert sorted(done.told) == sorted({STEWARD.id, owner} - {BACKEND.id})
+    before = {p: len(notes(world, p)) for p in (STEWARD.id, owner, MANAGER.id)}
+    done = changed(assign(world, defect, STEWARD.id, user=MANAGER))
+    assert sorted(done.told) == sorted({STEWARD.id, owner} - {MANAGER.id})
     assert len(notes(world, STEWARD.id)) == before[STEWARD.id] + 1
     assert any(s.startswith(f"{defect.number} assigned to") for s in notes(world, STEWARD.id))
-    assert len(notes(world, BACKEND.id)) == before[BACKEND.id]
+    assert len(notes(world, MANAGER.id)) == before[MANAGER.id]
 
 
 def test_one_person_who_is_both_owner_and_assignee_is_told_once(world):
     defect = make(world, user=BACKEND).defect
     assert defect.owner == OWNER.id
     before = len(notes(world, OWNER.id))
-    changed(assign(world, defect, OWNER.id, user=BACKEND))
+    changed(assign(world, defect, OWNER.id, user=MANAGER))
     assert len(notes(world, OWNER.id)) == before + 1
 
 
 def test_a_status_change_tells_the_assignee_and_the_owner_but_not_the_person_who_made_it(world):
     defect = make(world).defect
-    changed(assign(world, defect, STEWARD.id, user=BACKEND))
-    before = {p: len(notes(world, p)) for p in (STEWARD.id, OWNER.id)}
-    done = changed(move(world, defect, "in_progress", user=STEWARD))
+    changed(assign(world, defect, MANAGER.id, user=MANAGER))
+    before = {p: len(notes(world, p)) for p in (MANAGER.id, OWNER.id)}
+    done = changed(move(world, defect, "in_progress", user=MANAGER))
     assert done.told == [OWNER.id]
-    assert len(notes(world, OWNER.id)) == before[OWNER.id] + 1 and len(notes(world, STEWARD.id)) == before[STEWARD.id]
+    assert len(notes(world, OWNER.id)) == before[OWNER.id] + 1 and len(notes(world, MANAGER.id)) == before[MANAGER.id]
     assert any(s == f"{defect.number} is now in progress" for s in notes(world, OWNER.id))
 
 
 def test_a_refused_move_writes_no_event_and_no_notice(world):
     defect = make(world).defect
     before = len(notes(world, OWNER.id))
-    assert isinstance(move(world, defect, "closed", user=STEWARD), MoveNotAllowed)
+    assert isinstance(move(world, defect, "closed"), MoveNotAllowed)
     assert len(notes(world, OWNER.id)) == before
     assert [e.event for e in DefectRepository(world.session).events(defect.id)] == ["raised"]
 
@@ -293,6 +294,6 @@ def test_the_lock_a_step_takes_is_the_source_then_the_defect(world, monkeypatch)
     defect = make(world).defect
     order.clear()
     walk_to(world, defect, "closed")
-    changed(reopen_defect(world.session, user=OWNER, defect_id=defect.id, notifier=InAppNotifier(world.session)))
+    changed(reopen_defect(world.session, user=MANAGER, defect_id=defect.id, notifier=InAppNotifier(world.session)))
     assert order[-2:] == ["source", "defect"]  # the reopen: the source lock, then the defect lock
     assert all(taken == "defect" for taken in order[:-2])  # every other step takes the defect lock only

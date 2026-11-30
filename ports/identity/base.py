@@ -15,6 +15,7 @@ Role = Literal[
     "checker",
     "glossary_owner",
     "operations",
+    "exception_manager",  # phase 7.26: exception fixes, reruns and defect handling
 ]
 ROLES: tuple[str, ...] = get_args(Role)
 CONSUMER_ROLES = frozenset({"requester"})  # end users see consumer-ui; every other role uses backend-ui

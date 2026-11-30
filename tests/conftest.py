@@ -261,7 +261,7 @@ def dev_user_for(role: str):
     """The seeded dev user who holds this role (dev-data-steward for data_steward, and so on)."""
     from ports.identity.dev import DevIdentity
 
-    user = DevIdentity().get_user("dev-" + role.replace("_", "-"))
+    user = DevIdentity().get_user("dev-exceptions" if role == "exception_manager" else "dev-" + role.replace("_", "-"))
     assert user is not None and role in user.roles, role
     return user
 

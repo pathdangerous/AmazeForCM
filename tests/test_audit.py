@@ -42,11 +42,11 @@ def test_every_decision_and_every_rerun_of_the_month_is_a_row_in_time_order(worl
     assert [r.at for r in rows] == sorted(r.at for r in rows)
     mine = [r for r in decisions if r.item == "exception_fix"]
     assert [(r.who, r.role, r.decision, r.waiver, r.by, r.feed_code) for r in mine] == [
-        ("dev-data-steward", "data_steward", "approved", True, "manual", "syn_exceptions"),
+        ("dev-exceptions", "exception_manager", "approved", True, "manual", "syn_exceptions"),
         ("dev-data-owner", "data_owner", "approved", True, "manual", "syn_exceptions")]
     [again] = [r for r in rows if r.kind == "rerun"]
     assert (again.who, again.decision, again.note, again.rerun_of, again.feed_code) == (
-        "dev-data-steward", "started", "Both approved.", held.id, "syn_exceptions")
+        "dev-exceptions", "started", "Both approved.", held.id, "syn_exceptions")
     assert again.code_version == 1  # the code version its go-live pinned
 
 
@@ -56,7 +56,7 @@ def test_the_code_version_in_force_and_who_made_the_item_are_shown(world, agent)
     groups = {g.rule_key: g for g in load_exceptions(world.session, held.id).groups}
     decide_exception_fixes(world.session, load_id=held.id, user=STEWARD, decision="approved",
                            group_keys=[g.group_key for g in groups.values()])
-    steward = [r for r in rows_of(world.session, person="dev-data-steward") if r.item in ("exception_fix", "transformation")
+    steward = [r for r in rows_of(world.session, person="dev-exceptions") if r.item in ("exception_fix", "transformation")
                and r.note is None]
     assert {r.by for r in steward} == {"agent"} and {r.agent for r in steward} == {"ExceptionFixAgent"}
     assert any(r.waiver for r in steward) and not all(r.waiver for r in steward)

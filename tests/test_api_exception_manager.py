@@ -12,7 +12,7 @@ from tests.test_exception_fixes import NEGATIVE_RULE
 from tests.test_exceptions_view import world  # noqa: F401 (world is a fixture)
 
 pytestmark = pytest.mark.anyio
-STEWARD, OWNER, REQUESTER = ({"X-Dev-User": u} for u in ("dev-data-steward", "dev-data-owner", "dev-requester"))
+STEWARD, OWNER, REQUESTER = ({"X-Dev-User": u} for u in ("dev-exceptions", "dev-data-owner", "dev-requester"))  # 7.26: STEWARD is the exception manager
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ async def test_the_list_is_open_to_a_backend_role_and_not_to_a_requester(world, 
     assert body["outcome"] == "exceptions_found" and body["page"] == 1 and body["total"] == 3
     group = next(g for g in body["groups"] if g["rule_key"] == NEGATIVE_RULE)
     assert group["load_id"] == str(held.id) and group["feed_code"] == "syn_exceptions" and group["status"] == "open"
-    assert group["rows_flagged"] == 1 and group["age_days"] == 0 and group["next_role"] == "data_steward"
+    assert group["rows_flagged"] == 1 and group["age_days"] == 0 and group["next_role"] == "exception_manager"
     assert group["samples"] and group["fix"] is None and group["decisions"] == [] and group["consumers"] == 0
     assert body["counts"]["by_status"]["open"] == 3 and body["counts"]["by_feed"][0]["feed_code"] == "syn_exceptions"
 
@@ -58,7 +58,7 @@ async def test_an_owner_step_cannot_be_skipped_through_the_pages_own_endpoints(w
     await client.post(f"/api/amaze/loads/{held.id}/exceptions/propose", headers=STEWARD)
     groups = (await client.get("/api/amaze/exceptions", headers=STEWARD)).json()["groups"]
     waive = next(g for g in groups if g["rule_key"] == NEGATIVE_RULE)
-    assert (waive["status"], waive["next_role"]) == ("fix_proposed", "data_steward")
+    assert (waive["status"], waive["next_role"]) == ("fix_proposed", "exception_manager")
     decide = f"/api/amaze/loads/{held.id}/exceptions/decision"
     first = await client.post(decide, headers=STEWARD, json={"group_keys": [waive["group_key"]], "decision": "approved"})
     assert first.status_code == 200, first.text

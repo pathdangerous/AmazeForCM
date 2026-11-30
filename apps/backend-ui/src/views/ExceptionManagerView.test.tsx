@@ -30,7 +30,7 @@ const THREE = [
   group({ load_id: "l2", feed_id: "f2", feed_code: "BEST_FX", group_key: "g2", rows_flagged: 1 }),
   group({ group_key: "g3", status: "fix_proposed", fix: fix() }),
 ];
-const STEWARD = ["data_steward"];
+const STEWARD = ["exception_manager"]; // phase 7.26: the first step of a fix, and the rerun, are the exception manager's
 const posted = (stub: ReturnType<typeof stubFetch>, suffix: string) =>
   stub.mock.calls.filter(([u, i]) => String(u).endsWith(suffix) && i?.method === "POST");
 
@@ -305,7 +305,13 @@ test("each action is for the roles that may take it; the buttons are never the c
   show([]);
   await screen.findByTestId("manager-group-l1-g1");
   expect(screen.queryByRole("button", { name: /Propose fixes|Approve selected fixes|Rerun held load/ })).toBeNull();
-  expect(screen.getByTestId("manager-read-only").textContent).toContain("data steward");
+  expect(screen.getByTestId("manager-read-only").textContent).toContain("exception manager");
+  cleanup();
+  vi.unstubAllGlobals();
+  show(["data_steward", "backend_team"]); // Olive onboards: she reads the exceptions and may not act on them
+  await screen.findByTestId("manager-group-l1-g1");
+  expect(screen.queryByRole("button", { name: /Propose fixes|Approve selected fixes|Rerun held load/ })).toBeNull();
+  expect(screen.getByTestId("manager-read-only").textContent).toContain("exception manager");
 });
 
 test("the typed answers without a list are said in words", async () => {

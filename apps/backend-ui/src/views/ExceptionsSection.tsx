@@ -13,7 +13,9 @@ import RaiseDefect from "./RaiseDefect";
 // per group (Propose fixes), or a data steward adds one by hand; people decide each (no data changes until they do).
 
 const ACTION: Record<string, string> = { waive: "Waive", refer: "Refer to the provider", transformation: "Transformation" };
-const ROLE: Record<string, string> = { data_steward: "the data steward", data_owner: "the data owner" };
+const ROLE: Record<string, string> = {
+  exception_manager: "the exception manager", data_steward: "the data steward", data_owner: "the data owner",
+};
 
 export function sample(values: Record<string, unknown>, elements: string[]): string {
   const keys = elements.length > 0 ? elements : Object.keys(values);
@@ -78,7 +80,7 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
   const [note, setNote] = useState("");
   const [why, setWhy] = useState("");
   const [rerun, setRerun] = useState<RerunResult | null>(null);
-  const steward = roles.includes("data_steward");
+  const steward = roles.includes("exception_manager"); // phase 7.26: propose, add and rerun are the exception manager's
   const decider = steward || roles.includes("data_owner");
 
   useEffect(() => {
@@ -126,6 +128,9 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
             {view.exceptions} exceptions in {view.flagged_rows} of {view.rows} rows, {view.total_groups} groups.{" "}
             {view.can_fix ? "The load is held: each group can take a fix." : "The load is not held: shown for information only."}
           </Text>
+          {view.can_fix && !steward && (
+            <Text size="sm" className="muted" mt="xs" data-testid="exceptions-read-only">
+              Proposing, adding and rerunning is for the exception manager; the data owner decides a waiver after the exception manager.</Text>)}
           {view.can_fix && steward && (
             <Group gap="sm" mt="xs">
               <Button disabled={busy} onClick={() => void act(async () => {

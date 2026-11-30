@@ -14,7 +14,8 @@ from tests.test_exception_fixes import NEGATIVE_RULE, a_held_load_with_three_kin
 from tests.test_exceptions_view import world  # noqa: F401 (world is a fixture)
 
 pytestmark = pytest.mark.anyio
-STEWARD, OWNER = {"X-Dev-User": "dev-data-steward"}, {"X-Dev-User": "dev-data-owner"}
+# Phase 7.26: the first step is the exception manager's (dev-exceptions); the name STEWARD is phase 7.14's.
+STEWARD, OWNER = {"X-Dev-User": "dev-exceptions"}, {"X-Dev-User": "dev-data-owner"}
 
 
 def held_and_committed(world):
@@ -141,7 +142,7 @@ async def test_a_bulk_decision_commits_the_decisions(own_schema, tmp_path):
     assert committed(own_schema, "SELECT action FROM exception_resolutions ORDER BY action") == [("referred",)]
     assert committed(own_schema, "SELECT count(*) FROM transformations") == [(1,)]
     assert committed(own_schema, "SELECT count(*) FROM approvals a JOIN proposals p ON p.id = a.proposal_id "
-                                 "WHERE a.decided_by = 'dev-data-steward' AND a.decision = 'approved' "
+                                 "WHERE a.decided_by = 'dev-exceptions' AND a.decision = 'approved' "
                                  "AND (p.kind = 'exception_fix' OR p.payload ? 'exception_group')") == [(3,)]
 
 
@@ -188,4 +189,4 @@ async def test_a_manual_fix_commits_the_proposal(own_schema, tmp_path):
                                      json={"group_key": group["group_key"], "action": "refer", "reason": "Ask them."})
         assert response.status_code == 200, response.text
     assert committed(own_schema, "SELECT origin, author, payload->>'action' FROM proposals WHERE kind = 'exception_fix'") == [
-        ("manual", "dev-data-steward", "refer")]
+        ("manual", "dev-exceptions", "refer")]

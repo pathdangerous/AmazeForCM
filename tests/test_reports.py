@@ -153,12 +153,12 @@ def test_fixes_waivers_reruns_and_decisions_are_counted_from_the_tables(world):
     assert (numbers.waivers, numbers.reruns.released, numbers.reruns.still_held) == (1, 1, 0)
     assert (numbers.exceptions.resolved_by_hand, numbers.exceptions.resolved_by_agent) == (1, 0)
     assert numbers.exceptions.open_now == 0
-    steward = numbers_of(world.session, "dev-data-steward", "data_steward", today_period())
+    steward = numbers_of(world.session, "dev-exceptions", "data_steward", today_period())  # 7.26: the person who decides fixes
     [(approved, rejected)] = sql(world.session,
         "SELECT count(*) FILTER (WHERE decision = 'approved'), count(*) FILTER (WHERE decision = 'rejected') FROM approvals "
-        "WHERE decided_by = 'dev-data-steward' AND created_at >= :s AND created_at < :e",
+        "WHERE decided_by = 'dev-exceptions' AND created_at >= :s AND created_at < :e",
         s=today_period().start, e=today_period().end)
-    assert (steward.decisions.approved, steward.decisions.rejected) == (approved, rejected) and approved >= 2
+    assert (steward.decisions.approved, steward.decisions.rejected) == (approved, rejected) and approved >= 1  # 7.26: only the fix's first step; the rule approvals were the steward's
     assert steward.decisions.by_kind["exception_fix"] == 1
     assert numbers.decisions is None  # an owner's report has no decisions block
 

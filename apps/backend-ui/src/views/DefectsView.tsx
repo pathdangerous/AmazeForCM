@@ -8,11 +8,11 @@ import SuggestedDefects from "./SuggestedDefects";
 // Phase 7.25: Govern -> Defects (plan docs/plans/phase-7.25.md). Every data defect, recorded once, with its evidence, owner,
 // assignee and lifecycle: the list with its filters, chips and SLA; New defect (by hand); the Suggested block (found by code); and,
 // at #/defects/<id>, one defect with its timeline and the moves the database allows.
-export default function DefectsView({ devUser, people, defectId }: {
-  devUser: string; people: Record<string, string>; defectId: string | null;
+export default function DefectsView({ devUser, people, defectId, roles = [] }: {
+  devUser: string; people: Record<string, string>; defectId: string | null; roles?: string[];
 }) {
   const [refresh, setRefresh] = useState(0); // bumped when a defect is raised, so the list reads again
-  if (defectId) return <DefectDetail id={defectId} devUser={devUser} people={people} />;
+  if (defectId) return <DefectDetail id={defectId} devUser={devUser} people={people} roles={roles} />;
   return (
     <div data-testid="defects-view">
       <Group justify="space-between" align="start" mb="xs">
