@@ -330,6 +330,23 @@ sections, fills with words in `theme.ts`). T5 menu, Operations overview links, `
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.24.
   Push `phase-7.24`; do not merge. No migration.
 
+## Phase 7.25 — The defect repository
+
+Plan: `docs/plans/phase-7.25.md`. Owner ask: every data defect recorded once, with its evidence, owner, assignee and lifecycle, so
+recurring problems are tracked to closure; built in Amaze, no external tool. T1 migration 0042 (`defects`, `defect_events`,
+`defect_dismissals`, the `defect_current` view and the lifecycle guard; append-only, outliving a deleted feed). T2 raise a defect
+from an exception group, a drift finding, a held or failed load, a failed pipeline run, a missing or late delivery, a referred
+group, a recurring pattern or by hand; evidence copied at raise time; severity default from the 7.23 impact; one open defect per
+source (`already_open`). T3 `DefectDrafterAgent` (A1, read only: drafts the title and description; a person presses Raise). T4
+suggested defects by code, with Raise or Dismiss. T5 Govern -> Defects (filters, counts, SLA and overdue, detail with timeline,
+assign, move, link duplicate, reopen; "Next load passed: verify?" and "Recurred"). T6 notices, Monitoring, Operations overview, the
+audit view and reports, the feed page's Defects tab, demo story and docs.
+
+- Rules: no defect is raised by an agent; the one new model call is the drafter, logged like every call; no guard is loosened.
+- Out of scope: role limits on who may act, a second person to verify, editing the SLA in the UI, email, attachments, bulk raise.
+- **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.25.
+  Push `phase-7.25`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0042).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
