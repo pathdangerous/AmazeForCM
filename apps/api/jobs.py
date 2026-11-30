@@ -441,8 +441,8 @@ REPORT_JOB_ID = "reports"
 
 @dataclass
 class ReportJob:
-    """Phase 7.15, T3 (plan, 2.3). Once a day (REPORT_HOUR, UTC): yesterday's daily report for every data owner and data
-    steward, and on the 1st last month's monthly report. A report that exists is skipped; each subject is told through the
+    """Phase 7.15, T3 (plan, 2.3). Once a day (REPORT_HOUR, UTC): yesterday's daily report for every data owner, data
+    steward and (phase 7.26) exception manager, and on the 1st last month's monthly report. A report that exists is skipped; each subject is told through the
     Notifier (in-app; email stays a stub); one subject's failure is logged and the others go on. The numbers are code's; the
     narrative (the agent, if any) is separate and never changes one."""
 
@@ -451,6 +451,7 @@ class ReportJob:
     stewards: Callable[[], Sequence[str]]
     agent_factory: Callable[[], object | None]  # a ReportSummariserAgent, or None: reports without a narrative
     settings: Settings | None = None
+    managers: Callable[[], Sequence[str]] = lambda: []  # phase 7.26: the people who hold exception_manager
 
     @classmethod
     def from_settings(cls, settings: Settings, identity: Identity) -> ReportJob:
@@ -466,7 +467,8 @@ class ReportJob:
             return ReportSummariserAgent(provider=get_llm_provider(settings), blob_store=get_blob_store(settings))
 
         return cls(session_factory=sessions, blob_store=get_blob_store(settings), agent_factory=agent, settings=settings,
-                   stewards=lambda: [u.id for u in identity.list_users() if "data_steward" in u.roles])
+                   stewards=lambda: [u.id for u in identity.list_users() if "data_steward" in u.roles],
+                   managers=lambda: [u.id for u in identity.list_users() if "exception_manager" in u.roles])
 
     def run(self, now: datetime | None = None) -> dict[str, str]:
         """Key `kind:subject:role` -> the outcome, or `error: ...`."""
@@ -476,7 +478,7 @@ class ReportJob:
             last = today - timedelta(days=1)
             periods.append(Period.monthly(last.year, last.month))
         with self.session_factory() as session:
-            people = subjects(session, stewards=self.stewards())
+            people = subjects(session, stewards=self.stewards(), managers=self.managers())
             session.commit()
         done: dict[str, str] = {}
         for period in periods:

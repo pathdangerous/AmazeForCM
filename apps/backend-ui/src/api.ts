@@ -225,7 +225,7 @@ export const getMonitoring = (day: string | null, devUser: string) =>
 
 // ---- phase 7.15: reports (numbers counted by code; the narrative is separate) and the audit view
 export type ReportRowT = { id: string; created_at: string; kind: "daily" | "monthly"; subject_id: string;
-  subject_role: "data_owner" | "data_steward"; period_start: string; period_end: string; version: number;
+  subject_role: "data_owner" | "data_steward" | "exception_manager"; period_start: string; period_end: string; version: number;
   narrative_status: "written" | "refused" | "none"; generated_by: string };
 export type PatternEvidence = { load_id: string; received_on: string; provider_date: string | null; flagged_rows: number };
 export type ReportPattern = { feed_id: string; feed_code: string; rule_key: string; dimension: "weekday" | "day_of_month" | "provider_date";

@@ -808,7 +808,7 @@ class ReportRow(Base):
     __table_args__ = (
         UniqueConstraint("kind", "subject_id", "subject_role", "period_start", "version"),
         CheckConstraint("kind IN ('daily', 'monthly')", name="kind"),
-        CheckConstraint("subject_role IN ('data_owner', 'data_steward')", name="subject_role"),
+        CheckConstraint("subject_role IN ('data_owner', 'data_steward', 'exception_manager')", name="subject_role"),
         CheckConstraint("length(btrim(subject_id)) > 0 AND length(btrim(generated_by)) > 0", name="named"),
         CheckConstraint("version >= 1", name="version"),
         CheckConstraint("jsonb_typeof(numbers) = 'object'", name="numbers"),

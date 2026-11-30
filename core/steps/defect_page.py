@@ -229,7 +229,7 @@ def defect_numbers(session: Session, *, subject_id: str, role: str, feed_ids: li
     feeds and the ones they own. Replayed from the events: nothing is stored."""
     repo = DefectRepository(session)
     mine = set(feed_ids)
-    scope = [d for d in repo.list_all() if role == "data_steward" or d.owner == subject_id or d.feed_id in mine]
+    scope = [d for d in repo.list_all() if role in ("data_steward", "exception_manager") or d.owner == subject_id or d.feed_id in mine]
     events = repo.events_of([d.id for d in scope])
     days = sla_days(settings)
     raised = closed = open_end = overdue_end = 0

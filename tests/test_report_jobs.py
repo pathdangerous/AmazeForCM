@@ -29,9 +29,9 @@ from tests.test_reports import at, feeds  # noqa: F401 (feeds is a fixture)
 STEWARDS = ["dev-data-steward"]
 
 
-def job(session_factory, tmp_path, *, agent: bool = True) -> ReportJob:
+def job(session_factory, tmp_path, *, agent: bool = True, managers=()) -> ReportJob:
     blobs = LocalBlobStore(tmp_path / "blob")
-    return ReportJob(session_factory=session_factory, blob_store=blobs, stewards=lambda: STEWARDS,
+    return ReportJob(session_factory=session_factory, blob_store=blobs, stewards=lambda: STEWARDS, managers=lambda: list(managers),
                      agent_factory=(lambda: ReportSummariserAgent(provider=MockProvider(), blob_store=blobs)) if agent
                      else (lambda: None), settings=Settings(_env_file=None))
 
@@ -62,6 +62,14 @@ def test_the_daily_job_makes_yesterdays_report_for_every_owner_and_steward(db_se
         ("daily", "dev-data-owner", "data_owner", "2026-11-02", 1), ("daily", "dev-data-steward", "data_steward", "2026-11-02", 1),
         ("daily", "dev-operator", "data_owner", "2026-11-02", 1)]
     assert set(done.values()) == {"report_written"} and len(done) == 3
+
+
+def test_the_daily_job_also_makes_each_exception_managers_report(db_session, at_work):  # phase 7.26
+    from dataclasses import replace
+
+    replace(at_work, managers=lambda: ["dev-exceptions"]).run(now=datetime(2026, 11, 3, 6, tzinfo=UTC))
+    assert ("daily", "dev-exceptions", "exception_manager", "2026-11-02", 1) in reports(db_session)
+    assert len(reports(db_session)) == 4
 
 
 def test_a_report_that_exists_is_not_made_again(db_session, at_work):

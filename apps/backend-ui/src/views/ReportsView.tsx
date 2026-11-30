@@ -166,6 +166,10 @@ function ReportDetail({ id, devUser, roles }: { id: string; devUser: string; rol
   );
 }
 
+type ReportRole = "data_owner" | "data_steward" | "exception_manager";
+const REPORT_ROLES: [ReportRole, string][] = [["data_owner", "data owner"], ["data_steward", "data steward"],
+  ["exception_manager", "exception manager"]];
+
 export default function ReportsView({ devUser, roles, reportId }: { devUser: string; roles: string[]; reportId: string | null }) {
   const [rows, setRows] = useState<ReportRowT[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,8 +181,9 @@ export default function ReportsView({ devUser, roles, reportId }: { devUser: str
   }, [devUser]);
   useEffect(() => { load(); }, [load]);
   if (reportId) return <ReportDetail id={reportId} devUser={devUser} roles={roles} />;
+  const mine = REPORT_ROLES.filter(([role]) => roles.includes(role)); // the reports of the roles this person holds
 
-  async function show(role: "data_owner" | "data_steward") {
+  async function show(role: ReportRole) {
     try {
       setPreview(await getReportPreview(role, devUser));
       setError(null);
@@ -187,7 +192,7 @@ export default function ReportsView({ devUser, roles, reportId }: { devUser: str
     }
   }
 
-  async function make(role: "data_owner" | "data_steward") {
+  async function make(role: ReportRole) {
     try {
       const r = await makeReport({ kind: "daily", period_start: yesterday(), role }, devUser);
       setMessage(`Yesterday's report was made: version ${r.result.version}.`);
@@ -201,18 +206,18 @@ export default function ReportsView({ devUser, roles, reportId }: { devUser: str
     <div data-testid="reports">
       <Title order={2}>Reports</Title>
       <Text className="muted">
-        A daily and a monthly report for each data owner and data steward, made every morning. Numbers are counted by code; a
-        narrative may sit beside them.
+        A daily and a monthly report for each data owner, data steward and exception manager, made every morning. Numbers are
+        counted by code; a narrative may sit beside them.
       </Text>
       {error && <Text role="alert" className="bad">{error}</Text>}
       {message && <Text>{message}</Text>}
       <Group gap="sm" my="sm">
-        {roles.includes("data_owner") && <Button variant="default" onClick={() => void make("data_owner")}>Make yesterday's report (data owner)</Button>}
-        {roles.includes("data_steward") && <Button variant="default" onClick={() => void make("data_steward")}>Make yesterday's report (data steward)</Button>}
+        {mine.map(([role, label]) => (
+          <Button key={role} variant="default" onClick={() => void make(role)}>Make yesterday's report ({label})</Button>))}
       </Group>
       <Group gap="sm" mb="sm">
-        {roles.includes("data_owner") && <Button variant="default" onClick={() => void show("data_owner")}>Preview today so far (data owner)</Button>}
-        {roles.includes("data_steward") && <Button variant="default" onClick={() => void show("data_steward")}>Preview today so far (data steward)</Button>}
+        {mine.map(([role, label]) => (
+          <Button key={role} variant="default" onClick={() => void show(role)}>Preview today so far ({label})</Button>))}
       </Group>
       {preview && (
         <div data-testid="report-preview" style={{ margin: "12px 0" }}>

@@ -147,6 +147,18 @@ test("New version asks the API for the same report again and shows its version",
   expect((await screen.findByTestId("report-made")).textContent).toContain("version 2");
 });
 
+test("an exception manager makes and previews a report of their own, in the role they decide as (7.26)", async () => {
+  const fetchStub = stubFetch({ [LIST]: [], "GET /api/amaze/reports/preview?role=exception_manager": numbers({ subject_role: "exception_manager" }),
+    "POST /api/amaze/reports": { result: { outcome: "report_written", report_id: "r9", version: 1 } } });
+  renderWithTheme(<ReportsView devUser="dev-exceptions" roles={["exception_manager", "operations"]} reportId={null} />);
+  expect(screen.queryByRole("button", { name: /\(data owner\)/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Preview today so far (exception manager)" }));
+  expect((await screen.findByTestId("report-preview")).textContent).toContain("Preview: not stored");
+  fireEvent.click(screen.getByRole("button", { name: "Make yesterday's report (exception manager)" }));
+  await waitFor(() => expect(fetchStub.mock.calls.some(([u, i]) => String(u).endsWith("/api/amaze/reports") && i?.method === "POST"
+    && String(i?.body).includes('"role":"exception_manager"'))).toBe(true));
+});
+
 test("Preview today so far shows the numbers marked as not stored and writes no report", async () => {
   const fetchStub = stubFetch({ [LIST]: [], "GET /api/amaze/reports/preview?role=data_owner": numbers() });
   renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={null} />);

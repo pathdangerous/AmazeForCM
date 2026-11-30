@@ -4,9 +4,11 @@ Read only; no model is called."""
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 
 from core.domain.report import Period
 from core.repositories.defects import DefectRepository
@@ -89,7 +91,33 @@ def test_open_defects_do_not_change_a_feeds_severity(db_session):
 
 
 def month_of(defect) -> str:
-    return f"{defect.created_at:%Y-%m}"
+    return f"{defect.created_at.astimezone(UTC):%Y-%m}"  # the audit's months are UTC; the session answers in the database's zone
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def test_month_of_is_the_utc_month_whatever_zone_the_database_answers_in():
+    # 01:19 IST on 1 December is 19:49 UTC on 30 November: the audit's month is UTC (month_bounds), so this is November
+    assert month_of(SimpleNamespace(created_at=datetime(2026, 12, 1, 1, 19, tzinfo=IST))) == "2026-11"
+    assert month_of(SimpleNamespace(created_at=datetime(2026, 12, 1, 5, 30, tzinfo=IST))) == "2026-12"  # exactly 00:00 UTC
+
+
+def _raised_at(session, feed: str, at: str) -> None:
+    defect = session.execute(text(
+        "INSERT INTO defects (title, source_kind, source_ref, severity, owner, created_by) "
+        "VALUES ('Boundary', 'manual', :ref, 'low', 'o', 'c') RETURNING id"), {"ref": f"manual|{at}"}).scalar_one()
+    session.execute(text("INSERT INTO defect_events (defect_id, event, to_value, actor, created_at) "
+                         "VALUES (:d, 'raised', 'open', 'c', CAST(:at AS timestamptz))"), {"d": defect, "at": at})
+
+
+def test_the_audit_month_is_a_utc_month_at_the_midnights_either_side_of_the_boundary(db_session):
+    _raised_at(db_session, "a", "2026-11-30T19:49:00+00:00")  # 01:19 IST on 1 December
+    _raised_at(db_session, "b", "2026-11-30T23:59:59+00:00")
+    _raised_at(db_session, "c", "2026-12-01T00:00:00+00:00")  # 05:30 IST: the first instant of December UTC
+    in_month = lambda month: sorted(r.at.astimezone(UTC).isoformat() for r in audit_rows(db_session, month=month) if r.kind == "defect")  # noqa: E731
+    assert in_month("2026-11") == ["2026-11-30T19:49:00+00:00", "2026-11-30T23:59:59+00:00"]
+    assert in_month("2026-12") == ["2026-12-01T00:00:00+00:00"]
 
 
 def test_every_decision_on_a_defect_is_an_audit_row_and_a_comment_is_not(db_session):

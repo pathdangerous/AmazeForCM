@@ -203,3 +203,25 @@ Built as designed, with these notes:
 - **Stories:** `operator_story` (three personas in the picker), `demo_story` (Olive onboards; Eden presses Load now and handles the
   version 2 hold, Monitoring, the Exception manager, fixes, the defect and the rerun; Olive approves the waiver's owner step from her
   bell; Riley sees the product and the notices), `poc_story` unchanged (four-eyes on, Opal).
+
+## Fixes after the owner's own full run (before merge)
+
+A run alone (`pytest -q -n 6`) gave 5 failed, 4538 passed. Root causes, each reproduced first:
+
+1. **`test_worker_isolation`** (`test_migrations.py`, my 0043 test): the query named a schema with `nspname =`. It now uses
+   `current_schema()::regnamespace`, as the other migration tests do.
+2. **`test_reports` (1,0 vs 0,0)**: two causes. (a) the report counted a steward's decisions by person only, with the role
+   unchecked, while the exception manager now decides fixes: a report is made **per `exception_manager` holder** (migration
+   **0044**, `ck_reports_subject_role` re-created; `subjects(managers=)`, `ReportJob.managers`; scope all feeds like a steward's;
+   `defect_numbers` too), and a decisions block counts the approvals made **in the report's own role** (`approvals.role`). (b) the
+   test's SQL bound plain dates, which PostgreSQL casts at the session's midnight (IST), while a report's window is UTC: the test
+   now binds UTC datetimes.
+3. **Three `test_defects_wiring` audit tests** (`audit_rows` returned no defect rows): not the code. The audit's months are UTC
+   calendar months (its docstring, `month_bounds()`, the Audit page), but the test helper `month_of()` formatted
+   `defect.created_at` in the database session's zone. At 01:19 IST on 1 December (19:49 UTC on 30 November) it asked for
+   December. The role list was not the cause. `month_of()` now converts to UTC. Pinned by a helper test and by an audit test with
+   events at 19:49 UTC, 23:59:59 UTC and 00:00:00 UTC either side of the boundary (the audit test passed before the fix: the code
+   was right).
+
+The report narrative prompt (`report_summariser.v1`) still names "a data owner or a data steward"; it is not edited (prompts are
+never edited) and the model receives `subject_role`. A v2 prompt is left for the phase that needs the wording.

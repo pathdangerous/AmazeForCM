@@ -98,6 +98,8 @@ def test_a_data_owner_sees_their_feeds_and_a_data_steward_all_of_them(db_session
     steward = numbers_of(db_session, "dev-data-steward", "data_steward")
     assert [f.feed_code for f in steward.feeds] == ["syn_report_mine", "syn_report_other"]
     assert steward.totals.loads == 3 and steward.totals.rows == 40
+    manager = numbers_of(db_session, "dev-exceptions", "exception_manager")  # 7.26: the exception manager sees them all too
+    assert [f.feed_code for f in manager.feeds] == ["syn_report_mine", "syn_report_other"] and manager.totals.loads == 3
 
 
 def test_a_day_with_nothing_is_a_report_of_zeros_not_a_missing_one(db_session, feeds):
@@ -144,6 +146,10 @@ def today_period():
     return Period.daily(datetime.now(UTC).date())
 
 
+def utc_midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+
 def test_fixes_waivers_reruns_and_decisions_are_counted_from_the_tables(world):
     volume_template(world)
     held = deliver(world, volume_csv(10, 2))
@@ -153,14 +159,25 @@ def test_fixes_waivers_reruns_and_decisions_are_counted_from_the_tables(world):
     assert (numbers.waivers, numbers.reruns.released, numbers.reruns.still_held) == (1, 1, 0)
     assert (numbers.exceptions.resolved_by_hand, numbers.exceptions.resolved_by_agent) == (1, 0)
     assert numbers.exceptions.open_now == 0
-    steward = numbers_of(world.session, "dev-exceptions", "data_steward", today_period())  # 7.26: the person who decides fixes
+    manager = numbers_of(world.session, "dev-exceptions", "exception_manager", today_period())  # 7.26: who decides fixes
     [(approved, rejected)] = sql(world.session,
         "SELECT count(*) FILTER (WHERE decision = 'approved'), count(*) FILTER (WHERE decision = 'rejected') FROM approvals "
-        "WHERE decided_by = 'dev-exceptions' AND created_at >= :s AND created_at < :e",
-        s=today_period().start, e=today_period().end)
-    assert (steward.decisions.approved, steward.decisions.rejected) == (approved, rejected) and approved >= 1  # 7.26: only the fix's first step; the rule approvals were the steward's
-    assert steward.decisions.by_kind["exception_fix"] == 1
+        "WHERE decided_by = 'dev-exceptions' AND role = 'exception_manager' AND created_at >= :s AND created_at < :e",
+        s=utc_midnight(today_period().start), e=utc_midnight(today_period().end))  # a bare date would be cast in the session's zone
+    assert (manager.decisions.approved, manager.decisions.rejected) == (approved, rejected) and approved >= 1
+    assert manager.decisions.by_kind["exception_fix"] == 1
     assert numbers.decisions is None  # an owner's report has no decisions block
+
+
+def test_decisions_are_counted_by_the_role_they_were_made_in(world):
+    """7.26: the same person's decisions as exception manager are in their exception manager report and not in a data
+    steward report of theirs (the audit rows say the role used)."""
+    volume_template(world)
+    held = deliver(world, volume_csv(10, 2))
+    waived(world, held.id, VOLUME_RULE)
+    as_steward = numbers_of(world.session, "dev-exceptions", "data_steward", today_period())
+    assert (as_steward.decisions.approved, as_steward.decisions.rejected, as_steward.decisions.by_kind) == (0, 0, {})
+    assert numbers_of(world.session, "dev-exceptions", "exception_manager", today_period()).decisions.approved >= 1
 
 
 def test_a_group_referred_twice_appears_once_in_the_report(world):
@@ -215,6 +232,12 @@ def test_who_gets_a_report_is_every_registered_owner_and_every_steward(db_sessio
     assert subjects(db_session, stewards=["dev-data-steward", "dev-operator"]) == [
         ("dev-data-owner", "data_owner"), ("dev-operator", "data_owner"),
         ("dev-data-steward", "data_steward"), ("dev-operator", "data_steward")]
+
+
+def test_every_exception_manager_gets_a_report_of_their_own(db_session, feeds):  # phase 7.26
+    assert subjects(db_session, stewards=["dev-data-steward"], managers=["dev-exceptions", "dev-exceptions"]) == [
+        ("dev-data-owner", "data_owner"), ("dev-operator", "data_owner"),
+        ("dev-data-steward", "data_steward"), ("dev-exceptions", "exception_manager")]
 
 
 # ---------------------------------------------------------------- the narrative never changes a number

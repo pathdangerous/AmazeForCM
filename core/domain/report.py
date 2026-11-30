@@ -19,7 +19,7 @@ from core.domain.common import NonBlank
 from core.domain.pattern import AlwaysFailing, ReferredGroup, RulePattern
 
 ReportKind = Literal["daily", "monthly"]
-SubjectRole = Literal["data_owner", "data_steward"]
+SubjectRole = Literal["data_owner", "data_steward", "exception_manager"]  # exception_manager: phase 7.26, migration 0044
 NarrativeStatus = Literal["written", "refused", "none"]
 
 

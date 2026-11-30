@@ -49,6 +49,13 @@ def test_only_the_next_version_of_a_report_is_taken(db_session):
     db_session.execute(text(INSERT), params(subject="dev-data-steward", role="data_steward"))  # so does another person
 
 
+def test_an_exception_manager_has_a_report_of_their_own_with_its_own_versions(db_session):  # migration 0044 (phase 7.26)
+    db_session.execute(text(INSERT), params(subject="dev-exceptions", role="exception_manager"))
+    db_session.execute(text(INSERT), params(subject="dev-exceptions", role="data_steward"))  # a second role: its own version 1
+    refused(db_session, "is 2, not 1", subject="dev-exceptions", role="exception_manager")
+    db_session.execute(text(INSERT), params(subject="dev-exceptions", role="exception_manager", version=2))
+
+
 def test_a_report_is_append_only(db_session):
     row = db_session.execute(text(INSERT), params()).scalar_one()
     for sql in ("UPDATE reports SET narrative = 'x' WHERE id = :i", "DELETE FROM reports WHERE id = :i"):

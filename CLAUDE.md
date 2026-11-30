@@ -279,7 +279,10 @@ Order of precedence when they disagree:
   dismissing and commenting stay open to every backend role. 0043 re-creates `ck_proposals_known_roles`, `ck_approvals_role`,
   `ck_product_grants_known_role` and `ck_proposals_exception_fix` (the old shapes stay valid); no trigger changed. The picker shows
   Operator, Exceptions, User with four-eyes off (every user, Eden too, with it on). The exception managers are told "Waiver decided"
-  when someone who is not one decides a fix step (`tell_managers()`). Never work around these checks.
+  when someone who is not one decides a fix step (`tell_managers()`). **Migration `0044`** re-creates `ck_reports_subject_role`: each
+  exception manager has a daily and a monthly report of their own (all feeds, like a steward's), and a steward's or exception
+  manager's decisions block counts the approvals made in that role (`approvals.role`). Audit months are UTC calendar months.
+  Never work around these checks.
 - Phase 7.25 (`docs/plans/phase-7.25.md`, migration `0042`): the defect repository. **No defect is ever raised by an agent**: the one
   new model call is the `DefectDrafterAgent` (A1, `approver_roles ()`, prompt `defect_drafter.v1`), which drafts a title and description
   from the code-made evidence and returns no proposal; a person presses Raise (`POST /api/amaze/defects/draft` writes only its logged

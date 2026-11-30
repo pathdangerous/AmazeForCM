@@ -55,22 +55,26 @@ def _start(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=UTC)
 
 
-def subjects(session: Session, *, stewards: Sequence[str]) -> list[tuple[str, SubjectRole]]:
+WHOLE_PORTFOLIO = ("data_steward", "exception_manager")  # their reports cover every registered feed, not the ones they own
+
+
+def subjects(session: Session, *, stewards: Sequence[str], managers: Sequence[str] = ()) -> list[tuple[str, SubjectRole]]:
     """Who gets a report: every person named in a registered or paused feed's latest registration (data owner), in
-    alphabetical order, then each data steward as the identity port lists them."""
+    alphabetical order, then each data steward and (phase 7.26) each exception manager as the identity port lists them."""
     owners = session.execute(text("""
         SELECT DISTINCT r.owner_id FROM feeds f JOIN LATERAL (SELECT owner_id FROM feed_registrations
               WHERE feed_id = f.id ORDER BY version DESC LIMIT 1) r ON true
          WHERE f.stage IN ('registered', 'paused') ORDER BY r.owner_id""")).scalars().all()
-    return [*[(o, "data_owner") for o in owners], *[(s, "data_steward") for s in dict.fromkeys(stewards)]]
+    return [*[(o, "data_owner") for o in owners], *[(s, "data_steward") for s in dict.fromkeys(stewards)],
+            *[(m, "exception_manager") for m in dict.fromkeys(managers)]]
 
 
 def _feeds_of(session: Session, subject_id: str, role: SubjectRole) -> list[tuple[UUID, str]]:
     rows = session.execute(text("""
         SELECT f.id, f.code FROM feeds f JOIN LATERAL (SELECT owner_id FROM feed_registrations
               WHERE feed_id = f.id ORDER BY version DESC LIMIT 1) r ON true
-         WHERE f.stage IN ('registered', 'paused') AND (:role = 'data_steward' OR r.owner_id = :subject)
-         ORDER BY f.code"""), {"role": role, "subject": subject_id}).all()
+         WHERE f.stage IN ('registered', 'paused') AND (:whole OR r.owner_id = :subject)
+         ORDER BY f.code"""), {"whole": role in WHOLE_PORTFOLIO, "subject": subject_id}).all()
     return [(row[0], row[1]) for row in rows]
 
 
@@ -141,11 +145,12 @@ def build_numbers(session: Session, *, subject_id: str, role: SubjectRole, perio
         "WHERE l.feed_id = ANY(:ids) AND l.received_at >= :s AND l.received_at < :e"),
         {"ids": ids, "s": _start(period.start), "e": _start(period.end)})
     decisions = None
-    if role == "data_steward":
+    if role in WHOLE_PORTFOLIO:  # the decisions made in this role: an approvals row names the role it was made in (7.26)
         found = session.execute(text(
             "SELECT a.decision, p.kind, count(*) FROM approvals a JOIN proposals p ON p.id = a.proposal_id "
-            "WHERE a.decided_by = :who AND a.created_at >= :s AND a.created_at < :e GROUP BY a.decision, p.kind"),
-            {"who": subject_id, "s": _start(period.start), "e": _start(period.end)}).all()
+            "WHERE a.decided_by = :who AND a.role = :role AND a.created_at >= :s AND a.created_at < :e "
+            "GROUP BY a.decision, p.kind"),
+            {"who": subject_id, "role": role, "s": _start(period.start), "e": _start(period.end)}).all()
         by_kind: dict[str, int] = {}
         for decision, kind, n in found:
             if decision == "approved":
