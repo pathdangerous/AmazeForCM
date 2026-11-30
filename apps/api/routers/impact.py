@@ -6,6 +6,8 @@ case (an unknown feed or element is `dependency_target_not_found`).
 GET /api/amaze/feeds/{id}/dependencies              T1
 GET /api/amaze/glossary/elements/{key}/dependencies  T1
 POST /api/amaze/impact                              T2 (the body is {feed_id?, changes: [...]}; it reads and writes nothing)
+GET /api/amaze/feeds/{id}/lineage                   T5
+GET /api/amaze/glossary/usage                       T5
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from core.steps.impact import (
     feed_dependencies,
 )
 from core.steps.impact_of import ImpactRequest, ImpactResult, impact_of
+from core.steps.lineage import ElementUsage, FeedLineageResult, feed_lineage, glossary_usage
 from ports.config import Settings
 from ports.identity import Identity
 
@@ -55,6 +58,18 @@ def dependencies_of_feed(feed_id: UUID, session: DbSession, identity: IdentityPo
 @router.get("/glossary/elements/{key}/dependencies", response_model=ElementDependenciesResult)
 def dependencies_of_element(key: str, session: DbSession) -> ElementDependenciesResult:
     return read(session, lambda: element_dependencies(session, key))
+
+
+@router.get("/feeds/{feed_id}/lineage", response_model=FeedLineageResult)
+def lineage_of_feed(feed_id: UUID, session: DbSession, identity: IdentityPort) -> FeedLineageResult:
+    """T5: file, feed, mapped elements, product columns and consumers, and the recent changes with who approved them."""
+    return read(session, lambda: feed_lineage(session, feed_id, names=names_from(identity)))
+
+
+@router.get("/glossary/usage", response_model=dict[str, ElementUsage])
+def usage_of_glossary(session: DbSession) -> dict[str, ElementUsage]:
+    """T5: for each glossary element, how many feeds map it and how many product columns are built on it."""
+    return read(session, lambda: glossary_usage(session))
 
 
 @router.post("/impact", response_model=ImpactResult)

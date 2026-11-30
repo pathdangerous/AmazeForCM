@@ -15,6 +15,7 @@ import FeedLifecycle from "./FeedLifecycle";
 import ProfileHistory from "./ProfileHistory";
 import GoLiveSection from "./GoLiveSection";
 import ImpactPanel from "./ImpactPanel";
+import ImpactTab from "./ImpactTab";
 import LoadsSection from "./LoadsSection";
 import RulesSection from "./RulesSection";
 import ScheduleSection from "./ScheduleSection";
@@ -214,7 +215,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
   const [text, setText] = useState("");
   const [owner, setOwner] = useState("");
   const [visibility, setVisibility] = useState<"open" | "restricted">("open");
-  const [tab, setTab] = useState<"overview" | "deliveries">("overview");
+  const [tab, setTab] = useState<"overview" | "deliveries" | "impact">("overview");
   const name = (userId: string) => people[userId] ?? userId; // P8: a person by name; an unknown id as itself
 
   useEffect(() => {
@@ -318,17 +319,22 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
       {/* phase 7.21: Overview is the page as it was; Deliveries is expected against actual arrivals. The overview stays
           mounted while Deliveries shows, so nothing on it is lost or read again. */}
       <div role="tablist" aria-label="Feed page" className="feed-tabs" style={{ display: "flex", gap: 8, margin: "8px 0" }}>
-        {(["overview", "deliveries"] as const).map((name) => (
+        {(["overview", "deliveries", "impact"] as const).map((name) => (
           <button key={name} type="button" role="tab" id={`feed-tab-${name}`} aria-selected={tab === name}
                   aria-controls={`feed-tabpanel-${name}`} data-testid={`feed-tab-${name}`} onClick={() => setTab(name)}
                   style={{ padding: "4px 12px", cursor: "pointer", fontWeight: tab === name ? 700 : 400,
                            background: tab === name ? "var(--amz-marker)" : "var(--amz-panel)",
                            color: tab === name ? "var(--amz-on-bright)" : "var(--amz-text)",
                            border: "1px solid var(--amz-line)", borderRadius: 4 }}>
-            {name === "overview" ? "Overview" : "Deliveries"}
+            {name === "overview" ? "Overview" : name === "deliveries" ? "Deliveries" : "Impact"}
           </button>
         ))}
       </div>
+      {tab === "impact" && (
+        <div role="tabpanel" id="feed-tabpanel-impact" aria-labelledby="feed-tab-impact">
+          <ImpactTab feedId={feedId} devUser={devUser} changed={changed} />
+        </div>
+      )}
       {tab === "deliveries" && (
         <div role="tabpanel" id="feed-tabpanel-deliveries" aria-labelledby="feed-tab-deliveries">
           <DeliveriesTab feedId={feedId} devUser={devUser} changed={changed} onOpenSchedule={() => setTab("overview")} />

@@ -87,3 +87,56 @@ test("P16: Decided lists each decided proposal with the decision, the person and
   expect(row.textContent).toContain("Rejected by Glenn Glossary: A tenor, not a date");
   expect(screen.queryByTestId("glossary-proposal")).toBeNull(); // never the pending testid (plan, 10.3)
 });
+
+// ---------------------------------------------------------------- phase 7.23, T5: what uses an element
+
+const element = (key: string, name: string) => ({ id: `e-${key}`, created_at: AT, key, version: 1, name, domain: "security_master",
+  data_type: "decimal", definition: `${name}.`, aliases: [], unit: null, proposal_id: null, created_by: "seed" });
+const USAGE_ROUTES = {
+  "GET /api/amaze/glossary/domains": [{ domain: "security_master", label: "Security master", count: 2 }],
+  "GET /api/amaze/proposals?kind=glossary_element&status=pending": [],
+  "GET /api/amaze/glossary/elements?": [element("coupon_rate", "Coupon rate"), element("maturity_date", "Maturity date")],
+  "GET /api/amaze/glossary/usage": { coupon_rate: { feeds: 2, product_columns: 1 } },
+};
+
+test("7.23: each element says how many feeds and product columns use it, with a link to the list", async () => {
+  stubFetch(USAGE_ROUTES);
+  renderWithTheme(<GlossaryView devUser="dev-glossary-owner" canDecide={false} changed={0} people={NAMES} onChange={() => undefined} />);
+  const used = await screen.findByTestId("used-by-coupon_rate");
+  expect(used.textContent).toBe("Used by 2 feeds, 1 product column");
+  expect(used.querySelector("a")?.getAttribute("href")).toBe("#/glossary/coupon_rate");
+  expect(screen.getByTestId("used-by-maturity_date").textContent).toBe("Used by 0 feeds, 0 product columns"); // nothing uses it
+});
+
+test("7.23: the element's detail lists every feed that maps it and every product column built on it", async () => {
+  const fetchStub = stubFetch({
+    ...USAGE_ROUTES,
+    "GET /api/amaze/glossary/elements/coupon_rate": { element: element("coupon_rate", "Coupon rate"), history: [element("coupon_rate", "Coupon rate")] },
+    "GET /api/amaze/glossary/elements/coupon_rate/dependencies": { outcome: "element_dependencies",
+      element: { key: "coupon_rate", name: "Coupon rate", version: 1, data_type: "decimal" },
+      feeds: [{ feed: { id: FEED_ID, code: "syn_security_master", name: "Security master" }, source_column: "CPN" }],
+      product_columns: [{ product_code: "syn_security_master", product_name: "Security master", feed_code: "syn_security_master",
+                          source_column: "CPN", shown: true },
+                        { product_code: "syn_old", product_name: "Old product", feed_code: null, source_column: null, shown: false }] },
+  });
+  renderWithTheme(<GlossaryView devUser="dev-glossary-owner" canDecide={false} changed={0} people={NAMES} onChange={() => undefined}
+                                initialKey="coupon_rate" />);
+  const list = await screen.findByTestId("element-used-by");
+  expect(fetchStub.mock.calls.some(([u]) => String(u).endsWith("/coupon_rate/dependencies"))).toBe(true);
+  expect(list.textContent).toContain("syn_security_master");
+  expect(list.textContent).toContain("CPN");
+  expect(list.textContent).toContain("Security master: column CPN");
+  expect(list.textContent).toContain("Old product: held, not shown (no mapping names it any more)");
+});
+
+test("7.23: an element nothing uses says so in its detail", async () => {
+  stubFetch({
+    ...USAGE_ROUTES,
+    "GET /api/amaze/glossary/elements/maturity_date": { element: element("maturity_date", "Maturity date"), history: [] },
+    "GET /api/amaze/glossary/elements/maturity_date/dependencies": { outcome: "element_dependencies",
+      element: { key: "maturity_date", name: "Maturity date", version: 1, data_type: "date" }, feeds: [], product_columns: [] },
+  });
+  renderWithTheme(<GlossaryView devUser="dev-glossary-owner" canDecide={false} changed={0} people={NAMES} onChange={() => undefined}
+                                initialKey="maturity_date" />);
+  expect((await screen.findByTestId("element-used-by")).textContent).toContain("No feed maps this element yet.");
+});

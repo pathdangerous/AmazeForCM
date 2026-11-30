@@ -831,6 +831,27 @@ export type ImpactResult =
 export const getImpact = (feedId: string | null, changes: ImpactChange[], devUser: string) =>
   apiPost<ImpactResult>("/api/amaze/impact", { feed_id: feedId, changes }, devUser);
 
+// T5: the lineage of a feed (file, feed, mapped elements, product columns, consumers), its recent changes, and the glossary's use
+export type Lineage =
+  | { outcome: "feed_lineage"; feed: { id: string; code: string; name: string };
+      file: { source_ref: string | null; last_received_at: string | null };
+      columns: { source_column: string; element_key: string; element_name: string; in_product: boolean }[];
+      product: { code: string; name: string } | null;
+      consumers: { user_id: string; name: string; reasons: string[] }[];
+      recent_changes: { at: string; kind: string; severity: Severity; summary: string; approved_by: string;
+                        approved_by_name: string; told: number }[] }
+  | { outcome: "dependency_target_not_found"; detail: string };
+export const getLineage = (feedId: string, devUser: string) => apiGet<Lineage>(`/api/amaze/feeds/${feedId}/lineage`, devUser);
+export type ElementUsage = { feeds: number; product_columns: number };
+export const getGlossaryUsage = (devUser: string) => apiGet<Record<string, ElementUsage>>("/api/amaze/glossary/usage", devUser);
+export type ElementDependencies =
+  | { outcome: "element_dependencies"; element: { key: string; name: string; version: number; data_type: string };
+      feeds: { feed: { id: string; code: string; name: string }; source_column: string }[];
+      product_columns: { product_code: string; product_name: string; feed_code: string | null; source_column: string | null; shown: boolean }[] }
+  | { outcome: "dependency_target_not_found"; detail: string };
+export const getElementDependencies = (key: string, devUser: string) =>
+  apiGet<ElementDependencies>(`/api/amaze/glossary/elements/${encodeURIComponent(key)}/dependencies`, devUser);
+
 // A sentence for the person, never a bare status code.
 export function describeError(err: unknown): string {
   if (err instanceof ApiError) {

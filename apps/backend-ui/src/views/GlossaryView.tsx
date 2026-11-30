@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import DataGrid from "../../../ui-shared/DataGrid";
 import { LoadingSkeleton } from "../../../ui-shared/phase711";
 import {
-  apiGet, decideProposal, describeError, words, type ConfigProposal, type DomainCount, type ElementDetail,
-  type ElementOption, type GlossaryElement,
+  apiGet, decideProposal, describeError, getElementDependencies, getGlossaryUsage, words, type ConfigProposal, type DomainCount,
+  type ElementDependencies, type ElementDetail, type ElementOption, type ElementUsage, type GlossaryElement,
 } from "../api";
 import { formatWhen } from "../theme";
 import GlossaryUploads from "./GlossaryUploads";
@@ -119,6 +119,9 @@ function DecidedRow({ proposal, name }: { proposal: ConfigProposal; name: (id: s
   );
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const usedBy = (u: ElementUsage | undefined) => `Used by ${plural(u?.feeds ?? 0, "feed")}, ${plural(u?.product_columns ?? 0, "product column")}`;
+
 export default function GlossaryView({ devUser, canDecide, changed, people, onChange, initialKey = null }: {
   devUser: string; canDecide: boolean; changed: number; people: Record<string, string>; onChange: () => void;
   initialKey?: string | null; // phase 7.22: an element link (#/glossary/<key>) opens that element
@@ -134,6 +137,8 @@ export default function GlossaryView({ devUser, canDecide, changed, people, onCh
   const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
   useEffect(() => { if (initialKey) setSelectedKey(initialKey); }, [initialKey]); // the hash changed while the page is open
   const [detail, setDetail] = useState<ElementDetail | null>(null);
+  const [usage, setUsage] = useState<Record<string, ElementUsage>>({}); // phase 7.23: how many feeds and product columns use each
+  const [uses, setUses] = useState<ElementDependencies | null>(null);
   const [error, setError] = useState<string | null>(null);
   const name = (id: string) => people[id] ?? id;
 
@@ -188,14 +193,24 @@ export default function GlossaryView({ devUser, canDecide, changed, people, onCh
   }, [devUser, domain, query, changed]);
 
   useEffect(() => {
+    if (!devUser) return;
+    let current = true;
+    getGlossaryUsage(devUser).then((u) => current && setUsage(u)).catch(() => current && setUsage({})); // a failed count is left out
+    return () => { current = false; };
+  }, [devUser, changed]);
+
+  useEffect(() => {
     if (!devUser || !selectedKey) {
       setDetail(null);
+      setUses(null);
       return;
     }
     let current = true;
     apiGet<ElementDetail>(`/api/amaze/glossary/elements/${encodeURIComponent(selectedKey)}`, devUser)
       .then((d) => current && setDetail(d))
       .catch((err: unknown) => current && setError(describeError(err)));
+    setUses(null);
+    getElementDependencies(selectedKey, devUser).then((d) => current && setUses(d)).catch(() => current && setUses(null));
     return () => {
       current = false;
     };
@@ -272,6 +287,9 @@ export default function GlossaryView({ devUser, canDecide, changed, people, onCh
             { key: "type", label: "Type", value: (e) => e.data_type },
             { key: "definition", label: "Definition", value: (e) => e.definition },
             { key: "aliases", label: "Aliases", value: (e) => e.aliases.join(", ") },
+            { key: "used", label: "Used by", value: (e) => usedBy(usage[e.key]),
+              render: (e) => <span data-testid={`used-by-${e.key}`}><a href={`#/glossary/${encodeURIComponent(e.key)}`}
+                                    onClick={(event) => event.stopPropagation()}>{usedBy(usage[e.key])}</a></span> },
           ]} rowProps={(e) => ({
             className: "clickable", "aria-selected": selectedKey === e.key, tabIndex: 0,
             onClick: () => setSelectedKey(e.key === selectedKey ? null : e.key),
@@ -302,6 +320,24 @@ export default function GlossaryView({ devUser, canDecide, changed, people, onCh
             <dt>Created by</dt>
             <dd>{name(detail.element.created_by)}</dd>
           </dl>
+          <Title order={4} mt="md" mb="xs">Used by</Title>
+          {uses && uses.outcome === "element_dependencies" && (
+            <div data-testid="element-used-by">
+              {uses.feeds.length === 0 ? <Text>No feed maps this element yet.</Text> : (
+                <ul style={{ margin: "0 0 8px", paddingLeft: 18 }}>
+                  {uses.feeds.map((f) => (
+                    <li key={f.feed.id}><a href={`#/feed/${f.feed.id}`}><code>{f.feed.code}</code></a>: column <code>{f.source_column}</code></li>))}
+                </ul>)}
+              {uses.product_columns.length > 0 && (
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {uses.product_columns.map((p) => (
+                    <li key={`${p.product_code}-${p.feed_code}`}>
+                      {p.shown ? `${p.product_name}: column ${p.source_column}`
+                        : `${p.product_name}: held, not shown (no mapping names it any more)`}
+                    </li>))}
+                </ul>)}
+            </div>
+          )}
           <Title order={4} mt="md" mb="xs">History</Title>
           <Table verticalSpacing={4}>
             <Table.Thead>

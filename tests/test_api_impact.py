@@ -36,6 +36,23 @@ async def test_an_elements_dependencies_are_served(world, client):
     assert unknown.json()["outcome"] == "dependency_target_not_found"
 
 
+async def test_a_feeds_lineage_is_served_with_its_people_named(world, client):
+    response = await client.get(f"{BASE}/feeds/{world.feed.id}/lineage", headers=STEWARD)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "feed_lineage" and body["product"]["code"] == "syn_loadable"
+    assert {c["source_column"] for c in body["columns"]} == {"instr_id", "trade_date", "traded_qty"}
+    assert {c["name"] for c in body["consumers"]} == {"Riley Requester", "Olive Operator"}
+    missing = await client.get(f"{BASE}/feeds/00000000-0000-0000-0000-000000000000/lineage", headers=STEWARD)
+    assert missing.json()["outcome"] == "dependency_target_not_found"
+
+
+async def test_the_glossary_usage_is_served_by_element_key(world, client):
+    response = await client.get(f"{BASE}/glossary/usage", headers=STEWARD)
+    assert response.status_code == 200, response.text
+    assert response.json()["volume"] == {"feeds": 2, "product_columns": 2}
+
+
 async def test_a_consumer_without_a_backend_role_is_refused(client):
     response = await client.get(f"{BASE}/glossary/elements/volume/dependencies", headers=CONSUMER)
     assert response.status_code == 403
