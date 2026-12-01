@@ -22,6 +22,7 @@ from agents.glossary_builder import GlossaryBuilderAgent
 from agents.intent import IntentAgent
 from agents.mapping import MappingAgent
 from agents.profiler import ProfilerAgent
+from agents.query_builder import QueryBuilderAgent
 from agents.prompt_loader import PromptLibrary
 from agents.registry import PROMPT_VERSIONS
 from agents.review_summariser import ReviewSummariserAgent
@@ -37,6 +38,7 @@ from core.domain.glossary import GlossaryElementDraft
 from core.domain.go_live import ReviewSummaryInput
 from core.domain.mapping import ColumnToMap, GlossaryBuilderInput, MappingInput, NewColumn
 from core.domain.profiling import ItemCoverage, ProfilerInput, RequirementCoverage, SourceSpec
+from core.domain.query import ColumnBrief, ProductBrief, QueryBuilderInput
 from core.domain.rules import RuleRecommenderInput, RuleTemplateOffer
 from core.domain.sourcing import (AssistantInput, CandidateRef, ChannelRef, Coverage, ElementRef, GlossaryRef,
                                   IntentInput, SourceDiscoveryInput)
@@ -48,7 +50,7 @@ from tests.test_agent_table_extractor import extraction_input
 
 pytestmark = pytest.mark.live
 
-MAX_CALLS = 13  # one case per agent: 12 before phase 7.25, then the DefectDrafterAgent
+MAX_CALLS = 14  # one case per agent: 12 before phase 7.25, then the DefectDrafterAgent, then (7.27) the QueryBuilderAgent
 SEED = Path(__file__).resolve().parents[2] / "fixtures" / "glossary" / "enterprise_glossary.json"
 GLOSSARY = [GlossaryElementDraft(**{k: e[k] for k in ("key", "name", "domain", "data_type", "definition", "aliases")})
             for e in json.loads(SEED.read_text(encoding="utf-8"))["elements"]]
@@ -205,6 +207,19 @@ def test_defect_drafter(provider, blobs):
                   "rule_key": "volume_at_most_100000", "description": "Volume is at most 100000.", "elements": ["volume"],
                   "pattern": "9", "rows_flagged": 3, "samples": [{"row_number": 4, "values": {"volume": "200000"}}],
                   "group_state": "open", "status": "open", "first_seen": "2026-11-24T08:00:00+00:00", "age_days": 2}))
+
+
+def test_query_builder(provider, blobs):
+    ask(provider, blobs, QueryBuilderAgent, QueryBuilderInput(
+        request="Technology stocks with P/E above 20: ticker, name, sector, P/E",
+        product=ProductBrief(code="syn_live", name="Security master", description="Synthetic securities and ratios."),
+        columns=[ColumnBrief(key="ticker", label="Ticker", definition="Exchange ticker symbol", data_type="string",
+                             unit=None, values=[]),
+                 ColumnBrief(key="sector", label="Sector", definition="Industry sector", data_type="string", unit=None,
+                             values=["Energy", "Technology"]),
+                 ColumnBrief(key="pe", label="P/E ratio", definition="Price to earnings ratio", data_type="decimal",
+                             unit=None, values=[])],
+        asked_by="dev-requester"))
 
 
 def test_transformation(provider, blobs):

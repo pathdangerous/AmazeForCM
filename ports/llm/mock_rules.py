@@ -554,6 +554,208 @@ def defect_drafter(data: dict[str, Any]) -> dict[str, Any]:
     return {"title": title[:200], "description": " ".join(facts)[:4000]}
 
 
+# ---- QueryBuilderAgent (phase 7.27, T2): a request and one product's dictionary to a QuerySpec. It reads only its input
+# (never a database, never a fixture), uses a column only by its words, a text value only if the dictionary lists it, and puts
+# every phrase it could not map into `notes`: it never makes up a filter. The agent's code checks the answer again.
+
+_QB_TOKEN = re.compile(r"\d{4}-\d{2}-\d{2}(?:T[\d:]+)?|-?\d[\d,]*(?:\.\d+)?|[A-Za-z][A-Za-z0-9/._'-]*")
+_QB_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?|\d{4}-\d{2}-\d{2}(?:T[\d:]+)?")
+_QB_STOP = frozenset(
+    "a an the all any of with and or for me my show list get give find want need i we please data stock security instrument "
+    "company row record those that which have has having whose where is are be to only just also plus its their it".split())
+_QB_CONNECTORS = frozenset("in from at by on within near across around for the a an".split())
+_QB_LINKING = frozenset("is are be being".split())
+_QB_NEGATORS = frozenset(("not", "excluding", "except", "without"))
+_QB_COMPARATORS = sorted([
+    (("greater", "than"), ">"), (("more", "than"), ">"), (("higher", "than"), ">"), (("bigger", "than"), ">"),
+    (("above",), ">"), (("over",), ">"), (("exceeding",), ">"), (("exceeds",), ">"), (("after",), ">"),
+    (("at", "least"), ">="), (("no", "less", "than"), ">="), (("since",), ">="),
+    (("less", "than"), "<"), (("lower", "than"), "<"), (("fewer", "than"), "<"), (("below",), "<"), (("under",), "<"),
+    (("before",), "<"),
+    (("at", "most"), "<="), (("no", "more", "than"), "<="), (("until",), "<="),
+    (("equals",), "="), (("equal", "to"), "="), (("between",), "between"),
+    (("contains",), "contains"), (("containing",), "contains"), (("contain",), "contains"),
+    (("starts", "with"), "starts_with"), (("starting", "with"), "starts_with"), (("begins", "with"), "starts_with"),
+], key=lambda c: -len(c[0]))
+_QB_SORT_WORDS = (("sorted", "by"), ("sort", "by"), ("ordered", "by"), ("order", "by"))
+
+
+def _qb_stem(word: str) -> str:
+    word = word.lower().removesuffix("'s")
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def _qb_words(text: str) -> list[str]:
+    """Stemmed words; a slash between letters joins them, so P/E and PE are the same word."""
+    squashed = re.sub(r"(?<=[a-z0-9])/(?=[a-z0-9])", "", text.lower())
+    return [_qb_stem(w) for w in re.findall(r"[a-z0-9]+", squashed)]
+
+
+def _qb_find_column(words: list[str], meta: list[tuple[dict, list[str], list[str], set[str]]]) -> dict | None:
+    if not words or all(w in _QB_STOP for w in words):
+        return None
+    best, best_score = None, 0
+    for column, label, key, definition in meta:
+        extra_label, extra_key = len(label) - len(words), len(key) - len(words)
+        if words == label:
+            score = 100
+        elif words == key:
+            score = 90
+        elif set(words) <= set(label):
+            score = 60 - extra_label
+        elif set(words) <= set(key):
+            score = 50 - extra_key
+        elif set(words) <= definition:
+            score = 10
+        else:
+            score = 0
+        if score > best_score:
+            best, best_score = column, score
+    return best
+
+
+def query_builder(data: dict[str, Any]) -> dict[str, Any]:
+    request, columns = str(data["request"]), data["columns"]
+    meta = [(c, _qb_words(c["label"]), _qb_words(c["key"].replace("_", " ")), set(_qb_words(c["definition"])))
+            for c in columns]
+    head, colon, tail = request.partition(":")
+    tokens = [{"start": m.start(), "end": m.end(), "raw": m.group(), "low": m.group().lower(),
+               "stem": _qb_stem(m.group()) if not _QB_NUMBER.fullmatch(m.group()) else m.group().lower()}
+              for m in _QB_TOKEN.finditer(head)]
+    taken: set[int] = set()
+    found: list[tuple[int, dict]] = []  # (the filter's first token, the filter)
+
+    def column_for(first: int, last: int) -> dict | None:  # tokens[first:last] as a column
+        if first < 0 or any(i in taken for i in range(first, last)):
+            return None
+        return _qb_find_column(_qb_words(" ".join(t["raw"] for t in tokens[first:last])), meta)
+
+    def number_at(i: int) -> str | None:
+        return tokens[i]["raw"].replace(",", "") if i < len(tokens) and _QB_NUMBER.fullmatch(tokens[i]["raw"]) else None
+
+    def starts(i: int, words: tuple[str, ...]) -> bool:
+        return [t["low"] for t in tokens[i:i + len(words)]] == list(words)
+
+    sort: list[dict] = []
+    for i in range(len(tokens)):  # "sorted by <column> [descending]"
+        for words in _QB_SORT_WORDS:
+            if not starts(i, words) or any(k in taken for k in range(i, i + len(words))):
+                continue
+            first = i + len(words)
+            for n in (3, 2, 1):
+                column = column_for(first, first + n) if first + n <= len(tokens) else None
+                if column is not None:
+                    end, direction = first + n, "asc"
+                    for tail_words, d in ((("high", "to", "low"), "desc"), (("low", "to", "high"), "asc"),
+                                          (("descending",), "desc"), (("desc",), "desc"),
+                                          (("ascending",), "asc"), (("asc",), "asc")):
+                        if starts(end, tail_words):
+                            end, direction = end + len(tail_words), d
+                            break
+                    taken.update(range(i, end))
+                    sort.append({"column": column["key"], "direction": direction})
+                    break
+            break
+
+    for i in range(len(tokens)):  # "<column> above 20", "<column> between 1 and 5", "<column> contains acme"
+        if i in taken:
+            continue
+        for words, op in _QB_COMPARATORS:
+            if not starts(i, words) or any(k in taken for k in range(i, i + len(words))):
+                continue
+            after = i + len(words)
+            if op == "between":
+                low, join, high = number_at(after), tokens[after + 1]["low"] if after + 1 < len(tokens) else "", number_at(after + 2)
+                value, value2, end = low, high, after + 3
+                if low is None or high is None or join != "and":
+                    break
+            elif op in ("contains", "starts_with"):
+                if after >= len(tokens) or tokens[after]["stem"] in _QB_STOP or number_at(after) is not None:
+                    break
+                value, value2, end = tokens[after]["raw"], None, after + 1
+            else:
+                value, value2, end = number_at(after), None, after + 1
+                if value is None:
+                    break
+            before = i
+            while before > 0 and tokens[before - 1]["low"] in _QB_LINKING:
+                before -= 1
+            for n in (3, 2, 1):
+                column = column_for(before - n, before)
+                if column is not None:
+                    taken.update(range(before - n, end))
+                    taken.update(range(before, i))
+                    found.append((before - n, {"column": column["key"], "op": op, "value": value, "value2": value2,
+                                               "values": []}))
+                    break
+            break
+
+    hits: list[tuple[int, dict, str, str, int]] = []  # (first token, column, op, value, tokens used)
+    for column in columns:
+        label_words = set(_qb_words(column["label"]))
+        for value in sorted(column["values"], key=lambda v: -len(v)):
+            words = _qb_words(value)
+            if not words or all(w in _QB_STOP for w in words):
+                continue  # a value like "ALL" is also an ordinary word: never matched
+            for i in range(len(tokens) - len(words) + 1):
+                if [t["stem"] for t in tokens[i:i + len(words)]] != words or any(
+                        k in taken for k in range(i, i + len(words))):
+                    continue
+                first, op = i, "="
+                if i > 0 and tokens[i - 1]["low"] in _QB_NEGATORS and i - 1 not in taken:
+                    first, op = i - 1, "!="
+                taken.update(range(first, i + len(words)))
+                for near in (first - 1, i + len(words)):  # "sector Technology", "Technology sector"
+                    if 0 <= near < len(tokens) and near not in taken and tokens[near]["stem"] in label_words:
+                        taken.add(near)
+                hits.append((first, column, op, value, len(words)))
+                break
+    by_column: dict[str, list[tuple[int, str]]] = {}
+    for first, column, op, value, _ in sorted(hits, key=lambda h: h[0]):
+        if op == "=":
+            by_column.setdefault(column["key"], []).append((first, value))
+        else:
+            found.append((first, {"column": column["key"], "op": "!=", "value": value, "value2": None, "values": []}))
+    for key, items in by_column.items():
+        if len(items) == 1:
+            found.append((items[0][0], {"column": key, "op": "=", "value": items[0][1], "value2": None, "values": []}))
+        else:
+            found.append((items[0][0], {"column": key, "op": "in", "value": None, "value2": None,
+                                        "values": [v for _, v in items]}))
+
+    notes: list[str] = []  # what is left over: runs of words (with the "in", "the" that lead into them) nothing used
+    run: list[int] = []
+    for i, token in enumerate([*tokens, None]):
+        usable = token is not None and i not in taken and token["stem"] not in _QB_STOP or (
+            token is not None and i not in taken and token["low"] in _QB_CONNECTORS)
+        if usable:
+            run.append(i)
+            continue
+        while run and tokens[run[-1]]["low"] in _QB_CONNECTORS:
+            run.pop()
+        if run:
+            notes.append(f'Could not map: "{head[tokens[run[0]]["start"]:tokens[run[-1]]["end"]]}"')
+        run = []
+
+    chosen: list[str] = []
+    for phrase in re.split(r"\s*(?:,|;|&|\band\b)\s*", tail) if colon else []:
+        words = [w for w in _qb_words(phrase) if w not in ("show", "list")]
+        if not phrase.strip() or not words:
+            continue
+        column = _qb_find_column(words, meta)
+        if column is None:
+            notes.append(f'Could not map column: "{phrase.strip()}"')
+        elif column["key"] not in chosen:
+            chosen.append(column["key"])
+    return {"spec": {"columns": chosen or [c["key"] for c in columns],
+                     "filters": [f for _, f in sorted(found, key=lambda item: item[0])], "sort": sort},
+            "notes": notes}
+
+
 RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "intent": intent,
     "source_discovery": source_discovery,
@@ -567,4 +769,5 @@ RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "exception_fix": exception_fix,
     "report_summariser": report_summariser,
     "defect_drafter": defect_drafter,
+    "query_builder": query_builder,
 }

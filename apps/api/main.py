@@ -25,7 +25,7 @@ from apps.api.jobs import (
     register_daily_fetch,
     register_report_job,
 )
-from apps.api.routers import (agent_settings, amaze, audit, consumer, defect_pages, defect_suggestions, defects, dev_identity,
+from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, defect_pages, defect_suggestions, defects, dev_identity,
                               exceptions, glossary_upload, health, impact, monitoring, notifications, onboarding, overview,
                               reports, rule_rows, schedules, uploads)
 from core.repositories.settings import FourEyesRepository
@@ -152,4 +152,5 @@ app.include_router(uploads.router)
 app.include_router(uploads.feed_files_router)
 app.include_router(onboarding.router)
 app.include_router(consumer.router)
+app.include_router(consumer_queries.router)  # phase 7.27: get this data (the query builder, runs and saved queries)
 app.include_router(notifications.router)

@@ -152,6 +152,13 @@ class ProposalRow(Base):
         # 0038 (phase 7.19): one pending glossary_import row per element key
         Index("uq_proposals_one_pending_glossary_import_per_key", text("(payload ->> 'key')"), unique=True,
               postgresql_where=text("status = 'pending' AND kind = 'glossary_import'")),
+        # 0045 (phase 7.27): a query_spec proposal has no feed and no requirement, and names its product, who asked and the spec
+        CheckConstraint("kind <> 'query_spec' OR (feed_id IS NULL AND requirement_id IS NULL "
+                        "AND COALESCE(jsonb_typeof(payload -> 'product_code') = 'string', false) "
+                        "AND COALESCE(length(btrim(payload ->> 'product_code')) > 0, false) "
+                        "AND COALESCE(jsonb_typeof(payload -> 'asked_by') = 'string', false) "
+                        "AND COALESCE(length(btrim(payload ->> 'asked_by')) > 0, false) "
+                        "AND COALESCE(jsonb_typeof(payload -> 'spec') = 'object', false))", name="names_a_query"),
     )
 
     id: Mapped[uuid.UUID] = _id()

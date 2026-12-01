@@ -64,6 +64,21 @@ class StandardRecordRepository:
         query = query.order_by(Row.row_number).offset(offset).limit(limit)
         return [StandardRecord.model_validate(r) for r in self._session.scalars(query)]
 
+    def low_cardinality_values(self, load_id: UUID | str, keys: Sequence[str], *, max_values: int = 20,
+                               max_length: int = 40) -> dict[str, list[str]]:
+        """Phase 7.27: for each text column in `keys` that holds at most `max_values` distinct values in the load, every
+        one of them at most `max_length` characters, those values, sorted. A column with more, a longer value or a
+        non-text value gets no entry. Read per column and per call (shortcut: a scan each, cache when a product is big)."""
+        found: dict[str, list[str]] = {}
+        for key in keys:
+            values = self._session.scalars(text(
+                'SELECT v FROM (SELECT DISTINCT "values" ->> CAST(:k AS text) AS v FROM standard_records '
+                "WHERE load_id = CAST(:l AS uuid) AND jsonb_typeof(\"values\" -> CAST(:k AS text)) = 'string') t "
+                "WHERE v IS NOT NULL ORDER BY v LIMIT :n"), {"k": key, "l": str(load_id), "n": max_values + 1}).all()
+            if 0 < len(values) <= max_values and all(len(v) <= max_length for v in values):
+                found[key] = list(values)
+        return found
+
     def iter_for_load(self, load_id: UUID, limit: int | None = None, batch: int = 1000) -> Iterator[StandardRecord]:
         """Every record of the load (or the first `limit`), by row number, read in batches."""
         query = select(Row).where(Row.load_id == load_id).order_by(Row.row_number)

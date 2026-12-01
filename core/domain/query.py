@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.domain.glossary import DataType
 from core.steps.result import StepResult
@@ -54,7 +54,71 @@ class QueryColumn(BaseModel):
     data_type: DataType
 
 
+# ---- the QueryBuilderAgent's input and output (T2)
+
+
+class ColumnBrief(BaseModel):
+    """One column of the product as the agent sees it: its words, its type and, for a text column that holds only a few
+    short values, those values (the agent may use one only exactly as written)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    label: str
+    definition: str
+    data_type: DataType
+    unit: str | None
+    values: list[str]
+
+
+class ProductBrief(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    name: str
+    description: str
+
+
+class QueryBuilderInput(BaseModel):
+    """Everything here is sent to the model as JSON (agents/prompt_loader.render_input). The asker's id is not: it is
+    excluded from every dump, and only to_proposals() reads it, to name who may decide the proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request: str
+    product: ProductBrief
+    columns: list[ColumnBrief]
+    asked_by: str = Field(exclude=True)
+
+
+class QueryBuilderOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    spec: QuerySpec
+    notes: list[str]  # what could not be mapped, shown above the chips
+
+
 # ---- the compiler's typed refusals (CLAUDE.md rule 3); the run step adds its own in phase 7.27 T3
+
+
+class QueryProductNotFound(StepResult):
+    outcome: Literal["product_not_found"] = "product_not_found"
+    code: str
+
+
+class QueryNotEntitled(StepResult):
+    outcome: Literal["not_entitled"] = "not_entitled"
+    route: str
+
+
+class NoReleasedData(StepResult):
+    outcome: Literal["no_released_data"] = "no_released_data"
+
+
+class NotYourQuery(StepResult):
+    """Only the person who asked decides a query proposal (code only, like decide_scope())."""
+
+    outcome: Literal["not_your_query"] = "not_your_query"
 
 
 class UnknownColumn(StepResult):
