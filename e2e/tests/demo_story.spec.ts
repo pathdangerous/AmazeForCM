@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BACKEND, CONSUMER, EXCEPTIONS, FEED_CODE, FILE, OPERATOR, REPO, RILEY, signIn, upload, walk, type StepHooks } from "../operator_flow";
 
@@ -386,15 +387,60 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await signIn(page, OPERATOR); // Eden's day after is over: the rest of the demo is Olive's (glossary, audit, history)
 
   // 7.19, part B: the rerun released version 2, so BEST_FCF joined the feed's product. Riley, a consumer, finds it in the
-  // data dictionary and as a column of the preview (the file's own place: after the columns that precede it in the file).
+  // data dictionary and as a column of the whole table (the file's own place: after the columns that precede it in the file).
+  // 7.27: the product page shows no rows; "Get this data" does.
   const riley = await (await browser.newContext()).newPage();
   await riley.goto(`${CONSUMER}#/catalogue`);
   await signIn(riley, RILEY);
   await riley.getByTestId(`catalogue-product-${FEED_CODE}`).click();
   await expect(riley.getByTestId("product-dictionary")).toContainText(/best[ _]?fcf/i, { timeout: 60_000 });
-  await expect(riley.getByTestId("product-preview")).toContainText(/best[ _]?fcf/i);
-  const header = (await riley.getByTestId("product-preview").getByRole("columnheader").allTextContents()).map((t) => t.toLowerCase());
+  await expect(riley.getByTestId("product-preview")).toHaveCount(0);
+  await expect(riley.getByTestId("product-freshness")).toContainText(/last released \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+  await riley.getByTestId("whole-show").click();
+  await expect(riley.getByTestId("result-grid")).toContainText(/best[ _]?fcf/i, { timeout: 60_000 });
+  const header = (await riley.getByTestId("result-grid").getByRole("columnheader").allTextContents()).map((t) => t.toLowerCase());
   expect(header.findIndex((t) => /best[ _]?fcf/.test(t))).toBeGreaterThan(0);
+
+  // 7.27: Riley asks for a part of the table. The same request with "in the US" first: the file's Country holds only ALL, so
+  // the assistant says it could not map those words and invents no filter. Then the demo's own request, one edited chip,
+  // the result, a CSV that equals it, a saved query, and that query run again from My saved queries.
+  await riley.getByTestId("get-mode-part").check();
+  const request = riley.getByLabel("Describe the part you need");
+  await request.fill("Technology stocks in the US with P/E above 20: ticker, name, sector, P/E");
+  await riley.getByTestId("query-build").click();
+  await expect(riley.getByTestId("query-notes")).toContainText('Could not map: "in the US"', { timeout: 60_000 });
+  const filters = riley.getByTestId("chips-filters");
+  await expect(filters.getByRole("button", { name: /^Edit filter/ })).toHaveCount(2); // Sector and P/E: nothing for the US
+  await expect(filters).not.toContainText(/country|\bUS\b/i);
+  await riley.getByTestId("query-reset").click();
+  await request.fill("Technology stocks with P/E above 20: ticker, name, sector, P/E");
+  await riley.getByTestId("query-build").click();
+  await expect(riley.getByTestId("query-proposal")).toContainText("Proposed by the query assistant. Nothing runs until you press Show result.");
+  await expect(riley.getByTestId("query-notes")).toHaveCount(0);
+  await expect(filters.getByRole("button", { name: /^Edit filter .* = Technology$/ })).toBeVisible();
+  await filters.getByRole("button", { name: /^Edit filter .* > 20$/ }).click(); // edit one chip: 20 becomes 25
+  await riley.getByLabel("Filter value").fill("25");
+  await riley.getByRole("button", { name: "Apply filter" }).click();
+  await riley.getByTestId("query-show").click();
+  await expect(riley.getByTestId("result-count")).toContainText("4 rows match of 70 in the table", { timeout: 60_000 }); // counted from the fixture
+  await expect(riley.getByTestId("result-asof")).toContainText(/As of the release of \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+  const grid = riley.getByTestId("result-grid");
+  await expect(grid.getByRole("row")).toHaveCount(5); // the header and the four rows
+  const shown = (await grid.getByRole("row").allInnerTexts()).map((row) => row.split("\t").map((cell) => cell.trim()));
+  const [csv] = await Promise.all([riley.waitForEvent("download"), riley.getByTestId("result-csv").click()]);
+  const lines = readFileSync(await csv.path(), "utf-8").trim().split(/\r?\n/);
+  expect(lines).toHaveLength(5);
+  expect(lines[0].split(",")).toEqual(shown[0]); // the header the page shows is the header the file has
+  expect(lines.slice(1).map((l) => l.split(",")[0])).toEqual(shown.slice(1).map((r) => r[0])); // and the rows are the same rows
+  await riley.getByTestId("result-save").click();
+  await riley.getByTestId("save-name").fill("Tech high P/E");
+  await riley.getByTestId("save-confirm").click();
+  await expect(riley.getByTestId("save-done")).toContainText('Saved as "Tech high P/E". It is in My saved queries.');
+  await riley.getByRole("link", { name: "My saved queries" }).first().click();
+  await expect(riley.getByTestId("saved-list")).toContainText("Tech high P/E");
+  await riley.getByTestId("saved-run").click();
+  await expect(riley.getByTestId("result-saved")).toHaveText('Result of "Tech high P/E", version 1', { timeout: 60_000 });
+  await expect(riley.getByTestId("result-count")).toContainText("4 rows match of 70 in the table");
 
   // 7.23: Riley's bell. Accepting the type change told Riley once, by the product and the column; version 2 held for its
   // exceptions, so Riley was told the product was not refreshed. (The requests and the grant make Riley a consumer once.)

@@ -74,7 +74,9 @@ core/
   engine/                 Deterministic run engine (step 13). No AI imports allowed here. run.py (plan_load,
                           execute_load, record_load), curate.py (the cast), passthrough.py (mastering and
                           transformations are a marked pass-through) and sandbox.py (the locked-down DuckDB
-                          every agent-proposed SQL rule runs in; nothing else runs rule SQL)
+                          every agent-proposed SQL rule runs in; nothing else runs rule SQL). Phase 7.27:
+                          query_compile.py (a QuerySpec to parameterised read-only SQL over a released load; the only place a
+                          consumer's query becomes SQL, with no text from a person or a model in the statement)
   entitlement/            Rules-based entitlement decisions (decide.py). No AI imports allowed here.
 agents/
   base.py                 Agent base class. Agent.run() is the only path to the model: it calls the
@@ -175,6 +177,7 @@ Each agent extends `agents/base.Agent`, declares `autonomy` (A1 assist or A2 rec
 | 09 | RuleRecommenderAgent: SQL rules, back-tested on past loads | A2 | Steward, then checker |
 | 11 | ReviewSummariserAgent: summary for go-live | A1 | Data owner |
 | 17 | DiscoveryAssistant: search by element, domain or purpose | A2 | — (read only) |
+| 7.27 | QueryBuilderAgent: a request and one product's dictionary to a structured query (QuerySpec: columns, filters, sort) | A2 | Requester (who asked) |
 
 Step 12's structure check is deterministic (no agent). Step 13 and entitlement have no agent.
 
@@ -183,6 +186,8 @@ Step 12's structure check is deterministic (no agent). Step 13 and entitlement h
 Implement these as typed results in `core/steps/`. Names in `snake_case`.
 
 - **17 Discover**: `found`, `not_entitled_visible` (shown, with the route to access)
+- **Get this data (phase 7.27)**: the compiler's `unknown_column`, `bad_operator_for_type`, `bad_value`, `bad_spec`; a run's `product_not_found`,
+  `not_entitled`, `no_released_data`, `too_many_rows`, `timed_out`; a saved query's `columns_removed`, `nothing_left`, `not_your_query`
 - **Routing checks**: `reuse`, `compose` (stub for PoC), `create_product`, `raise_requirement`
 - **01 Define requirement**: `defined`, `element_not_in_glossary`
 - **Known source?**: `known_source` → 02, `no_known_source` → S1
@@ -269,6 +274,21 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
+  model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
+  (columns, filters, sort; **no SQL anywhere in its schema**) and `to_proposals()` normalises it (an unknown column, an operator the
+  type does not allow or a value that does not cast is dropped and said in `notes`); a phrase the mock cannot map is a note, never a
+  filter. The proposal is a `query_spec` (no feed, no requirement; `ck_proposals_names_a_query`); the asker's id is `Field(exclude=True)`
+  on the input, so it never reaches the model or the stored input. **Only SQL that `core/engine/query_compile.py` writes runs**: fixed
+  fragments chosen by operator and type, every key and value a bind parameter, one SELECT over `standard_records` of a **released**
+  load, in a read-only savepoint under `QUERY_TIMEOUT_SECONDS` (`core/steps/query_run.py`; nothing else runs a consumer's query);
+  results are paged against the load they ran on; a download over `QUERY_MAX_ROWS` is `too_many_rows`. Entitlement (`core/entitlement`,
+  no model) is asked by `product_context()` on **every** call that returns rows, values or a saved query's run, never remembered. A run
+  is a row of `query_runs` (append-only, no foreign key, outlives its product), the proposal is approved only after its query ran
+  (`edited` when the spec differs); `saved_queries`, `saved_query_versions`, `saved_query_events` are append-only and versioned (Edit is
+  a version, Archive is an event and is final); a column that left the product is `columns_removed` and nothing runs until the user
+  sends `drop`. Reports have a `usage` block and the audit a row per download. The preview endpoint and page are gone: the CSV and
+  Excel downloads are the whole table through the same compiler. Never work around these checks.
 - Phase 7.26 (`docs/plans/phase-7.26.md`, migration `0043`): three personas, **no model call added**. The role `exception_manager` and
   the dev user `dev-exceptions` (Eden Exceptions: `exception_manager`, `operations`); `dev-operator` (Olive) keeps the onboarding roles
   and no longer holds `operations`. Propose fixes, a fix by hand, a rerun, the first step of an `exception_fix` (and of an

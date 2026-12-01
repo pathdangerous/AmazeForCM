@@ -174,13 +174,18 @@ export async function consume(browser: Browser, shot: Shot = none) {
   await consumer.goto(`${CONSUMER}#/catalogue`);
   await signIn(consumer, RILEY);
   await consumer.getByTestId(`catalogue-product-${FEED_CODE}`).click();
-  await expect(consumer.getByTestId("product-preview")).toBeVisible({ timeout: 60_000 });
+  // phase 7.27: the page opens on what the data is and "Get this data", never on rows
+  await expect(consumer.getByTestId("get-data")).toBeVisible({ timeout: 60_000 });
   await expect(consumer.getByTestId("product-dictionary")).toBeVisible();
+  await expect(consumer.getByTestId("product-preview")).toHaveCount(0);
   await shot(consumer, "W5-product-page");
   const download = consumer.waitForEvent("download");
-  await consumer.getByTestId("product-download-csv").click();
+  await consumer.getByTestId("whole-csv").click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
   const xlsx = consumer.waitForEvent("download");
-  await consumer.getByTestId("product-download-xlsx").click();
+  await consumer.getByTestId("whole-xlsx").click();
   expect((await xlsx).suggestedFilename()).toMatch(/\.xlsx$/);
+  await consumer.getByTestId("whole-show").click();
+  await expect(consumer.getByTestId("result-count")).toContainText("rows match", { timeout: 60_000 });
+  await shot(consumer, "W6-whole-table");
 }

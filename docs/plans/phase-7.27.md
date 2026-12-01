@@ -489,8 +489,36 @@ call, a `shortcut:` with the bound on columns scanned).
 - Section 12 (the demo story) and the "Not applied" wording in S3 follow Q1: the note reads `Could not map: "in the US". Country only
   holds ALL.` in both the agent's note and the UI.
 
-### Built so far
-- T1: the existing import-boundary test already scans `core/engine` and `core/domain`, so it covers the compiler without a change.
+### Outcome (T1 to T6 built; every line below is a fact checked by a test or a run, or a deviation)
+- **T1** `core/domain/query.py`, `core/engine/query_compile.py`, three settings. The import-boundary test already scans `core/engine` and
+  `core/domain`, so it covers the compiler without a change. Every operator on every type it allows is proved on real PostgreSQL
+  (a temporary table named `standard_records` for the transaction), every refusal, hostile values (only ever parameters), the hash.
+- **T2** `QueryBuilderAgent`, prompt `query_builder.v1`, the `query_spec` kind, form, propose and start-over. The mock puts an unmapped
+  phrase in `notes` and never makes a filter of it (`Could not map: "in the US"`, tested at the rule, the agent, the API and the UI).
+  The strict-schema test has the agent; the live test has the case and `MAX_CALLS = 14` (not run: no Azure here).
+- **T3** `query_runs`, runs, pages, files, usage in reports and the audit. The read-only savepoint is `SELECT set_config(...)` rolled
+  back with the savepoint, so a run can then write its own row in the same transaction. A temporary table may be written in a read-only
+  transaction; a real one may not (tested on `notifications`).
+- **T4** saved queries, versions, archive, the column-removed path. A `labels` column (key to label at save time) was added to
+  `saved_query_versions` so a column that has left the product can still be named in words.
+- **T5** the consumer UI (S1 to S5), `formatUtc()` in `format.ts`, `query.css`; the preview endpoint, step, constant and page are gone
+  (`tests/test_no_orphan_preview.py`). The demo's stories: operator 2 passed, demo 1 passed (it now runs Riley's path), PoC 1 passed.
+
+### Deviations from this plan (all small; none loosens a rule)
+1. The preview's removal moved from T3 to T5, so no commit has a UI that asks for an endpoint that is gone.
+2. Model down is the existing generic answer (503 `The model did not answer`, from `main.py`'s `LLMUnavailable` handler), not
+   `external_agent_unavailable` (that is for the external agent port).
+3. The mock's note does not explain *why* ("Country only holds ALL"): it cannot know a phrase means a column. The note quotes the words.
+4. `Start over` after edits asks once inline (a short alert with two buttons) instead of a browser `confirm()`.
+5. The product-page test rewrite (`ProductView.test.tsx`) and `format.ts` were written with or before their tests, not after a shown
+   failure; every other new test was shown failing first. Two small test files were patched once through a Python one-liner instead of
+   the file tools (a rule slip, repaired and not repeated).
+6. `QueryProductNotFound`, `QueryNotEntitled` and `NoReleasedData` sit beside `product_page.ProductNotFound`; the old `NotEntitled` and
+   `NoData` of the product page went with the preview.
+7. The HTTP body for "nothing released" is `no_released_data` on every way to rows (the old downloads said `no_data`).
+8. Existing tests touched because a list they enumerate gained an entry or a name changed: `test_mock_rules`, `test_prompts`,
+   `test_domain_models`, `test_azure_strict_schemas`, `test_migrations`, `test_api_consumer_products`, the consumer UI's product and
+   shell tests, and the stories' consumer steps.
 
 ## 15. The questions as asked (kept for the record; each had a default)
 
