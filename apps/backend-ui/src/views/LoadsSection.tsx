@@ -1,12 +1,14 @@
-import { Button, Group, Table, Text, Title } from "@mantine/core";
+import { Button, Group, Table, Text } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "../../../ui-shared/phase711";
 import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage } from "../api";
 import { formatWhen } from "../theme";
+import FeedSection from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
 
 // Step 13 on a registered feed (phase 6 plan, section 10): the latest loads with their four stages and counts, and
 // Load now for operations (the job's own fetch and load of this one feed; it needs a go-live).
+// Phase 7.28: no "!" here. The page lists loads, not the fetched files, so it cannot tell that a stored file waits to be loaded.
 
 function stageText(load: LoadOnPage): string {
   return load.stages.map((s) =>
@@ -73,8 +75,7 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
   }
 
   return (
-    <div data-testid="section-loads">
-      <Title order={3} mt="xl" mb="xs">Loads</Title>
+    <FeedSection name="loads" title="Loads">
       {notice}
       {page.loads.length === 0 ? <Text className="muted">No load yet.</Text> : (
         <>
@@ -147,6 +148,6 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
       </Group>
       {!canLoad && (roles.includes("operations") ? <Text className="muted" mt="sm">Load now needs a go-live first.</Text>
         : <Text className="muted" mt="sm">Only operations loads a feed by hand.</Text>)}
-    </div>
+    </FeedSection>
   );
 }

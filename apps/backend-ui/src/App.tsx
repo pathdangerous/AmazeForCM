@@ -277,7 +277,7 @@ function App() {
                     canAct={!!me && me.roles.includes("backend_team")}
                     canRun={!!me && (me.roles.includes("glossary_owner") || me.roles.includes("backend_team"))}
                     canMap={!!me && me.roles.includes("data_steward")} changed={changed} onChange={onChange}
-                    section={feedSection} />
+                    section={feedSection} fourEyes={fourEyes} />
         )}
         </div>
       </main>

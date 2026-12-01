@@ -4,6 +4,7 @@ import {
   apiPost, describeError, words, type Backtest, type FeedPage, type PendingRule, type RefusedRule, type ReturnedRule,
 } from "../api";
 import { formatWhen } from "../theme";
+import FeedSection, { useReportAttention, waitsForUser } from "./FeedSection";
 import RuleRowsButton from "./RuleRowsPanel";
 
 // Step 09 on a registered feed (phase 6 plan, section 10): the rules it has, the rules waiting for the data steward
@@ -88,12 +89,15 @@ function PendingRuleRow({ rule, roles, busy, devUser, onDecide }: {
   );
 }
 
-export default function RulesSection({ page, devUser, roles, onChange, onMessage, onError, notice }: {
-  page: FeedPage; devUser: string; roles: string[]; onChange: () => void; onMessage: (m: string) => void;
-  onError: (m: string | null) => void; notice?: ReactNode; // phase 7.5: the page's result line, when it is ours
+export default function RulesSection({ page, devUser, userId = "", roles, fourEyes = true, onChange, onMessage, onError, notice, onAttention }: {
+  page: FeedPage; devUser: string; userId?: string; roles: string[]; fourEyes?: boolean; onChange: () => void;
+  onMessage: (m: string) => void; onError: (m: string | null) => void;
+  notice?: ReactNode; // phase 7.5: the page's result line, when it is ours
+  onAttention?: (needed: boolean) => void; // phase 7.28: a pending rule waits for this user's role at its stage
 }) {
   const [busy, setBusy] = useState(false);
   const { rules, feed } = page;
+  useReportAttention(onAttention, rules.pending.some((r) => waitsForUser(r, roles, userId, fourEyes)));
   const [kept, setKept] = useState<Kept | null>(() => readKept(feed.id));
   const returned = kept?.returned ?? [];
   const refused = kept?.refused ?? [];
@@ -132,8 +136,7 @@ export default function RulesSection({ page, devUser, roles, onChange, onMessage
   });
 
   return (
-    <div data-testid="section-rules">
-      <Title order={3} mt="xl" mb="xs">Rules</Title>
+    <FeedSection name="rules" title="Rules">
       {notice}
       {rules.current.length === 0 ? <Text className="muted">No rule yet.</Text> : (
         <Table.ScrollContainer minWidth={800}>
@@ -206,6 +209,6 @@ export default function RulesSection({ page, devUser, roles, onChange, onMessage
           <span className="muted">the agent's answer is back-tested before you see it</span>
         </Group>
       ) : <Text className="muted" mt="sm">Only the data steward proposes rules; the steward and then the checker decide them.</Text>}
-    </div>
+    </FeedSection>
   );
 }

@@ -13,6 +13,7 @@ import DeliveriesTab from "./DeliveriesTab";
 import FeedDefects from "./FeedDefects";
 import ExceptionsSection from "./ExceptionsSection";
 import FeedLifecycle from "./FeedLifecycle";
+import FeedSection, { AttentionBadge, SectionGroup, useSectionGroup } from "./FeedSection";
 import ProfileHistory from "./ProfileHistory";
 import GoLiveSection from "./GoLiveSection";
 import ImpactPanel from "./ImpactPanel";
@@ -59,16 +60,15 @@ function ResultLine({ result }: { result: Result }) {
     : <Text className="bad" role="alert" mb="xs">{result.text}</Text>;
 }
 
-// One part of the feed page: a section-<name> element with its heading, and the result line when it is here.
+// One part of the feed page: a collapsible section-<name> element with its heading, and the result line when it is here.
 function Section({ name, title, result, children }: {
-  name: string; title: ReactNode; result: Result | null; children: ReactNode;
+  name: string; title: string; result: Result | null; children: ReactNode;
 }) {
   return (
-    <div data-testid={`section-${name}`}>
-      <Title order={3} mt="xl" mb="xs">{title}</Title>
+    <FeedSection name={name} title={title}>
       {result?.at === name && <ResultLine result={result} />}
       {children}
-    </div>
+    </FeedSection>
   );
 }
 
@@ -203,11 +203,19 @@ function resultAt(action: string, page: FeedPage, canAct: boolean): string {
 const ACTED_ON: Record<string, string> = { profile: "file", "profile/summary": "summary", signoff: "signoff",
                                            register: "register" };
 
-export default function FeedView({ feedId, devUser, me, people, canAct, canRun, canMap, changed, onChange, section = null }: {
+type FeedViewProps = {
   feedId: string; devUser: string; me: User | null; people: Record<string, string>; canAct: boolean;
   canRun: boolean; canMap: boolean; changed: number; onChange: () => void;
   section?: string | null; // phase 7.24: #/feed/<id>/<section> opens a tab (deliveries, impact) or scrolls to a section
-}) {
+  fourEyes?: boolean; // phase 7.28: REQUIRE_FOUR_EYES as /api/health says it; true (no "!" for a step the server would refuse) when unknown
+};
+
+// Phase 7.28: what a section remembers (open or closed) and what the page holds is one feed's: another feed starts afresh.
+export default function FeedView(props: FeedViewProps) {
+  return <FeedViewOf key={props.feedId} {...props} />;
+}
+
+function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, changed, onChange, section = null, fourEyes = true }: FeedViewProps) {
   const [page, setPage] = useState<FeedPage | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -219,6 +227,8 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
   const [visibility, setVisibility] = useState<"open" | "restricted">("open");
   const [tab, setTab] = useState<"overview" | "deliveries" | "impact" | "defects">("overview");
   const name = (userId: string) => people[userId] ?? userId; // P8: a person by name; an unknown id as itself
+  const group = useSectionGroup(feedId);
+  const { setOpen } = group;
 
   useEffect(() => {
     if (!devUser) return;
@@ -241,16 +251,17 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
     let tries = 0;
     const timer = setInterval(() => {
       const target = document.querySelector(`[data-testid="section-${section}"], [data-testid="${section}"]`);
-      if (target) { target.scrollIntoView?.({ block: "start" }); clearInterval(timer); } else if (++tries >= 20) clearInterval(timer);
+      if (target) { setOpen(section, true); target.scrollIntoView?.({ block: "start" }); clearInterval(timer); } else if (++tries >= 20) clearInterval(timer);
     }, 150);
     return () => clearInterval(timer);
-  }, [loaded, section]);
+  }, [loaded, section, setOpen]);
 
-  // P9: the section holding the result line comes into view
+  // P9: the section holding the result line comes into view (open, if it was collapsed)
   useEffect(() => {
     if (!result) return;
+    setOpen(result.at, true);
     document.querySelector(`[data-testid="section-${result.at}"]`)?.scrollIntoView?.({ block: "start" });
-  }, [result]);
+  }, [result, setOpen]);
 
   async function act(action: string, body: unknown, describe: (r: { result?: { outcome: string } }) => string) {
     setBusy(true);
@@ -291,6 +302,8 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
     onError: (text: string | null) => (text === null ? undefined : setResult({ ok: false, text, at })),
     notice: result?.at === at ? <ResultLine result={result} /> : null,
   });
+  // phase 7.28: a section that knows a decision waits for the current user says so here; the page does not work it out again
+  const attend = (at: string) => (needed: boolean) => group.setAttention(at, needed);
 
   const runBuilder = () => step("glossary-builder", async () => {
     const r = await apiPost<{ created: boolean }>(`/api/amaze/feeds/${feedId}/glossary/run`, {}, devUser);
@@ -316,6 +329,13 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
   const items = outcome === "rejected" ? "reasons" : "gaps";
   const ofLatestFile = profile !== null && page.last_file !== null && profile.fetch_id === page.last_file.id; // P6
   const leftToMap = page.columns.some((c) => !c.mapped_to && !c.pending); // P18
+  // phase 7.28: the "!" of the sections this page draws itself, each only when its own form or buttons are shown to this user
+  const own = {
+    signoff: canAct && page.next_action === "sign_off" && !!page.summary,
+    register: canAct && page.next_action === "register",
+    mapping: feed.stage === "registered" && canMap && page.columns.some((c) => c.pending !== null),
+  };
+  const overviewNeeds = group.anyAttention(own);
 
   return (
     <section data-testid="feed-view">
@@ -343,6 +363,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
                            color: tab === name ? "var(--amz-on-bright)" : "var(--amz-text)",
                            border: "1px solid var(--amz-line)", borderRadius: 4 }}>
             {name === "overview" ? "Overview" : name === "deliveries" ? "Deliveries" : name === "impact" ? "Impact" : "Defects"}
+            {name === "overview" && overviewNeeds && <AttentionBadge testId="tab-attention-overview" />}
           </button>
         ))}
       </div>
@@ -362,6 +383,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
         </div>
       )}
       <div hidden={tab !== "overview"} role="tabpanel" id="feed-tabpanel-overview" aria-labelledby="feed-tab-overview">
+      <SectionGroup group={group} indexId="feed-index" active={tab === "overview"} own={own}>
       {(page.todo_actions ?? []).length > 0 && (
         <Section name="todo" title="To do by a person" result={result}>
           <ul data-testid="todo-actions" style={{ margin: 0, paddingLeft: 18 }}>
@@ -385,7 +407,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
 
       <Section name="schedule" title="Schedule" result={result}>
         <ScheduleSection feedId={feedId} schedule={page.schedule ?? null} schedules={page.schedules ?? []} me={me}
-                         devUser={devUser} onChanged={onChange} />
+                         devUser={devUser} onChanged={onChange} needed={feed.stage !== "rejected"} onAttention={attend("schedule")} />
       </Section>
 
       <Section name="requirements" title="Requirements that select it" result={result}>
@@ -651,16 +673,18 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
               </Text>
             )}
           </Section>
-          <RulesSection page={page} devUser={devUser} roles={me?.roles ?? []} onChange={onChange} {...reporter("rules")} />
+          <RulesSection page={page} devUser={devUser} userId={me?.id ?? ""} roles={me?.roles ?? []} fourEyes={fourEyes}
+                        onChange={onChange} onAttention={attend("rules")} {...reporter("rules")} />
           <GoLiveSection page={page} devUser={devUser} userId={me?.id ?? ""} roles={me?.roles ?? []} people={people}
-                         onChange={onChange} {...reporter("go-live")} />
-          <DriftSection key={`drift-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser} canAct={canMap} />
+                         fourEyes={fourEyes} onChange={onChange} onAttention={attend("go-live")} {...reporter("go-live")} />
+          <DriftSection key={`drift-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser} canAct={canMap}
+                        onAttention={attend("drift")} />
           <Section name="code" title="Generated code" result={result}>
             <CodeView key={`code-${page.loads.length}-${page.loads[0]?.id}`} feedId={feed.id} devUser={devUser} />
           </Section>
           <LoadsSection page={page} devUser={devUser} roles={me?.roles ?? []} onChange={onChange} {...reporter("loads")} />
           <ExceptionsSection key={`exceptions-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser}
-                             roles={me?.roles ?? []} />
+                             roles={me?.roles ?? []} onAttention={attend("exceptions")} />
         </>
       )}
 
@@ -670,6 +694,7 @@ export default function FeedView({ feedId, devUser, me, people, canAct, canRun, 
                           canErase={!!me && (me.roles.includes("operations") || (feed.owner_id !== null && feed.owner_id === me.id))} />
         </Section>
       )}
+      </SectionGroup>
       </div>
     </section>
   );

@@ -1,4 +1,4 @@
-import { Button, Group, NativeSelect, Table, Text, TextInput, Title } from "@mantine/core";
+import { Button, Group, NativeSelect, Table, Text, TextInput } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
   addExceptionFix, decideExceptionGroups, defectRef, describeError, getFeedExceptions, getLoadExceptions, proposeExceptionFixes,
@@ -6,6 +6,7 @@ import {
   type ExceptionGroup, type GroupFix, type LoadExceptionCounts, type LoadExceptions, type RerunResult,
 } from "../api";
 import { formatWhen } from "../theme";
+import FeedSection, { useReportAttention } from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
 
 // Phase 7.14: a load's exceptions (a flagged row and one rule), grouped by the rule and the shape of the values it looks
@@ -66,7 +67,10 @@ function AddFix({ groups, onAdd }: { groups: ExceptionGroup[]; onAdd: (g: string
   );
 }
 
-export default function ExceptionsSection({ feedId, devUser, roles = [] }: { feedId: string; devUser: string; roles?: string[] }) {
+export default function ExceptionsSection({ feedId, devUser, roles = [], onAttention }: {
+  feedId: string; devUser: string; roles?: string[];
+  onAttention?: (needed: boolean) => void; // phase 7.28: an open group, or a fix waiting on this user's role (the load shown)
+}) {
   const [loads, setLoads] = useState<LoadExceptionCounts[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [view, setView] = useState<LoadExceptions | null>(null);
@@ -112,10 +116,14 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
     }
   }
 
+  // only a held load's groups take fixes (can_fix): an open group is the exception manager's to propose for, and a fix
+  // waiting at a step whose role this user holds is theirs to decide
+  useReportAttention(onAttention, !!view && view.can_fix && view.groups.some((g) =>
+    (g.state === "open" && steward) || (g.fix?.status === "pending" && roles.includes(g.fix.required_approver_roles[g.fix.approvals]))));
+
   if (loads === null || loads.length === 0) return error ? <Text role="alert" className="bad">{error}</Text> : null;
   return (
-    <div data-testid="section-exceptions">
-      <Title order={3} mt="xl" mb="xs">Exceptions</Title>
+    <FeedSection name="exceptions" title="Exceptions">
       {error && <Text role="alert" className="bad">{error}</Text>}
       {message && <Text data-testid="exceptions-message">{message}</Text>}
       <NativeSelect label="Load" data-testid="exceptions-load" value={chosen ?? ""}
@@ -233,6 +241,6 @@ export default function ExceptionsSection({ feedId, devUser, roles = [] }: { fee
           )}
         </>
       )}
-    </div>
+    </FeedSection>
   );
 }

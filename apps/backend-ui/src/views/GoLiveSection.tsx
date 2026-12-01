@@ -1,7 +1,8 @@
-import { Button, Group, NativeSelect, Text, TextInput, Title } from "@mantine/core";
+import { Button, Group, NativeSelect, Text, TextInput } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { apiPost, describeError, type FeedPage } from "../api";
 import { formatWhen } from "../theme";
+import FeedSection, { useReportAttention, waitsForUser } from "./FeedSection";
 import ImpactPanel from "./ImpactPanel";
 import PipelinePanel from "./PipelinePanel";
 
@@ -16,10 +17,11 @@ const STEPS = [
   { value: "09", label: "09 Rules" },
 ] as const;
 
-export default function GoLiveSection({ page, devUser, userId, roles, people, onChange, onMessage, onError, notice }: {
-  page: FeedPage; devUser: string; userId: string; roles: string[]; people: Record<string, string>;
+export default function GoLiveSection({ page, devUser, userId, roles, people, fourEyes = true, onChange, onMessage, onError, notice, onAttention }: {
+  page: FeedPage; devUser: string; userId: string; roles: string[]; people: Record<string, string>; fourEyes?: boolean;
   onChange: () => void; onMessage: (m: string) => void; onError: (m: string | null) => void;
   notice?: ReactNode; // phase 7.5: the page's result line, when it is ours
+  onAttention?: (needed: boolean) => void; // phase 7.28: a prepared go-live waits for this user's approval
 }) {
   const name = (id: string) => people[id] ?? id; // phase 7.5, assumption 12
   const [busy, setBusy] = useState(false);
@@ -32,6 +34,7 @@ export default function GoLiveSection({ page, devUser, userId, roles, people, on
   const owner = page.registration?.owner_id ?? null;
   const canPrepare = roles.includes("backend_team");
   const isOwner = roles.includes("data_owner") && owner === userId;
+  useReportAttention(onAttention, !!summary && isOwner && waitsForUser(summary, roles, userId, fourEyes));
 
   async function run(work: () => Promise<string>) {
     setBusy(true);
@@ -70,8 +73,7 @@ export default function GoLiveSection({ page, devUser, userId, roles, people, on
   });
 
   return (
-    <div data-testid="section-go-live">
-      <Title order={3} mt="xl" mb="xs">Go-live</Title>
+    <FeedSection name="go-live" title="Go-live">
       {notice}
       {live.latest ? (
         <Text data-testid="go-live-latest">
@@ -132,6 +134,6 @@ export default function GoLiveSection({ page, devUser, userId, roles, people, on
             : <span className="muted">a test load of the latest file, then the agent's summary for the owner</span>}
         </Group>
       ) : <Text className="muted" mt="sm">Only the backend team prepares a go-live.</Text>}
-    </div>
+    </FeedSection>
   );
 }

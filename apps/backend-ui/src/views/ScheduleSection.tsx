@@ -2,13 +2,16 @@ import { Alert, Button, Text } from "@mantine/core";
 import { useState } from "react";
 import { apiPost, describeError, type FeedScheduleT, type ScheduleAnswer, type User } from "../api";
 import { formatWhen } from "../theme";
+import { useReportAttention } from "./FeedSection";
 import ImpactPanel from "./ImpactPanel";
 import ScheduleForm, { describeSchedule, scheduleBody, scheduleValid, valueOf, type ScheduleValue } from "./ScheduleForm";
 
 // Phase 7.21: the schedule in force on the feed page, "Change schedule" (a new version; who and when are recorded), and every
 // version. A feed made before the question existed shows "Schedule not set" and a button to set it.
-export default function ScheduleSection({ feedId, schedule, schedules, me, devUser, onChanged }: {
+export default function ScheduleSection({ feedId, schedule, schedules, me, devUser, onChanged, needed = true, onAttention }: {
   feedId: string; schedule: FeedScheduleT | null; schedules: FeedScheduleT[]; me: User | null; devUser: string; onChanged: () => void;
+  needed?: boolean; // phase 7.28: false for a feed that never needs one (a rejected feed)
+  onAttention?: (needed: boolean) => void; // phase 7.28: a "!" when the feed has no schedule and this user may give it
 }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState<ScheduleValue>(valueOf(schedule));
@@ -17,6 +20,7 @@ export default function ScheduleSection({ feedId, schedule, schedules, me, devUs
   const [note, setNote] = useState<string | null>(null);
   const [impactBlocked, setImpactBlocked] = useState(false); // phase 7.23: a breaking impact is not ticked yet
   const mayChange = !!me && me.roles.includes("backend_team");
+  useReportAttention(onAttention, needed && schedule === null && mayChange);
   // a feed with no schedule yet is being given its first one: nobody has a refresh to lose
   const judged = editing && schedule !== null && scheduleValid(value);
 

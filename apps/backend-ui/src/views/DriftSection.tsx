@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   addDriftAction, decideProposal, defectRef, describeError, getDrift, type DriftAction, type DriftView, type ImpactChange,
 } from "../api";
+import FeedSection, { useReportAttention } from "./FeedSection";
 import ImpactPanel from "./ImpactPanel";
 import RaiseDefect from "./RaiseDefect";
 
@@ -32,7 +33,10 @@ function who(a: DriftAction): string {
 // Drift on a new delivery (T4): what step 12 found against the last accepted structure, the actions it came with (made by
 // code, no model), and a person's choice: select or reject each, or add one. A selected action reaches the later agents; the
 // next go-live stores the next code version, and the Code view shows its diff. A changed column order is information only.
-export default function DriftSection({ feedId, devUser, canAct }: { feedId: string; devUser: string; canAct: boolean }) {
+export default function DriftSection({ feedId, devUser, canAct, onAttention }: {
+  feedId: string; devUser: string; canAct: boolean;
+  onAttention?: (needed: boolean) => void; // phase 7.28: an open finding with no action chosen, and this user can choose one
+}) {
   const [view, setView] = useState<DriftView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -55,6 +59,8 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
     .then((v) => { setView(v); setAdding(false); setReason(""); setColumn(""); setError(null); })
     .catch((err: unknown) => setError(describeError(err)));
 
+  useReportAttention(onAttention, canAct && !!view && view.load_id !== null && view.actions.some((a) => a.status === "pending"));
+
   if (!view || view.load_id === null) return error ? <Text role="alert" className="bad">{error}</Text> : null;
   const r = view.report;
   const lines = [
@@ -75,6 +81,7 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
   ];
 
   return (
+    <FeedSection name="drift" title="Drift">
     <div data-testid="drift">
       {error && <Text role="alert" className="bad">{error}</Text>}
       <ul data-testid="drift-report" style={{ margin: "0 0 8px", paddingLeft: 18 }}>
@@ -127,5 +134,6 @@ export default function DriftSection({ feedId, devUser, canAct }: { feedId: stri
         </div>
       )}
     </div>
+    </FeedSection>
   );
 }

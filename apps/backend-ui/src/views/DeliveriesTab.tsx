@@ -1,9 +1,10 @@
-import { NativeSelect, Table, Text, Title } from "@mantine/core";
+import { NativeSelect, Table, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { LoadingSkeleton } from "../../../ui-shared/phase711";
 import {
   apiGet, defectRef, describeError, type DeliveriesAnswer, type DeliveriesShown, type DeliveryRowT, type DeliveryStatus,
 } from "../api";
+import FeedSection, { SectionGroup, useSectionGroup } from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
 import { describeSchedule } from "./ScheduleForm";
 
@@ -180,19 +181,18 @@ function Recurring({ shown, feedId, devUser }: { shown: DeliveriesShown; feedId:
       </div>
       {shown.rows.length > 0 && (
         <>
-          <Title order={4} mt="md" mb="xs">Calendar</Title>
-          <Calendar rows={shown.rows} />
-          <Title order={4} mt="md" mb="xs">Arrival against the expected window</Title>
-          <ArrivalChart rows={shown.rows} />
-          <Title order={4} mt="md" mb="xs">Rows in each delivery</Title>
-          <RowsChart rows={shown.rows} />
-          <Title order={4} mt="md" mb="xs">Every expected delivery</Title>
-          <DeliveryTable rows={shown.rows} feedId={feedId} devUser={devUser} />
+          <FeedSection name="deliveries-calendar" title="Calendar" level={4}><Calendar rows={shown.rows} /></FeedSection>
+          <FeedSection name="deliveries-arrival" title="Arrival against the expected window" level={4}>
+            <ArrivalChart rows={shown.rows} />
+          </FeedSection>
+          <FeedSection name="deliveries-rows" title="Rows in each delivery" level={4}><RowsChart rows={shown.rows} /></FeedSection>
+          <FeedSection name="deliveries-table" title="Every expected delivery" level={4}>
+            <DeliveryTable rows={shown.rows} feedId={feedId} devUser={devUser} />
+          </FeedSection>
         </>
       )}
       {shown.unexpected.length > 0 && (
-        <>
-          <Title order={4} mt="md" mb="xs">Unexpected deliveries ({shown.unexpected.length})</Title>
+        <FeedSection name="deliveries-unexpected" title={`Unexpected deliveries (${shown.unexpected.length})`} level={4}>
           <ul data-testid="dlv-unexpected" style={{ margin: 0, paddingLeft: 18 }}>
             {shown.unexpected.map((u) => (
               <li key={u.load_id}>
@@ -201,7 +201,7 @@ function Recurring({ shown, feedId, devUser }: { shown: DeliveriesShown; feedId:
               </li>
             ))}
           </ul>
-        </>
+        </FeedSection>
       )}
     </>
   );
@@ -213,6 +213,7 @@ export default function DeliveriesTab({ feedId, devUser, changed, onOpenSchedule
   const [windowDays, setWindowDays] = useState<"30" | "90" | "all">("30");
   const [answer, setAnswer] = useState<DeliveriesAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const group = useSectionGroup(feedId);
 
   useEffect(() => {
     if (!devUser) return;
@@ -225,6 +226,7 @@ export default function DeliveriesTab({ feedId, devUser, changed, onOpenSchedule
 
   return (
     <section data-testid="deliveries-tab" aria-label="Deliveries">
+      <SectionGroup group={group} indexId="deliveries-index"> {/* phase 7.28: its own index; no part ever shows a "!" */}
       {error && <Text className="bad" role="alert">{error}</Text>}
       {!answer && !error && <LoadingSkeleton label="Loading deliveries…" />}
       {answer?.outcome === "schedule_not_set" && (
@@ -261,6 +263,7 @@ export default function DeliveriesTab({ feedId, devUser, changed, onOpenSchedule
           <Recurring shown={answer} feedId={feedId} devUser={devUser} />
         </>
       )}
+      </SectionGroup>
     </section>
   );
 }
