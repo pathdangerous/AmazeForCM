@@ -29,11 +29,13 @@ from core.domain.report import (
     FeedNumbers,
     Period,
     PeriodNumbers,
+    ProductUsage,
     ReportNumbers,
     ReportSummaryInput,
     RerunNumbers,
     SubjectRole,
     Totals,
+    UsageNumbers,
 )
 from core.repositories.reports import ReportRepository  # noqa: F401 (the step's own name for it)
 from core.repositories.exception_resolutions import ExceptionResolutionRepository  # noqa: F401
@@ -128,6 +130,21 @@ def _feed_numbers(session: Session, feed_id: UUID, code: str, period: Period, pa
         drift_events=drift, patterns=len(patterns))
 
 
+def usage_numbers(session: Session, *, feed_ids: list[UUID], start: datetime, end: datetime) -> UsageNumbers:
+    """Phase 7.27: the runs of a consumer's query on the products of these feeds, from query_runs, in code."""
+    found = session.execute(text(
+        "SELECT r.product_code, count(*) FILTER (WHERE r.kind = 'view'), count(*) FILTER (WHERE r.kind IN ('csv', 'xlsx')), "
+        "count(DISTINCT r.user_id), COALESCE(sum(r.rows_returned), 0) FROM query_runs r JOIN products p ON p.code = r.product_code "
+        "WHERE p.feed_id = ANY(:ids) AND r.created_at >= :s AND r.created_at < :e GROUP BY r.product_code ORDER BY r.product_code"),
+        {"ids": feed_ids, "s": start, "e": end}).all()
+    users = session.scalar(text(
+        "SELECT count(DISTINCT r.user_id) FROM query_runs r JOIN products p ON p.code = r.product_code "
+        "WHERE p.feed_id = ANY(:ids) AND r.created_at >= :s AND r.created_at < :e"), {"ids": feed_ids, "s": start, "e": end})
+    by_product = [ProductUsage(product_code=c, queries=q, downloads=d, users=u, rows_delivered=int(n)) for c, q, d, u, n in found]
+    return UsageNumbers(queries=sum(p.queries for p in by_product), downloads=sum(p.downloads for p in by_product),
+                        users=users or 0, rows_delivered=sum(p.rows_delivered for p in by_product), by_product=by_product)
+
+
 def build_numbers(session: Session, *, subject_id: str, role: SubjectRole, period: Period,
                   settings: Settings | None = None) -> ReportNumbers:
     """Read only. Every figure of the report, counted from the tables. A feed with nothing in the period is still listed
@@ -172,7 +189,8 @@ def build_numbers(session: Session, *, subject_id: str, role: SubjectRole, perio
         drift_events=total("drift_events"), patterns=patterns, always_failing=always_failing, referred_groups=referred,
         decisions=decisions,
         defects=defect_numbers(session, subject_id=subject_id, role=role, feed_ids=ids, start=_start(period.start),
-                               end=_start(period.end), settings=settings))
+                               end=_start(period.end), settings=settings),
+        usage=usage_numbers(session, feed_ids=ids, start=_start(period.start), end=_start(period.end)))
 
 
 # ---------------------------------------------------------------- the narrative check

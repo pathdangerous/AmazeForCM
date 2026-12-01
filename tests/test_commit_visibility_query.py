@@ -51,6 +51,24 @@ async def test_a_proposal_commits_its_call_row_and_the_pending_proposal(released
     assert committed(released.engine, f"SELECT count(*) FROM proposals WHERE id = '{proposal}'") == [(1,)]
 
 
+async def test_running_the_proposal_commits_the_run_and_the_approval(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        proposed = (await client.post(f"{BASE}/products/syn_loadable/query/propose", headers=RILEY,
+                                      json={"request": "Volume above 100000: instrument id, volume"})).json()
+        response = await client.post(f"{BASE}/products/syn_loadable/query/runs", headers=RILEY,
+                                     json={"spec": proposed["spec"], "proposal_id": proposed["proposal_id"]})
+        assert response.status_code == 200, response.text
+    assert committed(released.engine, "SELECT user_id, product_code, kind, rows_matched, edited FROM query_runs") == [
+        ("dev-requester", "syn_loadable", "view", 3, False)]
+    assert committed(released.engine, "SELECT status FROM proposals WHERE kind = 'query_spec'") == [("approved",)]
+
+
+async def test_a_download_commits_its_run(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        assert (await client.get(f"{BASE}/products/syn_loadable/download.csv", headers=RILEY)).status_code == 200
+    assert committed(released.engine, "SELECT kind, rows_matched, rows_returned FROM query_runs") == [("csv", 150, 150)]
+
+
 async def test_starting_over_commits_the_rejection(released):
     async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
         proposal = (await client.post(f"{BASE}/products/syn_loadable/query/propose", headers=RILEY,

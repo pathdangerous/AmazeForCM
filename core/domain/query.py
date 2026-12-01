@@ -115,6 +115,19 @@ class NoReleasedData(StepResult):
     outcome: Literal["no_released_data"] = "no_released_data"
 
 
+class TooManyRows(StepResult):
+    """A download of more rows than QUERY_MAX_ROWS: nothing is written; the user is told the count and to ask for a part."""
+
+    outcome: Literal["too_many_rows"] = "too_many_rows"
+    matches: int
+    limit: int
+
+
+class TimedOut(StepResult):
+    outcome: Literal["timed_out"] = "timed_out"
+    seconds: int
+
+
 class NotYourQuery(StepResult):
     """Only the person who asked decides a query proposal (code only, like decide_scope())."""
 

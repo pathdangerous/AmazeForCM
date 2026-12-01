@@ -136,6 +136,11 @@ CONFLICTS = CONFLICTS + (LoadNotHeld, ExceptionGroupChangedMeanwhile, GroupDecis
 from core.repositories.errors import GlossaryUploadNotFound  # noqa: E402
 
 NOT_FOUND = NOT_FOUND + (GlossaryUploadNotFound,)
+# phase 7.27: a run or a saved query that is not the caller's is not found; an archived saved query is a conflict
+from core.repositories.errors import QueryRunNotFound, SavedQueryArchived, SavedQueryNotFound  # noqa: E402
+
+NOT_FOUND = NOT_FOUND + (QueryRunNotFound, SavedQueryNotFound)
+CONFLICTS = CONFLICTS + (SavedQueryArchived,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

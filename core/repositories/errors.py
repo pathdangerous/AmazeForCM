@@ -12,6 +12,18 @@ class ProposalNotFound(RepositoryError, LookupError):
     """No proposal has this id."""
 
 
+class QueryRunNotFound(RepositoryError, LookupError):
+    """No run of a consumer's query has this id for this person (another person's run is not found too; phase 7.27)."""
+
+
+class SavedQueryNotFound(RepositoryError, LookupError):
+    """No saved query of this person has this id (another person's is not found too; phase 7.27)."""
+
+
+class SavedQueryArchived(RepositoryError):
+    """The saved query is archived: it cannot be run, edited or archived again (phase 7.27; archive is final)."""
+
+
 class ProposalLogEntryNotFound(RepositoryError, LookupError):
     """A proposal must point at a logged model call, and none has this id."""
 

@@ -326,9 +326,3 @@ def preview(session: Session, *, code: str, user: UserLike, identity: IdentityLi
     if not isinstance(found, Export):
         return found
     return Preview(columns=found.columns, rows=list(found.rows))
-
-
-def export_rows(session: Session, *, code: str, user: UserLike,
-                identity: IdentityLike | None = None) -> Export | NotEntitled | NoData | ProductNotFound:
-    """Every record of the latest released load, for a download."""
-    return _rows_of(session, code, user, None, identity)

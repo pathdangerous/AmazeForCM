@@ -113,6 +113,24 @@ class DefectNumbers(BaseModel):
     by_severity: dict[str, int]  # the open ones at the end
 
 
+class ProductUsage(BaseModel):
+    product_code: str
+    queries: int  # views: the first page of a query or of the whole table
+    downloads: int  # CSV and Excel files
+    users: int  # distinct people
+    rows_delivered: int
+
+
+class UsageNumbers(BaseModel):
+    """Phase 7.27: how the report's products were used (query_runs, counted in UTC days and months)."""
+
+    queries: int
+    downloads: int
+    users: int  # distinct people across the products
+    rows_delivered: int
+    by_product: list[ProductUsage]
+
+
 class ReportNumbers(BaseModel):
     subject_id: str
     subject_role: SubjectRole
@@ -128,6 +146,7 @@ class ReportNumbers(BaseModel):
     referred_groups: list[ReferredGroup]  # each once (plan, assumption 5)
     decisions: DecisionNumbers | None  # a data steward's own decisions in the period; None for an owner
     defects: DefectNumbers | None = None  # phase 7.25: a report made before it has none
+    usage: UsageNumbers | None = None  # phase 7.27: a report made before it has none
 
 
 class ReportSummaryInput(BaseModel):

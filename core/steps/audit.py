@@ -34,13 +34,14 @@ class AuditRow(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     at: datetime
-    kind: Literal["decision", "rerun", "erasure", "upload", "schedule", "defect"]
+    kind: Literal["decision", "rerun", "erasure", "upload", "schedule", "defect", "query"]
     feed_id: UUID | None
     feed_code: str | None
     who: str | None  # None: a rerun made before 0035 recorded who
     role: str | None
     decision: Literal["approved", "rejected", "started", "erased", "uploaded", "set", "changed",
-                      "raised", "assigned", "moved", "severity", "reopened"]  # the last five: a defect's events (7.25)
+                      "raised", "assigned", "moved", "severity", "reopened",  # the five: a defect's events (7.25)
+                      "downloaded"]  # a consumer's CSV or Excel file (7.27)
     item: str  # the proposal's kind, "load" for a rerun, "profiles" for an erase (7.16), "glossary_upload" (7.19), "schedule" (7.21), "defect" (7.25)
     summary: str
     by: Literal["agent", "manual", "rule", "system"]  # who made the item; `system` when system decided
@@ -120,6 +121,17 @@ SELECT e.created_at AS at, e.event, e.from_value, e.to_value, e.actor, e.note, d
    AND (CAST(:person AS text) IS NULL OR e.actor = CAST(:person AS text))
  ORDER BY e.created_at, e.seq
 """)
+QUERIES = text("""
+SELECT r.created_at AS at, r.user_id, r.kind, r.product_code, r.rows_returned, r.spec_hash, r.load_id, f.id AS feed_id,
+       f.code AS feed_code,
+       (SELECT c.version FROM code_versions c WHERE c.feed_id = f.id AND c.created_at <= r.created_at
+         ORDER BY c.version DESC LIMIT 1) AS code_version
+  FROM query_runs r LEFT JOIN products p ON p.code = r.product_code LEFT JOIN feeds f ON f.id = p.feed_id
+ WHERE r.kind IN ('csv', 'xlsx') AND r.created_at >= :start AND r.created_at < :end
+   AND (CAST(:feed AS uuid) IS NULL OR p.feed_id = CAST(:feed AS uuid))
+   AND (CAST(:person AS text) IS NULL OR r.user_id = CAST(:person AS text))
+ ORDER BY r.created_at, r.id
+""")
 DEFECT_DECISION = {"raised": "raised", "assigned": "assigned", "status": "moved", "severity": "severity", "reopened": "reopened"}
 COUNT_ORDER = ("new", "update", "unchanged", "invalid", "alias_conflict", "duplicate_in_file")
 
@@ -192,6 +204,12 @@ def audit_rows(session: Session, *, month: str, feed_id: UUID | None = None, per
             at=r.at, kind="defect", feed_id=r.feed_id, feed_code=r.feed_code, who=r.actor, role=None,
             decision=DEFECT_DECISION[r.event], item="defect", summary=_defect_summary(r), by="manual", agent=None,
             code_version=r.code_version, waiver=False, rerun_of=None, note=r.note))
+    for r in session.execute(QUERIES, params):  # phase 7.27: a download is data leaving Amaze; a view is not a row (it is counted)
+        rows.append(AuditRow(
+            at=r.at, kind="query", feed_id=r.feed_id, feed_code=r.feed_code, who=r.user_id, role=None, decision="downloaded",
+            item="query", summary=f"{r.product_code}: {r.rows_returned} rows as {r.kind}, spec {r.spec_hash[:8]}, release "
+                                  f"{str(r.load_id)[:8]}", by="manual", agent=None, code_version=r.code_version, waiver=False,
+            rerun_of=None, note=None, load_id=r.load_id))
     return sorted(rows, key=lambda row: row.at)  # stable: decisions keep their query order within a time
 
 

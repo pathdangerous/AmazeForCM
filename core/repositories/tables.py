@@ -1169,6 +1169,45 @@ class StandardRecordRow(Base):
     waived: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'::text[]"))
 
 
+class QueryRunRow(Base):
+    """Phase 7.27 (migration 0045): one run of a consumer's query: the first page of a view, or a CSV or Excel file. Append-only. No
+    foreign key: a run outlives its product and feed, like a defect (7.25) and an impact record (7.23)."""
+
+    __tablename__ = "query_runs"
+    __table_args__ = (
+        CheckConstraint("kind IN ('view', 'csv', 'xlsx')", name="kind"),
+        CheckConstraint("length(btrim(user_id)) > 0", name="user_id"),
+        CheckConstraint("jsonb_typeof(spec) = 'object'", name="spec"),
+        CheckConstraint("spec_hash ~ '^[0-9a-f]{64}$'", name="spec_hash"),
+        CheckConstraint("proposed_spec_hash IS NULL OR COALESCE(proposed_spec_hash ~ '^[0-9a-f]{64}$', false)",
+                        name="proposed_spec_hash"),
+        CheckConstraint("(saved_query_id IS NULL) = (saved_query_version IS NULL)", name="saved_query_pair"),
+        CheckConstraint("rows_matched >= 0 AND rows_returned >= 0 AND rows_returned <= rows_matched", name="rows"),
+        CheckConstraint("ms >= 0", name="ms"),
+        Index("ix_query_runs_product_code", "product_code", "created_at"),
+        Index("ix_query_runs_saved_query_id", "saved_query_id", postgresql_where=text("saved_query_id IS NOT NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    user_id: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    product_code: Mapped[str] = mapped_column(Text)
+    load_id: Mapped[uuid.UUID] = mapped_column(Uuid)  # the released load it ran on
+    kind: Mapped[str] = mapped_column(Text)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    spec_hash: Mapped[str] = mapped_column(Text)
+    proposed_spec_hash: Mapped[str | None] = mapped_column(Text)
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    saved_query_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    saved_query_version: Mapped[int | None] = mapped_column(Integer)
+    dropped: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'::text[]"))
+    edited: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    rows_matched: Mapped[int] = mapped_column(Integer)
+    rows_returned: Mapped[int] = mapped_column(Integer)
+    ms: Mapped[int] = mapped_column(Integer)
+
+
 class ProductRow(Base):
     __tablename__ = "products"
     __table_args__ = (

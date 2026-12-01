@@ -398,9 +398,10 @@ async def test_an_unknown_code_is_404(client):
 async def test_a_product_with_no_released_load_is_no_data(world, client, make_product):
     make_product(code="syn_empty", name="Empty product")
     world.session.commit()
-    for tail in ("preview", "download.csv", "download.xlsx"):
+    for tail, outcome in (("preview", "no_data"), ("download.csv", "no_released_data"),  # phase 7.27: the downloads name it so
+                          ("download.xlsx", "no_released_data")):
         response = await client.get(f"{BASE}/products/syn_empty/{tail}", headers=RILEY)
-        assert response.status_code == 404 and response.json()["detail"] == {"outcome": "no_data"}
+        assert response.status_code == 404 and response.json()["detail"] == {"outcome": outcome}
     page = (await client.get(f"{BASE}/products/syn_empty", headers=RILEY)).json()
     assert page["freshness"] is None
     assert page["certification"] is None and page["lineage"] == []

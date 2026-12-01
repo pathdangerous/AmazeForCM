@@ -291,6 +291,9 @@ REVIEWED_NULLABLE_CHECKS = {
     # 0045 (phase 7.27). Its NULL cases are in tests/test_db_query_proposals.py.
     "proposals.ck_proposals_names_a_query":
         "kind is NOT NULL; feed_id and requirement_id IS NULL spelt out; each JSON test wrapped in COALESCE(..., false)",
+    # 0045 (phase 7.27, T3). Their NULL cases are in tests/test_db_query_runs.py.
+    "query_runs.ck_query_runs_proposed_spec_hash": "proposed_spec_hash IS NULL OR COALESCE(..., false): never NULL",
+    "query_runs.ck_query_runs_saved_query_pair": "(saved_query_id IS NULL) = (saved_query_version IS NULL): never NULL",
 }
 
 

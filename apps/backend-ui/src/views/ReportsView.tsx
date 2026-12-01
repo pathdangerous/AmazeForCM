@@ -70,6 +70,13 @@ function NumbersBody({ n, devUser }: { n: ReportNumbers; devUser: string }) {
           ({n.defects.overdue_at_end} overdue). <a href="#/defects">Open the Defects page</a>
         </Text>
       )}
+      {n.usage && (
+        <Text data-testid="report-usage">
+          Usage: {n.usage.queries} queries and {n.usage.downloads} downloads by {n.usage.users} people; {n.usage.rows_delivered} rows delivered.
+          {n.usage.by_product.length > 0 && ` By product: ${n.usage.by_product.map((p) =>
+            `${p.product_code} ${p.queries} queries, ${p.downloads} downloads`).join("; ")}.`}
+        </Text>
+      )}
       {n.decisions && (
         <Text data-testid="report-decisions">
           Your decisions: {n.decisions.approved} approved, {n.decisions.rejected} rejected

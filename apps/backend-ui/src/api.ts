@@ -247,6 +247,8 @@ export type ReportNumbers = {
     decided_by: string; referred_at: string }[];
   decisions: { approved: number; rejected: number; by_kind: Record<string, number> } | null;
   defects?: { raised: number; closed: number; open_at_end: number; overdue_at_end: number; by_severity: Record<string, number> } | null;
+  usage?: { queries: number; downloads: number; users: number; rows_delivered: number;
+    by_product: { product_code: string; queries: number; downloads: number; users: number; rows_delivered: number }[] } | null; // phase 7.27
 };
 export type ReportT = ReportRowT & { numbers: ReportNumbers; numbers_sha256: string; narrative: string | null;
   narrative_note: string | null; narrative_log_id: string | null };
@@ -259,10 +261,11 @@ export const makeReport = (body: { kind: string; period_start: string; role: str
   apiPost<{ result: { outcome: string; report_id: string; version: number; reason?: string; figure?: string | null } }>(
     "/api/amaze/reports", body, devUser);
 
-export type AuditRowT = { at: string; kind: "decision" | "rerun" | "erasure" | "upload" | "schedule" | "defect"; feed_id: string | null;
+export type AuditRowT = { at: string; kind: "decision" | "rerun" | "erasure" | "upload" | "schedule" | "defect" | "query"; feed_id: string | null;
   feed_code: string | null; who: string | null; role: string | null;
   decision: "approved" | "rejected" | "started" | "erased" | "uploaded" | "set" | "changed"
-    | "raised" | "assigned" | "moved" | "severity" | "reopened"; // the last five: a defect's events (phase 7.25)
+    | "raised" | "assigned" | "moved" | "severity" | "reopened" // the five: a defect's events (phase 7.25)
+    | "downloaded"; // a consumer's CSV or Excel file (phase 7.27)
   item: string; summary: string;
   by: "agent" | "manual" | "rule" | "system"; agent: string | null; code_version: number | null; waiver: boolean;
   rerun_of: string | null; note: string | null; proposal_id: string | null; load_id: string | null;

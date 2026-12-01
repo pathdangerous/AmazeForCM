@@ -86,6 +86,20 @@ test("a report says the defects raised, closed, open and overdue (7.25), and an 
   expect(screen.queryByTestId("report-defects")).toBeNull();
 });
 
+test("a report says how its products were used (7.27), and an old report without usage says nothing", async () => {
+  stubFetch({ [`GET /api/amaze/reports/${ID}`]: report({ numbers: numbers({ usage: { queries: 4, downloads: 2, users: 3, rows_delivered: 158,
+    by_product: [{ product_code: "syn_security_master", queries: 4, downloads: 2, users: 3, rows_delivered: 158 }] } }) }) });
+  renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={ID} />);
+  const line = await screen.findByTestId("report-usage");
+  expect(line.textContent).toContain("Usage: 4 queries and 2 downloads by 3 people; 158 rows delivered.");
+  expect(line.textContent).toContain("syn_security_master 4 queries, 2 downloads");
+  cleanup();
+  stubFetch({ [`GET /api/amaze/reports/${ID}`]: report() });
+  renderWithTheme(<ReportsView devUser="dev-data-owner" roles={["data_owner"]} reportId={ID} />);
+  await screen.findByTestId("report-patterns");
+  expect(screen.queryByTestId("report-usage")).toBeNull();
+});
+
 const ALWAYS = [{ feed_id: "f1", feed_code: "syn_security_master", rule_key: "duplicate_key", failing_loads: 21,
   first_on: "2026-11-03", last_on: "2026-11-23" }];
 
