@@ -70,12 +70,12 @@ const withPending = (over: { origin: "agent" | "manual"; requested_by: string | 
 
 // ---- a. a mapping the steward asked for himself
 
-test("a: a steward's own mapping request gives no ! with four-eyes on, and gives one with it off", async () => {
+test("a: a steward who pressed Request on a column still gets a ! on Mapping, with four-eyes on or off, and Approve is enabled", async () => {
   const own = withPending({ origin: "manual", requested_by: OLIVE.id });
   show(own, OLIVE, { fourEyes: true });
-  await screen.findByTestId("section-mapping");
-  expect(screen.queryByTestId("attention-mapping")).toBeNull();
-  expect(screen.queryByTestId("tab-attention-overview")).toBeNull();
+  expect(await screen.findByTestId("attention-mapping")).toBeTruthy();
+  expect(screen.getByTestId("tab-attention-overview")).toBeTruthy();
+  await waitFor(() => expect((screen.getByTestId("approve-mapping") as HTMLButtonElement).disabled).toBe(false));
   cleanup();
 
   show(own, OLIVE, { fourEyes: false });

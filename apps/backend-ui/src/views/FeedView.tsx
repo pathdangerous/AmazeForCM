@@ -334,9 +334,9 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
   const own = {
     signoff: canAct && page.next_action === "sign_off" && !!page.summary,
     register: canAct && page.next_action === "register",
-    // 7.28b: the page now says who asked; with four-eyes on, a steward's own request is for somebody else to decide
-    mapping: feed.stage === "registered" && canMap && page.columns.some((c) =>
-      c.pending !== null && !(fourEyes && c.pending.requested_by === myId)),
+    // 7.28b: whoever may decide a pending mapping gets the "!"; pressing Request does not make a steward the proposal's
+    // author (the agent wrote it), so four-eyes does not apply and requested_by plays no part here
+    mapping: feed.stage === "registered" && canMap && page.columns.some((c) => c.pending !== null),
     // 7.28b: a pending glossary proposal this user may decide (the glossary owner, on the Glossary page)
     "glossary-builder": feed.stage === "registered" && (page.pending_glossary ?? []).some((p) =>
       waitsForUser({ status: "pending", ...p }, me?.roles ?? [], myId, fourEyes)),
