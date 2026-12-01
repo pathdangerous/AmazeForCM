@@ -69,6 +69,49 @@ async def test_a_download_commits_its_run(released):
     assert committed(released.engine, "SELECT kind, rows_matched, rows_returned FROM query_runs") == [("csv", 150, 150)]
 
 
+SPEC = {"columns": ["instrument_id", "volume"], "sort": [],
+        "filters": [{"column": "volume", "op": ">", "value": "100000", "value2": None, "values": []}]}
+
+
+async def test_saving_a_query_commits_the_query_and_its_first_version(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        response = await client.post(f"{BASE}/saved-queries", headers=RILEY,
+                                     json={"product_code": "syn_loadable", "name": "High volume", "spec": SPEC})
+        assert response.status_code == 200, response.text
+    assert committed(released.engine, "SELECT owner_id, product_code FROM saved_queries") == [("dev-requester", "syn_loadable")]
+    assert committed(released.engine, "SELECT version, name, created_by FROM saved_query_versions") == [
+        (1, "High volume", "dev-requester")]
+
+
+async def test_editing_a_saved_query_commits_the_next_version(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        saved = (await client.post(f"{BASE}/saved-queries", headers=RILEY,
+                                   json={"product_code": "syn_loadable", "name": "High volume", "spec": SPEC})).json()
+        response = await client.post(f"{BASE}/saved-queries/{saved['id']}/versions", headers=RILEY,
+                                     json={"name": "Higher volume", "spec": SPEC})
+        assert response.status_code == 200, response.text
+    assert committed(released.engine, "SELECT version, name FROM saved_query_versions ORDER BY version") == [
+        (1, "High volume"), (2, "Higher volume")]
+
+
+async def test_archiving_commits_the_event(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        saved = (await client.post(f"{BASE}/saved-queries", headers=RILEY,
+                                   json={"product_code": "syn_loadable", "name": "High volume", "spec": SPEC})).json()
+        assert (await client.post(f"{BASE}/saved-queries/{saved['id']}/archive", headers=RILEY)).status_code == 200
+    assert committed(released.engine, "SELECT event, by FROM saved_query_events") == [("archived", "dev-requester")]
+    assert committed(released.engine, "SELECT archived FROM saved_query_current") == [(True,)]
+
+
+async def test_running_a_saved_query_commits_a_run_that_names_it(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        saved = (await client.post(f"{BASE}/saved-queries", headers=RILEY,
+                                   json={"product_code": "syn_loadable", "name": "High volume", "spec": SPEC})).json()
+        response = await client.post(f"{BASE}/saved-queries/{saved['id']}/run", headers=RILEY, json={})
+        assert response.status_code == 200, response.text
+    assert committed(released.engine, "SELECT saved_query_version, rows_matched FROM query_runs") == [(1, 3)]
+
+
 async def test_starting_over_commits_the_rejection(released):
     async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
         proposal = (await client.post(f"{BASE}/products/syn_loadable/query/propose", headers=RILEY,

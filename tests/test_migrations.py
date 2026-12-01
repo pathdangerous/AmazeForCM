@@ -1775,3 +1775,64 @@ def test_0044_lets_an_exception_manager_have_a_report_and_downgrade_takes_it_bac
     command.downgrade(config, "0043")
     assert "exception_manager" not in _report_check(engine)
     command.upgrade(config, "0044")  # and up again
+
+
+GET_DATA_OBJECTS = {"query_runs", "saved_queries", "saved_query_versions", "saved_query_events"}
+
+
+def _proposal_kinds(engine) -> str:
+    with engine.connect() as connection:
+        return connection.execute(text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_proposals_kind' "
+            "AND connamespace = current_schema()::regnamespace")).scalar_one()
+
+
+def test_0045_adds_the_get_this_data_tables_and_the_query_kind_and_downgrade_removes_them(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0044")
+    assert "query_spec" not in _proposal_kinds(engine)
+    with engine.connect() as connection:
+        assert not GET_DATA_OBJECTS & set(inspect(connection).get_table_names())
+    command.upgrade(config, "0045")
+    assert "query_spec" in _proposal_kinds(engine) and "glossary_import" in _proposal_kinds(engine)  # every old kind stays valid
+    with engine.connect() as connection:
+        assert GET_DATA_OBJECTS <= set(inspect(connection).get_table_names())
+        assert "saved_query_current" in set(inspect(connection).get_view_names())
+    command.downgrade(config, "0044")
+    assert "query_spec" not in _proposal_kinds(engine)
+    with engine.connect() as connection:
+        assert not GET_DATA_OBJECTS & set(inspect(connection).get_table_names())
+        assert "saved_query_current" not in set(inspect(connection).get_view_names())
+        assert not connection.execute(text("SELECT to_regprocedure('amaze_guard_saved_query_version()') IS NOT NULL")).scalar_one()
+    command.upgrade(config, "0045")  # and up again
+
+
+@pytest.mark.parametrize("insert", [
+    "INSERT INTO query_runs (user_id, product_id, product_code, load_id, kind, spec, spec_hash, rows_matched, rows_returned, ms) "
+    "VALUES ('u', gen_random_uuid(), 'p', gen_random_uuid(), 'view', '{}', repeat('a', 64), 0, 0, 1)",
+    "INSERT INTO saved_queries (owner_id, product_id, product_code) VALUES ('u', gen_random_uuid(), 'p')"])
+def test_0045_downgrade_refuses_while_a_run_or_a_saved_query_exists(scratch_schema, insert):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0045")
+    with engine.begin() as connection:
+        connection.execute(text(insert))
+    with pytest.raises(DBAPIError, match="migration 0045"):
+        command.downgrade(config, "0044")
+
+
+def test_0045_downgrade_refuses_while_a_query_proposal_exists(scratch_schema):
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0045")
+    with engine.begin() as connection:
+        log = connection.execute(text(
+            "INSERT INTO proposal_log (agent_name, provider, model, model_version, prompt_id, prompt_version, input_ref, output, "
+            "latency_ms) VALUES ('QueryBuilderAgent', 'mock', 'mock', '1', 'query_builder', 'v1', 'k', CAST('{}' AS jsonb), 0) "
+            "RETURNING id")).scalar_one()
+        connection.execute(text(
+            "INSERT INTO proposals (proposal_log_id, kind, payload, autonomy, required_approver_roles) VALUES (:l, 'query_spec', "
+            "CAST('{\"product_code\": \"p\", \"asked_by\": \"u\", \"spec\": {}}' AS jsonb), 'A2', ARRAY['requester'])"), {"l": log})
+    with pytest.raises(DBAPIError, match="migration 0045"):
+        command.downgrade(config, "0044")

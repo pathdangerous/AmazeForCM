@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from agents.query_builder import QueryBuilderAgent
@@ -31,6 +31,8 @@ from core.domain.query import (BadOperatorForType, BadSpec, BadValue, NoReleased
 from core.steps.query_propose import (REQUEST_LENGTH, QueryForm, QueryNotAllowed, QueryProposed, QueryRejected, propose_input,
                                       query_form, record_proposal, reject_proposal)
 from core.steps.query_run import (Delivered, QueryResult, ResultPageOut, Writer, deliver_run, deliver_whole, run_page, run_query)
+from core.steps.saved_queries import (Archived, ColumnsRemoved, NothingLeft, SavedQuery, archive_query, list_saved, new_version,
+                                      run_saved, save_query)
 from ports.config import Settings
 from ports.identity import Identity, User
 
@@ -63,6 +65,10 @@ def refuse(result) -> None:
         raise HTTPException(status_code=413, detail=result.model_dump(mode="json"))
     if isinstance(result, TimedOut):
         raise HTTPException(status_code=408, detail=result.model_dump(mode="json"))
+    if isinstance(result, ColumnsRemoved):  # a saved query uses a column the product no longer has: the user confirms first
+        raise HTTPException(status_code=409, detail=result.model_dump(mode="json"))
+    if isinstance(result, NothingLeft):
+        raise HTTPException(status_code=422, detail=result.model_dump(mode="json"))
 
 
 class ProposeBody(BaseModel):
@@ -219,6 +225,68 @@ def run_csv(run_id: UUID, session: DbSession, user: AnyUser, identity: IdentityP
 def run_xlsx(run_id: UUID, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
     return _file(session, "xlsx", "Query result", lambda w: deliver_run(
         session, run_id=run_id, kind="xlsx", user=user, identity=identity, settings=settings, write=w))
+
+
+# ---- my saved queries (T4)
+
+
+class SaveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_code: str
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    spec: QuerySpec
+    proposal_id: UUID | None = None
+
+
+class VersionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    spec: QuerySpec
+
+
+class RunSavedBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    drop: list[str] = Field(default_factory=list, max_length=50)  # the columns the user confirmed to run without
+
+
+@router.get("/saved-queries", response_model=list[SavedQuery])
+def my_saved_queries(session: DbSession, user: AnyUser, identity: IdentityPort) -> list[SavedQuery]:
+    return _read(session, lambda: list_saved(session, user=user, identity=identity))
+
+
+@router.post("/saved-queries", response_model=SavedQuery)
+def create_saved_query(body: SaveBody, session: DbSession, user: AnyUser, identity: IdentityPort) -> SavedQuery:
+    result = _in_transaction(session, lambda: save_query(session, user=user, identity=identity, code=body.product_code,
+                                                          name=body.name, spec=body.spec, proposal_id=body.proposal_id))
+    refuse(result)
+    return result
+
+
+@router.post("/saved-queries/{saved_id}/versions", response_model=SavedQuery)
+def edit_saved_query(saved_id: UUID, body: VersionBody, session: DbSession, user: AnyUser, identity: IdentityPort) -> SavedQuery:
+    result = _in_transaction(session, lambda: new_version(session, user=user, identity=identity, saved_id=saved_id, name=body.name,
+                                                           spec=body.spec))
+    refuse(result)
+    return result
+
+
+@router.post("/saved-queries/{saved_id}/archive", response_model=Archived)
+def archive_saved_query(saved_id: UUID, session: DbSession, user: AnyUser) -> Archived:
+    return _in_transaction(session, lambda: archive_query(session, user=user, saved_id=saved_id))
+
+
+@router.post("/saved-queries/{saved_id}/run", response_model=QueryResult)
+def run_saved_query(saved_id: UUID, body: RunSavedBody, session: DbSession, user: AnyUser, identity: IdentityPort,
+                    settings: AppSettings) -> QueryResult:
+    """The latest version on the latest release. A column that left the product is answered 409 `columns_removed` until the
+    user sends it back in `drop`."""
+    result = _in_transaction(session, lambda: run_saved(session, user=user, identity=identity, settings=settings, saved_id=saved_id,
+                                                         drop=body.drop))
+    refuse(result)
+    return result
 
 
 @router.get("/products/{code}/download.csv")
