@@ -3,7 +3,7 @@ import { MantineProvider } from "@mantine/core";
 import { render } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { vi } from "vitest";
-import type { DomainGroup, ProductPage, ProductPreview, RequirementPage, User } from "../api";
+import type { DomainGroup, ProductPage, QueryForm, QueryResult, QuerySpec, RequirementPage, SavedQuery, User } from "../api";
 import { cssVariablesResolver, theme } from "../theme";
 
 // Renders inside the app's MantineProvider (main.tsx does the same). jsdom has no matchMedia, which Mantine reads
@@ -25,13 +25,29 @@ export const USERS: User[] = [
 
 export type Routes = Record<string, unknown>; // "GET /api/path?query" -> the JSON body; anything else is a 404
 
-// Replaces global fetch: a request whose method and path are in `routes` gets that body with 200, any other 404.
+// A route answer with a status of its own: reply(422, { detail: { outcome: "bad_value", ... } }).
+export class Reply {
+  status: number;
+  body: unknown;
+  constructor(status: number, body: unknown) {
+    this.status = status;
+    this.body = body;
+  }
+}
+export const reply = (status: number, body: unknown) => new Reply(status, body);
+
+// Replaces global fetch: a request whose method and path are in `routes` gets that body with 200 (or the status of its Reply),
+// any other 404. A function as the answer is called with the request body (parsed) and may return a body or a Reply.
 export function stubFetch(routes: Routes) {
   const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const key = `${(init?.method ?? "GET").toUpperCase()} ${url.replace(/^https?:\/\/[^/]+/, "")}`;
     if (key in routes) {
-      return new Response(JSON.stringify(routes[key]), { status: 200, headers: { "Content-Type": "application/json" } });
+      let answer = routes[key];
+      if (typeof answer === "function") answer = (answer as (body: unknown) => unknown)(init?.body ? JSON.parse(String(init.body)) : undefined);
+      const status = answer instanceof Reply ? answer.status : 200;
+      const body = answer instanceof Reply ? answer.body : answer;
+      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
     }
     return new Response(JSON.stringify({ detail: `not stubbed: ${key}` }), {
       status: 404, headers: { "Content-Type": "application/json" },
@@ -97,7 +113,42 @@ export function productPage(overrides: Partial<ProductPage> = {}): ProductPage {
   };
 }
 
-export function previewRows(n: number): ProductPreview {
-  return { outcome: "preview", columns: ["Coupon", "Maturity"],
-           rows: Array.from({ length: n }, (_, i) => [`${i}.5`, "2030-01-01"]) };
+// ---- phase 7.27: get this data (synthetic)
+export const BOND_FORM: QueryForm = {
+  outcome: "query_form", code: "demo_bond_terms", name: "Bond terms", columns: [
+    { key: "issuer", label: "Issuer", definition: "Who issued the bond.", data_type: "string", unit: null,
+      operators: ["=", "!=", "in", "contains", "starts_with", "is_null", "not_null"], values: ["Acme", "Globex", "Initech"] },
+    { key: "coupon_rate", label: "Coupon", definition: "Yearly interest rate.", data_type: "decimal", unit: "percent",
+      operators: ["=", "!=", "<", "<=", ">", ">=", "between", "in", "is_null", "not_null"], values: [] },
+    { key: "maturity", label: "Maturity", definition: "Date the bond ends.", data_type: "date", unit: null,
+      operators: ["=", "!=", "<", "<=", ">", ">=", "between", "in", "is_null", "not_null"], values: [] },
+    { key: "callable", label: "Callable", definition: "Whether the issuer may repay early.", data_type: "boolean", unit: null,
+      operators: ["=", "!=", "is_null", "not_null"], values: [] },
+  ],
+};
+
+export const WHOLE: QuerySpec = { columns: ["issuer", "coupon_rate", "maturity", "callable"], filters: [], sort: [] };
+export const PROPOSED: QuerySpec = {
+  columns: ["issuer", "coupon_rate"], sort: [],
+  filters: [{ column: "coupon_rate", op: ">", value: "4", value2: null, values: [] }],
+};
+export const AS_OF = { load_id: "3f2a91c4-0000-4000-8000-000000000001", released_at: "2026-11-18T12:44:00Z" };
+
+export function queryResult(overrides: Partial<QueryResult> = {}, rows = 3): QueryResult {
+  return {
+    outcome: "query_result", run_id: "00000000-0000-4000-8000-0000000000b1", as_of: AS_OF, rows_matched: rows, rows_total: 150,
+    dropped: [], page: {
+      keys: ["issuer", "coupon_rate"], columns: ["Issuer", "Coupon"], data_types: ["string", "decimal"], offset: 0, limit: 50,
+      rows: Array.from({ length: Math.min(rows, 50) }, (_, i) => [`Issuer ${i + 1}`, `${i + 4}.5`]),
+    },
+    ...overrides,
+  };
+}
+
+export function savedQuery(overrides: Partial<SavedQuery> = {}): SavedQuery {
+  return {
+    outcome: "saved_query", id: "00000000-0000-4000-8000-0000000000c1", name: "High coupons", product_code: "demo_bond_terms",
+    version: 2, spec: PROPOSED, asks_for: "2 columns · 1 filter", created_at: "2026-11-18T12:00:00Z", updated_at: "2026-11-19T12:00:00Z",
+    last_run_at: null, status: "ok", removed: [], route: null, ...overrides,
+  };
 }

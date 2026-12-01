@@ -1,6 +1,6 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { previewRows, productPage, renderWithTheme, stubFetch } from "../test/fixtures";
+import { productPage, renderWithTheme, stubFetch } from "../test/fixtures";
 import ProductView from "./ProductView";
 
 afterEach(() => {
@@ -9,7 +9,6 @@ afterEach(() => {
 });
 
 const PAGE = "GET /api/consumer/products/demo_bond_terms";
-const PREVIEW = `${PAGE}/preview`;
 // Test responses only. Operational metadata will be supplied by the product API,
 // never populated in production from this fixture or the mockup's sample figures.
 const certification = { trust_score: 87.5, rows: 24, flagged_rows: 3 };
@@ -26,10 +25,7 @@ function show() {
 }
 
 test("entitled product shows the supplied released-load trust score and ordered factual lineage", async () => {
-  stubFetch({
-    [PAGE]: { ...productPage(), certification, lineage },
-    [PREVIEW]: previewRows(2),
-  });
+  stubFetch({ [PAGE]: { ...productPage(), certification, lineage } });
   show();
   expect(await screen.findByRole("img", { name: /Trust score.*87.5/ })).toBeTruthy();
   expect(screen.getByText(/3 of 24 rows flagged/)).toBeTruthy();
@@ -43,12 +39,11 @@ test("entitled product shows the supplied released-load trust score and ordered 
   });
   expect(stages[0].textContent).not.toContain("0 rows");
   expect(screen.queryByText(/Azure OpenAI|Internal use only|transformations applied/)).toBeNull();
-  expect(screen.getByTestId("product-download-xlsx")).toBeTruthy();
-  expect(await screen.findByTestId("product-preview")).toBeTruthy();
+  expect(screen.getByTestId("get-data")).toBeTruthy();
 });
 
 test("missing released-load metadata omits trust and lineage instead of inventing defaults", async () => {
-  stubFetch({ [PAGE]: productPage(), [PREVIEW]: previewRows(2) });
+  stubFetch({ [PAGE]: productPage() });
   show();
   await screen.findByRole("heading", { name: "Bond terms" });
   expect(screen.queryByRole("img", { name: /Trust score/ })).toBeNull();
@@ -56,7 +51,7 @@ test("missing released-load metadata omits trust and lineage instead of inventin
   expect(screen.queryByRole("list", { name: "Data lineage" })).toBeNull();
 });
 
-test("restricted product never renders operational metadata or download controls", async () => {
+test("restricted product never renders operational metadata or the ways to get data", async () => {
   stubFetch({
     [PAGE]: {
       ...productPage({ access: "not_entitled_visible", route: "Ask the owner for access" }),
@@ -67,6 +62,6 @@ test("restricted product never renders operational metadata or download controls
   await screen.findByTestId("product-route");
   expect(screen.queryByRole("img", { name: /Trust score/ })).toBeNull();
   expect(screen.queryByRole("list", { name: "Data lineage" })).toBeNull();
-  expect(screen.queryByTestId("product-download-xlsx")).toBeNull();
-  expect(screen.queryByTestId("product-download-csv")).toBeNull();
+  expect(screen.queryByTestId("get-data")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
 });

@@ -1,5 +1,6 @@
 """The consumer's product API (phase 7.8, task 7.1; plan assumption 43): the catalogue by domain, the product
-page, the preview of the first 100 rows, and the CSV and Excel downloads. GETs only, no model, no write.
+page, and (phase 7.27: the preview is gone) the first rows of the whole table, the CSV and the Excel download, read the way the
+consumer reads them: through a run of the compiler. Read only apart from the run record, no model.
 
 A product is made the way production makes it: a scheduled load through steps 12, 13, 15 and 20 (tests/step_chains).
 """
@@ -72,6 +73,18 @@ def rows_of(response):
     return list(csv.reader(io.StringIO(response.text)))
 
 
+async def first_rows(client, code, headers=RILEY, limit=100):
+    """The first rows of the whole table, the way the consumer gets them since phase 7.27: a run of every column, then its page
+    (the preview this replaces had a route of its own)."""
+    page = (await client.get(f"{BASE}/products/{code}", headers=headers)).json()
+    run = await client.post(f"{BASE}/products/{code}/query/runs", headers=headers,
+                            json={"spec": {"columns": page["columns"], "filters": [], "sort": []}})
+    assert run.status_code == 200, run.text
+    got = await client.get(f"{BASE}/query/runs/{run.json()['run_id']}/page?offset=0&limit={limit}", headers=headers)
+    assert got.status_code == 200, got.text
+    return {"columns": got.json()["page"]["columns"], "rows": got.json()["page"]["rows"]}
+
+
 async def test_the_catalogue_groups_a_product_under_its_domain(released, client):
     response = await client.get(f"{BASE}/catalogue", headers=RILEY)
     assert response.status_code == 200, response.text
@@ -115,10 +128,8 @@ async def test_the_page_says_how_often_the_product_is_updated(released, client):
     assert (await client.get(f"{BASE}/products/syn_loadable", headers=RILEY)).json()["update_frequency"] == "One-time load"
 
 
-async def test_the_preview_is_the_first_100_rows_in_row_order_with_labels(released, client):
-    response = await client.get(f"{BASE}/products/syn_loadable/preview", headers=RILEY)
-    assert response.status_code == 200, response.text
-    preview = response.json()
+async def test_the_first_rows_are_in_row_order_with_labels(released, client):
+    preview = await first_rows(client, "syn_loadable")
     assert preview["columns"] == ["Instrument ID", "Price date", "Volume"]
     assert len(preview["rows"]) == 100
     assert preview["rows"][0] == ["syn-0001", "2026-11-02", 1000]
@@ -134,9 +145,9 @@ async def test_product_has_real_certification_and_completed_stage_lineage(releas
     assert all(stage["rows"] is None or stage["rows"] >= 0 for stage in page["lineage"])
 
 
-async def test_a_small_product_previews_all_its_rows(world, client):
+async def test_a_small_product_returns_all_its_rows(world, client):
     deliver(world, volume_csv(7, 0))
-    preview = (await client.get(f"{BASE}/products/syn_loadable/preview", headers=RILEY)).json()
+    preview = await first_rows(client, "syn_loadable")
     assert [r[0] for r in preview["rows"]] == [f"syn-{n:04d}" for n in range(1, 8)]
 
 
@@ -204,7 +215,7 @@ async def test_every_view_follows_the_files_column_order(world, client):
     page = (await client.get(f"{BASE}/products/syn_ordered", headers=RILEY)).json()
     assert page["columns"] == ["volume", "instrument_id", "price_date"]
     assert [d["element_key"] for d in page["dictionary"]] == page["columns"]
-    preview = (await client.get(f"{BASE}/products/syn_ordered/preview", headers=RILEY)).json()
+    preview = await first_rows(client, "syn_ordered")
     assert preview["columns"] == FILE_ORDER and preview["rows"][0] == [1000, "syn-0001", "2026-11-02"]
     csv_rows = rows_of(await client.get(f"{BASE}/products/syn_ordered/download.csv", headers=RILEY))
     assert csv_rows[0] == FILE_ORDER and csv_rows[1] == ["1000", "syn-0001", "2026-11-02"]
@@ -294,7 +305,7 @@ async def test_after_version_2_releases_every_view_has_the_new_column_in_the_fil
     assert page["columns"] == ["volume", "close_price", "instrument_id", "price_date"]
     assert [d["element_key"] for d in page["dictionary"]] == page["columns"]
     labels = ["Volume", "Close price", "Instrument ID", "Price date"]
-    preview = (await client.get(f"{BASE}/products/syn_ordered/preview", headers=RILEY)).json()
+    preview = await first_rows(client, "syn_ordered")
     assert preview["columns"] == labels
     assert [preview["rows"][0][0], float(preview["rows"][0][1]), preview["rows"][0][2]] == [1000, 12.5, "syn-0001"]
     csv_rows = rows_of(await client.get(f"{BASE}/products/syn_ordered/download.csv", headers=RILEY))
@@ -363,7 +374,7 @@ async def test_an_element_no_longer_mapped_stays_on_the_product_and_leaves_every
     assert page["columns"] == ["volume", "open_price", "instrument_id", "price_date"]
     assert [d["element_key"] for d in page["dictionary"]] == page["columns"]
     labels = ["Volume", "Open price", "Instrument ID", "Price date"]
-    assert (await client.get(f"{BASE}/products/syn_ordered/preview", headers=RILEY)).json()["columns"] == labels
+    assert (await first_rows(client, "syn_ordered"))["columns"] == labels
     assert rows_of(await client.get(f"{BASE}/products/syn_ordered/download.csv", headers=RILEY))[0] == labels
     xlsx = await client.get(f"{BASE}/products/syn_ordered/download.xlsx", headers=RILEY)
     assert [c.value for c in next(load_workbook(io.BytesIO(xlsx.content)).active.iter_rows(min_row=1, max_row=1))] == labels
@@ -379,29 +390,31 @@ async def test_a_restricted_product_is_visible_but_refused_without_a_grant(world
     hidden = (await client.get(f"{BASE}/products/syn_secret", headers=RILEY)).json()
     assert hidden["access"] == "not_entitled_visible"
     assert hidden["certification"] is None and hidden["lineage"] == []
-    for tail in ("preview", "download.csv", "download.xlsx"):
+    for tail in ("download.csv", "download.xlsx"):
         refused = await client.get(f"{BASE}/products/syn_secret/{tail}", headers=RILEY)
         assert refused.status_code == 403 and refused.json()["detail"] == {"outcome": "not_entitled", "route": route}
-    assert (await client.get(f"{BASE}/products/syn_secret/preview", headers=OWNER)).status_code == 200
+    whole = {"spec": {"columns": hidden["columns"], "filters": [], "sort": []}}
+    run = await client.post(f"{BASE}/products/syn_secret/query/runs", headers=RILEY, json=whole)
+    assert run.status_code == 403 and run.json()["detail"] == {"outcome": "not_entitled", "route": route}
+    assert (await first_rows(client, "syn_secret", OWNER))["rows"]
     ProductGrantRepository(world.session).record(
         product_id=ProductRepository(world.session).get_by_code("syn_secret").id, subject_type="user",
         subject="dev-requester", action="grant", decided_by="dev-data-owner")
     world.session.commit()
-    assert (await client.get(f"{BASE}/products/syn_secret/preview", headers=RILEY)).status_code == 200
+    assert (await first_rows(client, "syn_secret", RILEY))["rows"]
 
 
 async def test_an_unknown_code_is_404(client):
-    for tail in ("", "/preview", "/download.csv", "/download.xlsx"):
+    for tail in ("", "/download.csv", "/download.xlsx", "/query/form"):
         assert (await client.get(f"{BASE}/products/syn_nothing{tail}", headers=RILEY)).status_code == 404
 
 
 async def test_a_product_with_no_released_load_is_no_data(world, client, make_product):
     make_product(code="syn_empty", name="Empty product")
     world.session.commit()
-    for tail, outcome in (("preview", "no_data"), ("download.csv", "no_released_data"),  # phase 7.27: the downloads name it so
-                          ("download.xlsx", "no_released_data")):
+    for tail in ("download.csv", "download.xlsx", "query/form"):  # phase 7.27: every way to rows names it no_released_data
         response = await client.get(f"{BASE}/products/syn_empty/{tail}", headers=RILEY)
-        assert response.status_code == 404 and response.json()["detail"] == {"outcome": outcome}
+        assert response.status_code == 404 and response.json()["detail"] == {"outcome": "no_released_data"}
     page = (await client.get(f"{BASE}/products/syn_empty", headers=RILEY)).json()
     assert page["freshness"] is None
     assert page["certification"] is None and page["lineage"] == []
@@ -410,7 +423,7 @@ async def test_a_product_with_no_released_load_is_no_data(world, client, make_pr
 async def test_a_later_held_load_does_not_hide_the_last_released_one(world, client):
     deliver(world, volume_csv(10, 0))
     assert deliver(world, volume_csv(10, 5)).run.load.status == "held"
-    preview = (await client.get(f"{BASE}/products/syn_loadable/preview", headers=RILEY)).json()
+    preview = await first_rows(client, "syn_loadable")
     assert len(preview["rows"]) == 10 and preview["rows"][4][2] == 1000  # the held file's rows 1 to 5 are 200000
 
 
@@ -420,15 +433,15 @@ async def test_an_approved_rename_is_the_column_header(world, client):
     deliver(world, volume_csv(3, 0))
     page = (await client.get(f"{BASE}/products/syn_loadable", headers=RILEY)).json()
     assert {d["element_key"]: d["label"] for d in page["dictionary"]}["volume"] == "traded_volume"
-    preview = (await client.get(f"{BASE}/products/syn_loadable/preview", headers=RILEY)).json()
+    preview = await first_rows(client, "syn_loadable")
     assert preview["columns"] == ["Instrument ID", "Price date", "traded_volume"]
     parsed = rows_of(await client.get(f"{BASE}/products/syn_loadable/download.csv", headers=RILEY))
     assert parsed[0][2] == "traded_volume"
 
 
-async def test_the_gets_write_nothing(released, client):
+async def test_the_gets_notify_nobody(released, client):  # (a download is recorded as a run, which is not a notice)
     before = len(NotificationRepository(released.session).list_for("dev-requester"))
-    for tail in ("catalogue", "products/syn_loadable", "products/syn_loadable/preview",
+    for tail in ("catalogue", "products/syn_loadable", "products/syn_loadable/query/form",
                  "products/syn_loadable/download.csv"):
         assert (await client.get(f"{BASE}/{tail}", headers=RILEY)).status_code == 200
     assert len(NotificationRepository(released.session).list_for("dev-requester")) == before

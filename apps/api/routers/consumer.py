@@ -42,7 +42,7 @@ from core.repositories.requirements import RequirementRepository
 from core.steps.errors import StepInputError
 from core.steps.known_source import KnownSourceResult, find_known_source
 from core.steps.product_page import (
-    DomainGroup, NoData, NotEntitled, Preview, ProductNotFound, ProductPage, catalogue, preview, product_page)
+    DomainGroup, ProductNotFound, ProductPage, catalogue, product_page)
 from core.steps.release import Released, release_source
 from core.steps.request_data import RequestResult, request_data
 from core.steps.requirement_page import RequirementPage, approval_missing_message, requirement_page
@@ -185,7 +185,8 @@ def my_request(request_id: UUID, session: DbSession, user: Requester) -> Request
     return _summaries(session, [request])[0]
 
 
-# ---- phase 7.8, task 7.1: the catalogue, a product's page, its preview and its downloads (GETs, any signed-in user)
+# ---- phase 7.8, task 7.1: the catalogue and a product's page (GETs, any signed-in user). Rows are not here: phase 7.27 removed the
+# preview, and the whole table and every query go through consumer_queries.py and the compiler.
 
 AnyUser = Annotated[User, Depends(current_user)]
 
@@ -195,31 +196,12 @@ def product_catalogue(session: DbSession, user: AnyUser, identity: IdentityPort)
     return catalogue(session, user=user, identity=identity)
 
 
-def _refuse(result) -> None:
-    """The typed non-answers of product_page as HTTP: not found and no data are 404, not entitled is 403."""
-    if isinstance(result, ProductNotFound):
-        raise HTTPException(status_code=404, detail="Product not found")
-    if isinstance(result, NotEntitled):
-        raise HTTPException(status_code=403, detail={"outcome": "not_entitled", "route": result.route})
-    if isinstance(result, NoData):
-        raise HTTPException(status_code=404, detail={"outcome": "no_data"})
-
-
 @router.get("/products/{code}", response_model=ProductPage)
 def product_detail(code: str, session: DbSession, user: AnyUser, identity: IdentityPort) -> ProductPage:
     page = product_page(session, code=code, user=user, identity=identity)
-    _refuse(page)
+    if isinstance(page, ProductNotFound):
+        raise HTTPException(status_code=404, detail="Product not found")
     return page
-
-
-@router.get("/products/{code}/preview", response_model=Preview)
-def product_preview(code: str, session: DbSession, user: AnyUser, identity: IdentityPort) -> Preview:
-    result = preview(session, code=code, user=user, identity=identity)
-    _refuse(result)
-    return result
-
-
-# The CSV and Excel downloads moved to consumer_queries.py (phase 7.27, T3): one whole-table run through the compiler.
 
 
 # ---- phase 3a: the custom data product (requirement page, Find a source)

@@ -174,24 +174,54 @@ export type ProductPage = {
   certification?: { trust_score: number; rows: number; flagged_rows: number } | null;
   lineage?: { stage: string; name: string; rows: number | null }[];
 };
-export type ProductPreview = { outcome: "preview"; columns: string[]; rows: unknown[][] };
 
 export const productPath = (code: string, tail = "") => `/api/consumer/products/${encodeURIComponent(code)}${tail}`;
 export const catalogue = (devUser: string) => apiGet<DomainGroup[]>("/api/consumer/catalogue", devUser);
 
-// The typed refusals of the product endpoints: 403 {outcome: "not_entitled", route}, 404 {outcome: "no_data"}.
-export type ProductRefusal = { kind: "not_entitled"; route: string } | { kind: "no_data" };
+// ---- phase 7.27: get this data (plan docs/plans/phase-7.27.md, section 5)
 
-export class ProductRefused extends Error {
-  refusal: ProductRefusal;
-  constructor(refusal: ProductRefusal) {
-    super(refusal.kind);
-    this.refusal = refusal;
+export type DataType = "string" | "integer" | "decimal" | "date" | "datetime" | "boolean";
+export type Operator = "=" | "!=" | "<" | "<=" | ">" | ">=" | "between" | "in" | "contains" | "starts_with" | "is_null" | "not_null";
+export type Filter = { column: string; op: Operator; value: string | null; value2: string | null; values: string[] };
+export type SortKey = { column: string; direction: "asc" | "desc" };
+export type QuerySpec = { columns: string[]; filters: Filter[]; sort: SortKey[] };
+export type FormColumn = {
+  key: string; label: string; definition: string; data_type: DataType; unit: string | null; operators: Operator[]; values: string[];
+};
+export type QueryForm = { outcome: "query_form"; code: string; name: string; columns: FormColumn[] };
+export type QueryProposed = { outcome: "query_proposed"; proposal_id: string; log_id: string; spec: QuerySpec; notes: string[] };
+export type AsOf = { load_id: string; released_at: string };
+export type ResultPage = { keys: string[]; columns: string[]; data_types: string[]; rows: unknown[][]; offset: number; limit: number };
+export type QueryResult = {
+  outcome: "query_result"; run_id: string; as_of: AsOf; rows_matched: number; rows_total: number; dropped: string[]; page: ResultPage;
+};
+export type ResultPageOut = { outcome: "result_page"; run_id: string; as_of: AsOf; rows_matched: number; page: ResultPage };
+export type SavedStatus = "ok" | "columns_removed" | "product_gone" | "not_entitled" | "no_released_data";
+export type SavedQuery = {
+  outcome: "saved_query"; id: string; name: string; product_code: string; version: number; spec: QuerySpec; asks_for: string;
+  created_at: string; updated_at: string; last_run_at: string | null; status: SavedStatus; removed: string[]; route: string | null;
+};
+export type RemovedColumn = { key: string; label: string; in_filter: boolean; in_sort: boolean };
+
+// A typed refusal of a query endpoint: the status and the body's `detail` ({outcome, ...}), so a page can say which filter.
+export type Refusal = {
+  outcome: string; route?: string; code?: string; column?: string; where?: string; index?: number; op?: string; data_type?: string;
+  allowed?: string[]; value?: string | null; reason?: string; matches?: number; limit?: number; seconds?: number;
+  columns?: RemovedColumn[];
+};
+
+export class Refused extends Error {
+  status: number;
+  detail: Refusal;
+  constructor(status: number, detail: Refusal) {
+    super(detail.outcome);
+    this.status = status;
+    this.detail = detail;
   }
 }
 
-async function productFetch(path: string, devUser: string): Promise<Response> {
-  const response = await fetch(path, { headers: headersFor(devUser) });
+async function call(path: string, devUser: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(path, { ...init, headers: { ...headersFor(devUser), ...(init.body ? { "Content-Type": "application/json" } : {}) } });
   if (response.ok) return response;
   let detail: unknown;
   try {
@@ -199,29 +229,71 @@ async function productFetch(path: string, devUser: string): Promise<Response> {
   } catch {
     detail = undefined;
   }
-  const typed = (detail ?? {}) as { outcome?: string; route?: string };
-  if (response.status === 403 && typed.outcome === "not_entitled") {
-    throw new ProductRefused({ kind: "not_entitled", route: typed.route ?? "" });
+  if (detail && typeof detail === "object" && typeof (detail as Refusal).outcome === "string") {
+    throw new Refused(response.status, detail as Refusal);
   }
-  if (response.status === 404 && typed.outcome === "no_data") throw new ProductRefused({ kind: "no_data" });
   throw await failure(path, response);
 }
 
 export async function productGet<T>(path: string, devUser: string): Promise<T> {
-  return (await (await productFetch(path, devUser)).json()) as T;
+  return (await (await call(path, devUser)).json()) as T;
 }
 
+const send = async <T>(path: string, devUser: string, body?: unknown, method = "POST"): Promise<T> =>
+  (await (await call(path, devUser, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })).json()) as T;
+
+export const queryForm = (code: string, devUser: string) => productGet<QueryForm>(productPath(code, "/query/form"), devUser);
+export const proposeQuery = (code: string, request: string, devUser: string) =>
+  send<QueryProposed>(productPath(code, "/query/propose"), devUser, { request });
+export const startOver = (code: string, proposalId: string, devUser: string) =>
+  send<{ outcome: "query_rejected" }>(productPath(code, `/query/proposals/${proposalId}/reject`), devUser);
+export const runQuery = (code: string, spec: QuerySpec, proposalId: string | null, devUser: string) =>
+  send<QueryResult>(productPath(code, "/query/runs"), devUser, { spec, ...(proposalId ? { proposal_id: proposalId } : {}) });
+export const resultPage = (runId: string, offset: number, limit: number, devUser: string) =>
+  productGet<ResultPageOut>(`/api/consumer/query/runs/${runId}/page?offset=${offset}&limit=${limit}`, devUser);
+
+export const listSaved = (devUser: string) => productGet<SavedQuery[]>("/api/consumer/saved-queries", devUser);
+export const saveQuery = (body: { product_code: string; name: string; spec: QuerySpec; proposal_id?: string | null }, devUser: string) =>
+  send<SavedQuery>("/api/consumer/saved-queries", devUser, body);
+export const newVersion = (id: string, body: { name: string; spec: QuerySpec }, devUser: string) =>
+  send<SavedQuery>(`/api/consumer/saved-queries/${id}/versions`, devUser, body);
+export const archiveSaved = (id: string, devUser: string) =>
+  send<{ outcome: "archived" }>(`/api/consumer/saved-queries/${id}/archive`, devUser);
+export const runSaved = (id: string, drop: string[], devUser: string) =>
+  send<QueryResult>(`/api/consumer/saved-queries/${id}/run`, devUser, { drop });
+
 // A download needs the dev-user header, which a plain link cannot send: fetch, then save the Blob.
-export async function downloadProduct(code: string, kind: "csv" | "xlsx", devUser: string): Promise<void> {
-  const blob = await (await productFetch(productPath(code, `/download.${kind}`), devUser)).blob();
+async function saveFile(path: string, filename: string, devUser: string): Promise<void> {
+  const blob = await (await call(path, devUser)).blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${code}.${kind}`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+export const downloadWhole = (code: string, kind: "csv" | "xlsx", devUser: string) =>
+  saveFile(productPath(code, `/download.${kind}`), `${code}.${kind}`, devUser);
+export const downloadRun = (runId: string, code: string, kind: "csv" | "xlsx", devUser: string) =>
+  saveFile(`/api/consumer/query/runs/${runId}/download.${kind}`, `${code}-query.${kind}`, devUser);
+
+// What a refusal says to the person, in a sentence. Anything this does not know is shown as its outcome.
+export function describeRefusal(r: Refusal): string {
+  switch (r.outcome) {
+    case "not_entitled": return r.route ?? "Access has not been granted to this product.";
+    case "no_released_data": return "No data has been released for this product yet.";
+    case "product_not_found": return "This product does not exist or was removed.";
+    case "too_many_rows": return `This result has ${r.matches} rows; a download is limited to ${r.limit}. Ask for a part instead.`;
+    case "timed_out": return `The data took longer than ${r.seconds} seconds to prepare. Ask for a part instead.`;
+    case "unknown_column": return `Column ${r.column} is not in this product any more.`;
+    case "bad_operator_for_type": return `"${r.op}" is not allowed for a ${r.data_type} column. Use one of: ${(r.allowed ?? []).join(", ")}.`;
+    case "bad_value": return `${r.value ?? "That value"}: ${r.reason}`;
+    case "bad_spec": return r.reason ?? "The query is not valid.";
+    case "nothing_left": return "No column is left to show, so nothing can run. Edit the query.";
+    default: return r.reason ?? r.outcome;
+  }
 }
 
 export class ApiError extends Error {

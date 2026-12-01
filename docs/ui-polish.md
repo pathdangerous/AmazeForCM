@@ -105,3 +105,11 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Persona picker (phase 7.26) | The one-line persona description sits beside the select and wraps on a narrow screen | Put it under the select in the header's second row | open |
 | backend-ui, Defect detail (phase 7.26) | A person who is not the exception manager sees one muted line and no controls at all | Show the controls disabled with the role named | open |
 | backend-ui, Feed page Exceptions (phase 7.26) | A notice's link opens the feed page, whose Exceptions section picks the first held load, not the load of the notice | Deep-link a notice to its load | open |
+| consumer-ui, Query builder (phase 7.27) | A filter's value on a date or number column is a plain input; a date has no calendar in the filter editor of a narrow phone | Use the native date picker's own affordance and a numeric keypad (`inputMode`) | open |
+| consumer-ui, Query builder (phase 7.27) | A text column's suggested values are a browser datalist, which looks different in every browser and is not announced by every screen reader | A listbox of the values with a search box | open |
+| consumer-ui, Query builder (phase 7.27) | A filter chip says `Coupon > 4`, which a business user may read as code | Say "is above" in the chip and keep the symbol in the editor | open |
+| consumer-ui, Query builder (phase 7.27) | The sort chips cannot be reordered; the order is the order they were added | Drag, or up and down buttons on each chip | open |
+| consumer-ui, Result (phase 7.27) | A wide result scrolls sideways inside its card with no sticky first column | Pin the first column | open |
+| consumer-ui, Result (phase 7.27) | A page change shows the new rows without a skeleton or a busy mark on a slow connection | A busy state on the table body only | open |
+| consumer-ui, My saved queries (phase 7.27) | The list has six columns and scrolls sideways on a phone | Cards below 768 px, with Run on top | open |
+| consumer-ui, My saved queries (phase 7.27) | A saved query's "last run" counts a download as a run but does not say which | A small "view" or "file" label | open |

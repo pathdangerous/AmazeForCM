@@ -1,5 +1,6 @@
-"""The consumer's product pages (phase 7.8, task 7.1; plan assumption 43): the catalogue by domain, one product's page
-with its data dictionary, a preview of the first 100 rows, and the rows for the CSV and Excel downloads.
+"""The consumer's product pages (phase 7.8, task 7.1; plan assumption 43): the catalogue by domain and one product's page with its
+data dictionary. Phase 7.27: no rows are read here any more (the preview is gone); rows go through core/steps/query_run.py and the
+compiler, which use this module's helpers (_access, _columns, _labels, _freshness) to decide who may see what.
 
 Read only, no model call, no write. Who may see the rows is decided by core/entitlement (rules only), exactly as
 step 17 decides it: every product is listed to everyone, the rows go to the entitled. The rows are those of the
@@ -9,8 +10,7 @@ element's name.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
@@ -33,8 +33,6 @@ from core.repositories.standard_records import StandardRecordRepository
 from core.repositories.tables import FeedRow, FeedStatusEventRow as StatusEvent
 from core.steps.cannot_map import ColumnsNotLoaded, columns_not_loaded
 from core.steps.result import StepResult
-
-PREVIEW_ROWS = 100
 
 
 class UserLike(Protocol):
@@ -131,30 +129,6 @@ class ProductPage(StepResult):
 class ProductNotFound(StepResult):
     outcome: Literal["product_not_found"] = "product_not_found"
     code: str
-
-
-class NotEntitled(StepResult):
-    outcome: Literal["not_entitled"] = "not_entitled"
-    route: str
-
-
-class NoData(StepResult):
-    outcome: Literal["no_data"] = "no_data"
-
-
-class Preview(StepResult):
-    outcome: Literal["preview"] = "preview"
-    columns: list[str]  # labels
-    rows: list[list[Any]]
-
-
-@dataclass
-class Export:
-    """What a download needs: the header (labels), each column's data type, and every row as a list of values."""
-
-    columns: list[str]
-    data_types: list[str]
-    rows: Iterator[list[Any]]
 
 
 def domain_label(domain: str) -> str:
@@ -293,36 +267,8 @@ def _dictionary_row(element: GlossaryElement, label: str | None) -> DictionaryRo
                          label=label or element.name)
 
 
-def _rows_of(session: Session, code: str, user: UserLike, limit: int | None, identity: IdentityLike | None):
-    """(Export | NotEntitled | NoData | ProductNotFound) for the product's latest released load."""
-    product = _by_code(session, code)
-    if product is None:
-        return ProductNotFound(code=code)
-    entitled, route = _access(session, [product], user, identity or _IdsOnly())[product.id]
-    if not entitled:
-        return NotEntitled(route=route or "")
-    _, load = _freshness(session, product)
-    if load is None:
-        return NoData()
-    keys = _columns(session, product)
-    elements = {e.key: e for e in GlossaryRepository(session).list_current() if e.key in set(keys)}
-    labels = _labels(session, load.id)
-    records = StandardRecordRepository(session).iter_for_load(load.id, limit)
-    return Export(columns=[labels.get(k) or elements[k].name for k in keys],
-                  data_types=[elements[k].data_type for k in keys],
-                  rows=([r.values.get(k) for k in keys] for r in records))
-
-
 class _IdsOnly:
     """No identity port given: the owner is named by id in the route to access."""
 
     def get_user(self, user_id: str):
         return None
-
-
-def preview(session: Session, *, code: str, user: UserLike, identity: IdentityLike | None = None,
-            limit: int = PREVIEW_ROWS) -> Preview | NotEntitled | NoData | ProductNotFound:
-    found = _rows_of(session, code, user, limit, identity)
-    if not isinstance(found, Export):
-        return found
-    return Preview(columns=found.columns, rows=list(found.rows))

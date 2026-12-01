@@ -6,6 +6,7 @@ import CatalogueView from "./views/CatalogueView";
 import ProductView from "./views/ProductView";
 import RequestsView from "./views/RequestsView";
 import RequirementView from "./views/RequirementView";
+import SavedQueriesView from "./views/SavedQueriesView";
 import SearchView from "./views/SearchView";
 import StatusLine from "./views/StatusLine";
 
@@ -14,15 +15,16 @@ import { choosePersona, initialUser, personaUsers, remember, personaLabel } from
 
 // Views, chosen by the URL hash (#/search). No router library (phase 2 plan, decision 16).
 // Phase 3 adds #/requirement/<id>, reached from My requests and after a raise; it is not in the nav.
-const VIEWS = { search: "Search", catalogue: "Catalogue", requests: "My requests",
+const VIEWS = { search: "Search", catalogue: "Catalogue", requests: "My requests", saved: "My saved queries",
                 notifications: "Notifications" } as const;
 type View = keyof typeof VIEWS;
-type Route = { view: View } | { view: "requirement"; id: string } | { view: "product"; code: string };
+type Route = { view: View } | { view: "requirement"; id: string } | { view: "product"; code: string; editId?: string };
 
 function routeFromHash(): Route {
   const path = window.location.hash.replace(/^#\/?/, "");
-  const product = /^product\/([A-Za-z0-9_.-]+)$/.exec(path);
-  if (product) return { view: "product", code: product[1] };
+  // phase 7.27: #/product/<code> and #/product/<code>/edit/<saved query id> (the builder on a saved query's chips)
+  const product = /^product\/([A-Za-z0-9_.-]+)(?:\/edit\/([0-9a-f-]{36}))?$/.exec(path);
+  if (product) return { view: "product", code: product[1], editId: product[2] };
   const requirement = /^requirement\/([0-9a-f-]{36})$/.exec(path);
   if (requirement) return { view: "requirement", id: requirement[1] };
   return { view: path in VIEWS ? (path as View) : "search" };
@@ -106,8 +108,10 @@ function App() {
         <div className="app-panel">
         {route.view === "search" && <SearchView devUser={devUser} />}
         {route.view === "catalogue" && <CatalogueView key={devUser} devUser={devUser} />}
-        {route.view === "product" && <ProductView key={`${devUser}-${route.code}`} devUser={devUser} code={route.code} />}
+        {route.view === "product" && <ProductView key={`${devUser}-${route.code}-${route.editId ?? ""}`} devUser={devUser} code={route.code}
+          editId={route.editId} />}
         {route.view === "requests" &&<RequestsView key={devUser} devUser={devUser} />}
+        {route.view === "saved" && <SavedQueriesView key={devUser} devUser={devUser} />}
         {route.view === "notifications" && (
           <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />
         )}

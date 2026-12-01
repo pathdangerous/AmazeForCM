@@ -3,68 +3,57 @@ import { useEffect, useState } from "react";
 import DataGrid from "../../../ui-shared/DataGrid";
 import { CssDonut, LoadingSkeleton, SectionCard, StatusChip } from "../../../ui-shared/phase711";
 import {
-  describeError, downloadProduct, ProductRefused, productGet, productPath,
-  type ProductPage, type ProductPreview,
+  ApiError, describeError, listSaved, productGet, productPath, type ProductPage, type SavedQuery,
 } from "../api";
+import { freshnessLine } from "../format";
 import { formatWhen } from "../theme";
+import GetData from "./GetData";
 
-type Refusal = { kind: "not_entitled"; route: string } | { kind: "no_data" } | null;
-
-// Optional released-load metadata is rendered only when supplied and access is entitled.
-export default function ProductView({ devUser, code }: { devUser: string; code: string }) {
+// A product's page (phase 7.27, S1): what the data is in business terms, when it was released, who owns it, how far to trust it, and
+// what is in it. No rows are shown here: "Get this data" gives the whole table or a part of it. editId opens the builder on a
+// saved query's chips (#/product/<code>/edit/<id>).
+export default function ProductView({ devUser, code, editId }: { devUser: string; code: string; editId?: string }) {
   const [page, setPage] = useState<ProductPage | null>(null);
-  const [preview, setPreview] = useState<ProductPreview | null>(null);
-  const [refusal, setRefusal] = useState<Refusal>(null);
+  const [edit, setEdit] = useState<SavedQuery | null>(null);
+  const [editMissing, setEditMissing] = useState(false);
+  const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!devUser) return;
     let current = true;
     setError(null);
-    setRefusal(null);
+    setMissing(false);
     (async () => {
       const loaded = await productGet<ProductPage>(productPath(code), devUser);
       if (!current) return;
       setPage(loaded);
-      if (loaded.access === "entitled") {
-        const rows = await productGet<ProductPreview>(productPath(code, "/preview"), devUser);
-        if (current) setPreview(rows);
+      if (editId && loaded.access === "entitled") {
+        const found = (await listSaved(devUser)).find((q) => q.id === editId && q.product_code === code);
+        if (current) { setEdit(found ?? null); setEditMissing(!found); }
       }
     })().catch((err: unknown) => {
       if (!current) return;
-      if (err instanceof ProductRefused) setRefusal(err.refusal);
+      if (err instanceof ApiError && err.status === 404) setMissing(true);
       else setError(describeError(err));
     });
     return () => { current = false; };
-  }, [devUser, code, attempt]);
+  }, [devUser, code, editId, attempt]);
 
-  async function download(kind: "csv" | "xlsx") {
-    setBusy(true);
-    setError(null);
-    try { await downloadProduct(code, kind, devUser); }
-    catch (err) {
-      if (err instanceof ProductRefused) setRefusal(err.refusal);
-      else setError(describeError(err));
-    } finally { setBusy(false); }
-  }
-  const route = refusal?.kind === "not_entitled" ? refusal.route : page?.access === "not_entitled_visible" ? page.route : null;
-  const restricted = refusal?.kind === "not_entitled" || page?.access === "not_entitled_visible";
-  const showOperationalMetadata = page?.access === "entitled" && !restricted && refusal?.kind !== "no_data";
-  const certification = showOperationalMetadata ? page?.certification : null;
-  const lineage = showOperationalMetadata ? page?.lineage ?? [] : [];
-  const shown = preview?.rows.length ?? 0;
-  const total = page?.freshness?.rows ?? 0;
+  const restricted = page?.access === "not_entitled_visible";
+  const released = page?.freshness != null;
+  const certification = !restricted ? page?.certification : null;
+  const lineage = !restricted ? page?.lineage ?? [] : [];
 
   return <section className="product-page">
     <div className="breadcrumbs"><a href="#/catalogue">Back to the catalogue</a>{page && <> / {page.domain_label} / {page.name}</>}</div>
+    {missing && <div className="empty" data-testid="product-missing">This product does not exist or was removed. <a href="#/catalogue">Back to the catalogue</a></div>}
     {error && <div className="amz-error"><Text className="bad" role="alert" data-testid="error">{error}</Text>
       <Button variant="default" mt="sm" onClick={() => setAttempt((value) => value + 1)}>Try again</Button></div>}
-    {!page && !error && !refusal && <LoadingSkeleton label="Loading the product..." />}
-    {refusal?.kind === "no_data" && <div className="empty" data-testid="product-no-data">No data has been released for this product yet.</div>}
+    {!page && !error && !missing && <LoadingSkeleton label="Loading the product..." />}
     {page && <>
-      <section className="amz-card product-hero">
+      <section className="amz-card product-hero" data-testid="product-page">
         <div className="product-hero-main">
           <div className="product-tags">
             <span className="amz-chip" style={{ background: "#FEF1CC", color: "#5B4A12" }}>{page.domain_label}</span>
@@ -74,10 +63,11 @@ export default function ProductView({ devUser, code }: { devUser: string; code: 
           <Title order={2}>{page.name}</Title>
           <Text size="md">{page.description}</Text>
           <div className="product-metadata">
-            <span>Owner: <strong>{page.owner.name}</strong></span>
-            <span>{page.freshness ? `Updated ${formatWhen(page.freshness.released_at)}` : "Not released yet"}</span>
-            {page.update_frequency && <span data-testid="product-update-frequency">{page.update_frequency}</span>}
+            <span data-testid="product-owner">Owner: <strong>{page.owner.name}</strong></span>
+            <span data-testid="product-freshness">{freshnessLine(page.update_frequency, page.freshness?.released_at)}</span>
+            {page.freshness && <span>{page.freshness.rows} rows · {page.columns.length} columns</span>}
           </div>
+          {page.update_frequency && <span className="sr-only" data-testid="product-update-frequency">{page.update_frequency}</span>}
           {page.not_loaded && (page.not_loaded.ignored.length > 0 || page.not_loaded.waiting_for_glossary.length > 0) && (
             <div data-testid="product-not-loaded">
               {page.not_loaded.ignored.length > 0 && <Text size="sm">{`Left out, not loaded: ${page.not_loaded.ignored.join(", ")}`}</Text>}
@@ -89,22 +79,19 @@ export default function ProductView({ devUser, code }: { devUser: string; code: 
             {`Paused: not updating since ${formatWhen(page.paused_since)}`}
           </Text>}
         </div>
-        <div className="product-hero-actions">
-          {certification && <div className="product-trust">
+        {certification && <div className="product-hero-actions" data-testid="product-trust">
+          <div className="product-trust">
             <CssDonut value={certification.trust_score} label="Trust score" detail="" />
             <div><strong>Trust score</strong>
               <span>{certification.flagged_rows} of {certification.rows} rows flagged · certified</span>
             </div>
-          </div>}
-          {page.freshness && <div className="product-freshness"><span className="muted">Latest released data</span>
-            <strong>{page.freshness.rows} rows · {page.columns.length} columns</strong></div>}
-          {!restricted && refusal?.kind !== "no_data" && <>
-            <Button data-testid="product-download-xlsx" disabled={busy} onClick={() => void download("xlsx")}>Download Excel</Button>
-            <Button variant="default" data-testid="product-download-csv" disabled={busy} onClick={() => void download("csv")}>Download CSV</Button>
-          </>}
-        </div>
+          </div>
+        </div>}
       </section>
-      {restricted && <Alert color="var(--amz-info)" title="Access restricted" data-testid="product-route">{route ?? "Access has not been granted to this product."}</Alert>}
+      {restricted && <Alert color="var(--amz-info)" title="Access restricted" data-testid="product-route">{page.route ?? "Access has not been granted to this product."}</Alert>}
+      {!restricted && !released && <div className="empty" data-testid="product-no-data">No data has been released for this product yet.</div>}
+      {!restricted && released && editMissing && <Alert role="alert" color="var(--amz-info)">This saved query was not found. <a href="#/saved">Back to My saved queries</a></Alert>}
+      {!restricted && released && !editMissing && (!editId || edit) && <GetData key={edit?.id ?? "new"} page={page} devUser={devUser} edit={edit} />}
       {lineage.length > 0 && <SectionCard title="Where this data comes from" className="product-lineage-card">
         <ol className="product-lineage" aria-label="Data lineage">
           {lineage.map((entry, index) => <li key={`${entry.stage}-${index}`}>
@@ -118,32 +105,17 @@ export default function ProductView({ devUser, code }: { devUser: string; code: 
           </li>)}
         </ol>
       </SectionCard>}
-      <div className="product-tables">
-        <SectionCard title="Data dictionary" bare actions={<span className="overview-note">{page.dictionary.length} elements</span>}>
-          <DataGrid rows={page.dictionary} rowKey={(row) => row.element_key} pageSize={100}
-            filters={false} sortable={false} showPagination={page.dictionary.length > 100}
-            aria-label="Data dictionary" data-testid="product-dictionary" columns={[
-              { key: "column", label: "Column", value: (row) => row.label },
-              { key: "name", label: "Data item", value: (row) => row.name },
-              { key: "definition", label: "Definition", value: (row) => row.definition },
-              { key: "type", label: "Type", value: (row) => row.data_type },
-              { key: "unit", label: "Unit", value: (row) => row.unit, render: (row) => row.unit ?? "" },
-            ]} emptyMessage="No dictionary entries are available." />
-        </SectionCard>
-        {!restricted && refusal?.kind !== "no_data" && <SectionCard title="Preview" bare
-          actions={<span className="overview-note">First {shown}{page.freshness ? ` of ${total}` : ""} rows</span>}>
-          {!preview && !error ? <LoadingSkeleton label="Loading preview" /> : preview ? <DataGrid<{ index: number; row: unknown[] }>
-            rows={preview.rows.map((row, index) => ({ index, row }))} rowKey={(row) => row.index} pageSize={100}
-            filters={false} sortable={false} showPagination={false}
-            aria-label="Preview of the first rows" data-testid="product-preview"
-            columns={preview.columns.map((column, index) => ({
-              key: `${column}-${index}`, label: column,
-              value: (entry) => entry.row[index] == null ? "" : String(entry.row[index]),
-            }))} emptyMessage="No preview rows are available." />
-            : <div className="empty">The preview could not be loaded. Use Try again above.</div>}
-          {shown >= 100 && total > shown && <Text className="muted" p="sm">Showing {shown} of {total} rows</Text>}
-        </SectionCard>}
-      </div>
+      <SectionCard title="Columns and definitions" bare actions={<span className="overview-note">{page.dictionary.length} columns</span>}>
+        <DataGrid rows={page.dictionary} rowKey={(row) => row.element_key} pageSize={100}
+          filters={false} sortable={false} showPagination={page.dictionary.length > 100}
+          aria-label="Columns and definitions" data-testid="product-dictionary" columns={[
+            { key: "column", label: "Column", value: (row) => row.label },
+            { key: "name", label: "Data item", value: (row) => row.name },
+            { key: "definition", label: "Definition", value: (row) => row.definition },
+            { key: "type", label: "Type", value: (row) => row.data_type },
+            { key: "unit", label: "Unit", value: (row) => row.unit, render: (row) => row.unit ?? "" },
+          ]} emptyMessage="No columns are available." />
+      </SectionCard>
     </>}
   </section>;
 }

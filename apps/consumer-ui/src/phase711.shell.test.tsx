@@ -25,7 +25,7 @@ test("marketplace shell uses the approved brand and preserves native persona/tes
   expect(within(header).getByText("Marketplace", { exact: true })).toBeTruthy();
   const nav = screen.getByRole("navigation", { name: "Marketplace" });
   expect(within(nav).getAllByRole("link").map((link) => link.getAttribute("href")))
-    .toEqual(["#/search", "#/catalogue", "#/requests", "#/notifications"]);
+    .toEqual(["#/search", "#/catalogue", "#/requests", "#/saved", "#/notifications"]); // phase 7.27: My saved queries
   expect(within(nav).getByRole("link", { name: "Catalogue" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByTestId("dev-user").tagName).toBe("SELECT");
   await within(screen.getByTestId("dev-user")).findByText("Riley Requester (requester)");

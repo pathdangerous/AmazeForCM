@@ -1,5 +1,6 @@
 import "@mantine/core/styles.css";
 import "../../ui-shared/phase711.css";
+import "./query.css";
 import { MantineProvider } from "@mantine/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

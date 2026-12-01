@@ -1,0 +1,21 @@
+/* Get this data (phase 7.27): layout only. Colours come from the shared tokens (--amz-*) and the Mantine components, so no new
+   foreground/background pair is introduced (the pairs of theme.ts CONTRAST_PAIRS stay the whole list). */
+.get-data .amz-card-body { display: grid; gap: 16px; }
+.get-choice { border: 0; margin: 0; padding: 0; display: flex; gap: 24px; flex-wrap: wrap; }
+.get-choice legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+.get-choice label { display: inline-flex; gap: 8px; align-items: center; }
+.query-builder, .query-proposal, .query-result, .saved-page { display: grid; gap: 12px; min-width: 0; }
+.query-group { display: grid; gap: 8px; }
+.query-actions { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.query-editor { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--amz-line); border-radius: 8px; background: var(--amz-subtle); max-width: 480px; }
+.chip-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.query-chip { gap: 6px; }
+.query-chip-button { cursor: pointer; border: 0; font: inherit; font-size: 12px; font-weight: 600; }
+.query-chip-button[aria-invalid="true"] { outline: 2px solid var(--amz-danger-text); }
+.chip-x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.chip-x:disabled { cursor: not-allowed; opacity: .5; }
+.query-errors { background: var(--amz-subtle); border: 1px solid var(--amz-line); border-radius: 8px; padding: 8px 12px; }
+.query-errors ul { margin: 0; padding-left: 18px; }
+.query-link { align-self: center; font-size: 13px; }
+.query-result .amz-grid-wrap { max-height: 480px; overflow: auto; }
+@media (max-width: 480px) { .query-actions { align-items: stretch; flex-direction: column; } }
