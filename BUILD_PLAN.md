@@ -361,6 +361,26 @@ and `docs/demo.md`.
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.26.
   Push `phase-7.26`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0043).
 
+## Phase 7.27 — Get this data: the whole table, or a part of it
+
+Plan: `docs/plans/phase-7.27.md`. Owner feedback: the consumer page that opens on a data preview is not liked. The user gets the
+whole table, or asks for a part of it and has a query built for them; they keep both the result and a saved query. T0 design (a
+screen-by-screen spec), then stop for review. T1 `QuerySpec` and a compiler (no model): validated against the product's columns and
+types, compiled to parameterised read-only SQL over the latest released load. T2 `QueryBuilderAgent` (A2, approver: the requester):
+proposes a `QuerySpec` from the request and the product's dictionary; the person confirms or edits it before anything runs. T3 run
+and deliver: whole table and query results through the same compiler, a paged result with its as-of release, CSV and XLSX, an
+append-only `query_runs` record that also feeds the 7.15 reports and audit as usage. T4 saved queries (migration `0045`): versioned,
+owned by the user, archived and never deleted. T5 the consumer UI per the approved T0 spec; the preview-first page is removed and
+Request access stays for products the user cannot see. T6 demo story, `docs/demo.md`, `CLAUDE.md`.
+
+- Rules: the agent only proposes a structured query; only SQL that code compiles from that structure runs (rule 2: no model output is
+  executed, there is no SQL in the model's schema); entitlement stays `core/entitlement` (rules, no model) and is checked at every
+  endpoint that returns rows; only released data is queried; every run is recorded; no guard is loosened.
+- Out of scope: joins across products, aggregation (sum, group by), scheduled or emailed saved queries, sharing a saved query,
+  un-archiving, restoring an old version in one click, free-text SQL for anyone.
+- **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.27.
+  Push `phase-7.27`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0045).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
