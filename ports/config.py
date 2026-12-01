@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     rule_timeout_seconds: int = Field(default=5, ge=1)
     # Phase 7.20: the most rows one page of "click a rule" may hold (a larger size is cut to it).
     rule_rows_max_size: int = Field(default=200, ge=1)
+    # Phase 7.27: a consumer's query on a released load: the longest it may run (PostgreSQL's statement_timeout), the most
+    # rows one download or run may deliver, and the largest page of a result.
+    query_timeout_seconds: int = Field(default=20, ge=1)
+    query_max_rows: int = Field(default=200000, ge=1)
+    query_page_max: int = Field(default=200, ge=1)
     hypercare_days: int = Field(default=10, ge=1)
     # Phase 7: a load left received this long by a process that died is abandoned before the next load (step 12).
     load_stale_minutes: int = Field(default=30, ge=1)

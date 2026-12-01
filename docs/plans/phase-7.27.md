@@ -148,7 +148,7 @@ normalisation (columns in product order, nothing else reordered).
 | `boolean` | `=` `!=` `is_null` `not_null` | `true` or `false`, any case |
 
 `between` is inclusive on both ends and needs `value <= value2`. `in` needs 1 to 50 values. `is_null` and `not_null` take no value
-(a value given is `bad_value`). Anything else for the type is `bad_operator_for_type` (it names the column, the type and the
+(a value given is `bad_spec`; a required value that is missing or does not cast is `bad_value`). Anything else for the type is `bad_operator_for_type` (it names the column, the type and the
 operators it does allow).
 
 ## 4. The compiler and the run (T1, T3)
@@ -479,7 +479,20 @@ products; un-archive and restore of an old version; sharing a saved query or sch
 columns; remembering the last request text; a cost or row estimate before running; caching the hint values (they are read per
 call, a `shortcut:` with the bound on columns scanned).
 
-## 14. Questions for you (each has a default; I proceed with it if you do not answer)
+## 14. Owner review of T0: approved, with these decisions
+
+- **Q1:** keep the fixture. The demo request becomes `Technology stocks with P/E above 20: ticker, name, sector, P/E` (the story and
+  `docs/demo.md`), and the story **also shows once** that adding `in the US` gives a visible `could not map: in the US` note and
+  no invented filter. A test proves it (T2: the agent's unit test, the API test, and a vitest for the note).
+- **Q2:** keep the `query_spec` proposal approved by the requester.
+- **Q3:** archive is final in this phase.
+- Section 12 (the demo story) and the "Not applied" wording in S3 follow Q1: the note reads `Could not map: "in the US". Country only
+  holds ALL.` in both the agent's note and the UI.
+
+### Built so far
+- T1: the existing import-boundary test already scans `core/engine` and `core/domain`, so it covers the compiler without a change.
+
+## 15. The questions as asked (kept for the record; each had a default)
 
 - **Q1. The demo data cannot answer "in the US".** `COUNTRY` is `ALL` in all 70 rows, and the seed glossary has no sector, P/E or
   country element, so the demo story depends on the glossary requests it already makes. *Default:* keep the fixture; the agent
