@@ -80,6 +80,8 @@ from core.steps.feed_page import (
     feed_page,
     load_on_page,
     proposal_on_page,
+    stored_file_check,
+    stored_file_waiting,
 )
 from core.steps.s09_rules import (
     RuleAwaitsChecker,
@@ -270,8 +272,15 @@ class RegisterResponse(BaseModel):
     feed: FeedPage
 
 
-def _page(session: Session, feed_id: UUID, catalogue: SourceCatalogue) -> FeedPage:
-    return read(session, lambda: feed_page(session, FeedRepository(session).get(feed_id), catalogue))
+def _page(session: Session, feed_id: UUID, catalogue: SourceCatalogue, settings: Settings) -> FeedPage:
+    """The feed page. Phase 7.28b: the database is read and its transaction ended first; only then is the drop folder listed
+    (through the drop-folder connector), so no connection is held while the folder is read."""
+    def work():
+        feed = FeedRepository(session).get(feed_id)
+        return feed_page(session, feed, catalogue), stored_file_check(session, feed)
+
+    page, check = read(session, work)
+    return page.model_copy(update={"stored_file_waiting": stored_file_waiting(settings.dropzone_root, check)})
 
 
 def _backend_team(identity: Identity) -> list[str]:
@@ -279,8 +288,8 @@ def _backend_team(identity: Identity) -> list[str]:
 
 
 @router.get("/feeds/{feed_id}", response_model=FeedPage)
-def feed_detail(feed_id: UUID, session: DbSession, catalogue: Catalogue) -> FeedPage:
-    return _page(session, feed_id, catalogue)
+def feed_detail(feed_id: UUID, session: DbSession, catalogue: Catalogue, settings: AppSettings) -> FeedPage:
+    return _page(session, feed_id, catalogue, settings)
 
 
 @router.get("/feeds/{feed_id}/completion", response_model=CompletionReport)
@@ -435,11 +444,12 @@ def owners(identity: IdentityPort) -> list[Owner]:
 
 
 @router.post("/feeds/{feed_id}/profile", response_model=ProfileResponse)
-def profile(feed_id: UUID, session: DbSession, user: BackendTeam, catalogue: Catalogue, blobs: Blobs) -> ProfileResponse:
+def profile(feed_id: UUID, session: DbSession, user: BackendTeam, catalogue: Catalogue, blobs: Blobs,
+            settings: AppSettings) -> ProfileResponse:
     plan = read(session, lambda: profile_plan(session, feed_id=feed_id, catalogue=catalogue))
     attempt = run_profile(plan, blob_store=blobs)  # no connection held while DuckDB runs
     result = in_transaction(session, lambda: record_profile(session, attempt, profiled_by=user.id))
-    return ProfileResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return ProfileResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 class ProfileAgainResponse(BaseModel):
@@ -449,13 +459,13 @@ class ProfileAgainResponse(BaseModel):
 
 @router.post("/feeds/{feed_id}/profile-again", response_model=ProfileAgainResponse)
 def profile_again_route(feed_id: UUID, session: DbSession, user: BackendTeam, catalogue: Catalogue,
-                        blobs: Blobs) -> ProfileAgainResponse:
+                        blobs: Blobs, settings: AppSettings) -> ProfileAgainResponse:
     """Phase 7.16: step 02 on a registered feed's latest file as a new profile version, with no sign-off; only when the
     file has the feed's current columns."""
     plan = read(session, lambda: again_plan(session, feed_id=feed_id, catalogue=catalogue))
     attempt = run_profile(plan, blob_store=blobs)  # no connection held while DuckDB runs
     result = in_transaction(session, lambda: profile_again(session, attempt, profiled_by=user.id))
-    return ProfileAgainResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return ProfileAgainResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/feeds/{feed_id}/profile/summary", response_model=SummaryResponse)
@@ -464,27 +474,27 @@ def summarise(feed_id: UUID, session: DbSession, user: BackendTeam, catalogue: C
     agent_input = read(session, lambda: summary_input(session, feed_id=feed_id, settings=settings))
     summary = in_transaction(session, lambda: record_summary(session, agent=agent, agent_input=agent_input,
                                                              blob_store=blobs))
-    return SummaryResponse(summary=summary, feed=_page(session, feed_id, catalogue))
+    return SummaryResponse(summary=summary, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/feeds/{feed_id}/signoff", response_model=SignoffResponse)
 def signoff(feed_id: UUID, body: SignoffBody, session: DbSession, user: BackendTeam, catalogue: Catalogue,
-            identity: IdentityPort, notifier: RequestNotifier) -> SignoffResponse:
+            identity: IdentityPort, notifier: RequestNotifier, settings: AppSettings) -> SignoffResponse:
     result = in_transaction(session, lambda: sign_off(
         session, feed_id=feed_id, user=user, outcome=body.outcome, gaps=body.gaps, reasons=body.reasons,
         catalogue=catalogue, notifier=notifier, backend_team=_backend_team(identity)))
-    return SignoffResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return SignoffResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/feeds/{feed_id}/register", response_model=RegisterResponse)
 def register(feed_id: UUID, body: RegisterBody, session: DbSession, user: BackendTeam, catalogue: Catalogue,
-             identity: IdentityPort, notifier: RequestNotifier, kick: Kick) -> RegisterResponse:
+             identity: IdentityPort, notifier: RequestNotifier, kick: Kick, settings: AppSettings) -> RegisterResponse:
     result = in_transaction(session, lambda: register_feed(
         session, feed_id=feed_id, user=user, owner_id=body.owner_id, visibility=body.visibility,
         catalogue=catalogue, identity=identity, notifier=notifier))
     if isinstance(result, Registered):  # phase 5: the run it queued is committed; wake the worker
         kick()
-    return RegisterResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return RegisterResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 # ---- phase 7.9: pause, resume and delete of a feed (plan docs/plans/phase-7.9.md, section 5)
@@ -510,7 +520,7 @@ BackendUser = Annotated[User, Depends(backend_user)]
 
 @router.post("/feeds/{feed_id}/pause", response_model=FeedActionResponse)
 def pause(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUser, catalogue: Catalogue,
-          identity: IdentityPort, notifier: RequestNotifier) -> FeedActionResponse:
+          identity: IdentityPort, notifier: RequestNotifier, settings: AppSettings) -> FeedActionResponse:
     def work() -> FeedPaused:
         impact = judge(session, feed_id, FeedPausedChange(), names_from(identity))  # phase 7.23: who depends on it
         paused = pause_feed(session, feed_id=feed_id, user=user, reason=body.reason)
@@ -518,14 +528,14 @@ def pause(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUser
         return paused
 
     result = in_transaction(session, work)
-    return FeedActionResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return FeedActionResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/feeds/{feed_id}/resume", response_model=FeedActionResponse)
 def resume(feed_id: UUID, body: ReasonBody, session: DbSession, user: BackendUser,
-           catalogue: Catalogue) -> FeedActionResponse:
+           catalogue: Catalogue, settings: AppSettings) -> FeedActionResponse:
     result = in_transaction(session, lambda: resume_feed(session, feed_id=feed_id, user=user, reason=body.reason))
-    return FeedActionResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return FeedActionResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.delete("/feeds/{feed_id}", response_model=FeedDeleted)
@@ -555,11 +565,11 @@ class EraseProfilesResponse(BaseModel):
 
 @router.post("/feeds/{feed_id}/profiles/erase", response_model=EraseProfilesResponse)
 def erase_feed_profiles(feed_id: UUID, body: EraseProfilesBody, session: DbSession, user: BackendUser,
-                        catalogue: Catalogue) -> EraseProfilesResponse:
+                        catalogue: Catalogue, settings: AppSettings) -> EraseProfilesResponse:
     """Phase 7.16: the recorded erase of profiling history (amaze_erase_profiles(), the only path). The owner or operations."""
     result = in_transaction(session, lambda: erase_profiles(session, feed_id=feed_id, user=user,
                                                             before_version=body.before_version, reason=body.reason))
-    return EraseProfilesResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return EraseProfilesResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.get("/feed-deletions", response_model=list[FeedDeletion])
@@ -637,7 +647,7 @@ def proposals(session: DbSession,
 
 @router.post("/feeds/{feed_id}/mappings/propose", response_model=ProposeResponse)
 def propose_mappings(feed_id: UUID, body: ProposeBody, session: DbSession, user: Steward, catalogue: Catalogue,
-                     agent: Mapper, kick: Kick) -> ProposeResponse:
+                     agent: Mapper, kick: Kick, settings: AppSettings) -> ProposeResponse:
     def build():
         feed = FeedRepository(session).get(feed_id)
         return mapping_input(session, feed_id=feed_id, column=body.column,
@@ -647,7 +657,7 @@ def propose_mappings(feed_id: UUID, body: ProposeBody, session: DbSession, user:
     result = in_transaction(session, lambda: record_mappings(session, agent=agent, agent_input=agent_input, user=user))
     if any(getattr(r, "glossary_run_id", None) for r in result.results):  # a sent-back run was queued
         kick()
-    return ProposeResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return ProposeResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/proposals/{proposal_id}/decision", response_model=DecisionResponse)
@@ -753,7 +763,7 @@ def propose_rules(feed_id: UUID, body: ProposeRulesBody, session: DbSession, use
                             rule_timeout_seconds=settings.rule_timeout_seconds)  # runs after the call, no connection
     result = in_transaction(session, lambda: record_rules(session, agent=agent, agent_input=agent_input,
                                                            backtest=backtest))
-    return ProposeRulesResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return ProposeRulesResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 # ---- phase 7.8, task 4.3: step 10, the transformations and the key policy
@@ -787,16 +797,16 @@ def propose_feed_transformations(feed_id: UUID, body: ProposeTransformationsBody
                                  settings: AppSettings) -> ProposeTransformationsResponse:
     agent_input = read(session, lambda: transform_input(session, feed_id=feed_id, settings=settings))
     result = in_transaction(session, lambda: propose_transformations(session, agent=agent, agent_input=agent_input))
-    return ProposeTransformationsResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return ProposeTransformationsResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.put("/feeds/{feed_id}/key-policy", response_model=KeyPolicyResponse)
 def put_key_policy(feed_id: UUID, body: KeyPolicyBody, session: DbSession, user: Steward,
-                   catalogue: Catalogue) -> KeyPolicyResponse:
+                   catalogue: Catalogue, settings: AppSettings) -> KeyPolicyResponse:
     in_transaction(session, lambda: set_key_policy(session, feed_id=feed_id, user=user, policy=body.policy,
                                                     key_columns=body.key_columns, reason=body.reason))
     return KeyPolicyResponse(key_policy=read(session, lambda: effective_key_policy(session, feed_id)),
-                             feed=_page(session, feed_id, catalogue))
+                             feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.post("/feeds/{feed_id}/go-live/summary", response_model=GoLiveResponse)
@@ -830,18 +840,18 @@ def go_live_summary(feed_id: UUID, session: DbSession, user: BackendTeam, catalo
     after = in_transaction(session, lambda: after_test_load(session, plan=plan, load_run=load_run,
                                                             notifier=notifier, backend_team=team))
     if isinstance(after, TestFailedHeld):
-        return GoLiveResponse(result=after, proposal=None, feed=_page(session, feed_id, catalogue))
+        return GoLiveResponse(result=after, proposal=None, feed=_page(session, feed_id, catalogue, settings))
     summary = in_transaction(session, lambda: record_go_live_summary(session, agent=agent, agent_input=after))
-    return GoLiveResponse(result=summary, feed=_page(session, feed_id, catalogue),
+    return GoLiveResponse(result=summary, feed=_page(session, feed_id, catalogue, settings),
                           proposal=read(session, lambda: proposal_on_page(session, summary.proposal_id)))
 
 
 @router.post("/feeds/{feed_id}/loads", response_model=LoadNowResponse)
 def load_now(feed_id: UUID, session: DbSession, user: Operations, catalogue: Catalogue,
-             daily: Daily) -> LoadNowResponse:
+             daily: Daily, settings: AppSettings) -> LoadNowResponse:
     """Operations' Load now: the job's own fetch and load for this one feed (409 NotLive without a go-live)."""
     result = in_transaction(session, lambda: daily.fetch_and_load(feed_id), keep=False)
-    return LoadNowResponse(result=result, feed=_page(session, feed_id, catalogue))
+    return LoadNowResponse(result=result, feed=_page(session, feed_id, catalogue, settings))
 
 
 @router.get("/loads/{load_id}", response_model=LoadDetail)

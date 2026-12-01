@@ -13,7 +13,7 @@ import DeliveriesTab from "./DeliveriesTab";
 import FeedDefects from "./FeedDefects";
 import ExceptionsSection from "./ExceptionsSection";
 import FeedLifecycle from "./FeedLifecycle";
-import FeedSection, { AttentionBadge, SectionGroup, useSectionGroup } from "./FeedSection";
+import FeedSection, { AttentionBadge, SectionGroup, useSectionGroup, waitsForUser } from "./FeedSection";
 import ProfileHistory from "./ProfileHistory";
 import GoLiveSection from "./GoLiveSection";
 import ImpactPanel from "./ImpactPanel";
@@ -330,12 +330,19 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
   const ofLatestFile = profile !== null && page.last_file !== null && profile.fetch_id === page.last_file.id; // P6
   const leftToMap = page.columns.some((c) => !c.mapped_to && !c.pending); // P18
   // phase 7.28: the "!" of the sections this page draws itself, each only when its own form or buttons are shown to this user
+  const myId = me?.id ?? "";
   const own = {
     signoff: canAct && page.next_action === "sign_off" && !!page.summary,
     register: canAct && page.next_action === "register",
-    mapping: feed.stage === "registered" && canMap && page.columns.some((c) => c.pending !== null),
+    // 7.28b: the page now says who asked; with four-eyes on, a steward's own request is for somebody else to decide
+    mapping: feed.stage === "registered" && canMap && page.columns.some((c) =>
+      c.pending !== null && !(fourEyes && c.pending.requested_by === myId)),
+    // 7.28b: a pending glossary proposal this user may decide (the glossary owner, on the Glossary page)
+    "glossary-builder": feed.stage === "registered" && (page.pending_glossary ?? []).some((p) =>
+      waitsForUser({ status: "pending", ...p }, me?.roles ?? [], myId, fourEyes)),
   };
   const overviewNeeds = group.anyAttention(own);
+  const defectsNeeded = (page.open_defects_by_assignee?.[myId] ?? 0) > 0; // 7.28b: an open defect of this feed assigned to this user
 
   return (
     <section data-testid="feed-view">
@@ -364,6 +371,7 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
                            border: "1px solid var(--amz-line)", borderRadius: 4 }}>
             {name === "overview" ? "Overview" : name === "deliveries" ? "Deliveries" : name === "impact" ? "Impact" : "Defects"}
             {name === "overview" && overviewNeeds && <AttentionBadge testId="tab-attention-overview" />}
+            {name === "defects" && defectsNeeded && <AttentionBadge testId="tab-attention-defects" />}
           </button>
         ))}
       </div>
@@ -682,9 +690,11 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
           <Section name="code" title="Generated code" result={result}>
             <CodeView key={`code-${page.loads.length}-${page.loads[0]?.id}`} feedId={feed.id} devUser={devUser} />
           </Section>
-          <LoadsSection page={page} devUser={devUser} roles={me?.roles ?? []} onChange={onChange} {...reporter("loads")} />
+          <LoadsSection page={page} devUser={devUser} roles={me?.roles ?? []} onChange={onChange} onAttention={attend("loads")}
+                        {...reporter("loads")} />
           <ExceptionsSection key={`exceptions-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser}
-                             roles={me?.roles ?? []} onAttention={attend("exceptions")} />
+                             roles={me?.roles ?? []} userId={myId} fourEyes={fourEyes} waits={page.exception_waits ?? []}
+                             onAttention={attend("exceptions")} />
         </>
       )}
 

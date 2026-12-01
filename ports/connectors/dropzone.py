@@ -13,7 +13,8 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ports.connectors.base import FetchedFile, SourceUnavailable, guess_content_type
@@ -32,6 +33,23 @@ def _folder(root: Path, feed_code: str) -> Path:
     if not folder.is_relative_to(root.resolve()):
         raise SourceUnavailable(f"The drop folder of {feed_code!r} is outside {root}")
     return folder
+
+
+def _candidates(folder: Path) -> list[Path]:
+    """The regular files a fetch may take: no hidden file, no *.tmp or *.part (a file still being written). No folder: none."""
+    try:
+        return [p for p in folder.iterdir()
+                if p.is_file() and not p.name.startswith(".") and not p.name.lower().endswith(_IGNORED_SUFFIXES)]
+    except OSError:  # no folder (or not a folder)
+        return []
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What the drop folder holds now (phase 7.28b): how many files a fetch could take, and when the newest was written."""
+
+    files: int
+    newest: datetime | None
 
 
 class DropzoneConnector:
@@ -53,11 +71,7 @@ class DropzoneConnector:
         if not source_ref.startswith(PREFIX):
             raise SourceUnavailable(f"Source {source_ref!r} is not a drop folder")
         folder = _folder(self._root, source_ref[len(PREFIX):])
-        try:
-            candidates = [p for p in folder.iterdir()
-                          if p.is_file() and not p.name.startswith(".") and not p.name.lower().endswith(_IGNORED_SUFFIXES)]
-        except OSError:  # no folder (or not a folder)
-            candidates = []
+        candidates = _candidates(folder)
         if not candidates:
             raise SourceUnavailable(NO_FILE)
         newest = max(candidates, key=lambda p: (p.stat().st_mtime_ns, p.name))
@@ -67,6 +81,22 @@ class DropzoneConnector:
             raise SourceUnavailable(f"The file {newest.name!r} in the drop folder cannot be read: {exc}") from exc
         return FetchedFile(source_ref=source_ref, filename=newest.name, content=content,
                            content_type=guess_content_type(newest.name))
+
+    def stored(self, source_ref: str) -> Stored:
+        """Read only (phase 7.28b): how many files the folder holds and when the newest (the one fetch() would take) was
+        written, in UTC. Nothing is read from a file. A folder that is not there holds none."""
+        if not source_ref.startswith(PREFIX):
+            raise SourceUnavailable(f"Source {source_ref!r} is not a drop folder")
+        candidates = _candidates(_folder(self._root, source_ref[len(PREFIX):]))
+        newest = None
+        for path in candidates:
+            try:
+                written = path.stat().st_mtime_ns
+            except OSError:  # taken away while we looked
+                continue
+            newest = written if newest is None else max(newest, written)
+        return Stored(files=len(candidates), newest=None if newest is None else
+                      datetime.fromtimestamp(newest // 1_000_000_000, tz=UTC) + timedelta(microseconds=newest % 1_000_000_000 // 1000))
 
 
 def remove_dropzone(root: Path, feed_code: str) -> int:

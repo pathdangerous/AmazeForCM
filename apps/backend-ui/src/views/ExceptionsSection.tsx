@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   addExceptionFix, decideExceptionGroups, defectRef, describeError, getFeedExceptions, getLoadExceptions, proposeExceptionFixes,
   rerunHeldLoad, words,
-  type ExceptionGroup, type GroupFix, type LoadExceptionCounts, type LoadExceptions, type RerunResult,
+  type ExceptionGroup, type ExceptionWaitT, type GroupFix, type LoadExceptionCounts, type LoadExceptions, type RerunResult,
 } from "../api";
 import { formatWhen } from "../theme";
 import FeedSection, { useReportAttention } from "./FeedSection";
@@ -67,9 +67,16 @@ function AddFix({ groups, onAdd }: { groups: ExceptionGroup[]; onAdd: (g: string
   );
 }
 
-export default function ExceptionsSection({ feedId, devUser, roles = [], onAttention }: {
-  feedId: string; devUser: string; roles?: string[];
-  onAttention?: (needed: boolean) => void; // phase 7.28: an open group, or a fix waiting on this user's role (the load shown)
+// Phase 7.28b: does this wait (from the feed page, across every held load) belong to this user now? Their role; for a data
+// owner's step, being the feed's registered owner; and, with four-eyes on, not having decided an earlier step themselves.
+export function waitIsMine(w: ExceptionWaitT, roles: string[], userId: string, fourEyes: boolean): boolean {
+  return roles.includes(w.role) && (w.role !== "data_owner" || w.person === userId) && !(fourEyes && w.decided_by.includes(userId));
+}
+
+export default function ExceptionsSection({ feedId, devUser, roles = [], userId = "", fourEyes = true, waits = [], onAttention }: {
+  feedId: string; devUser: string; roles?: string[]; userId?: string; fourEyes?: boolean;
+  waits?: ExceptionWaitT[]; // what waits on each role in ALL the feed's held loads, as the feed page says
+  onAttention?: (needed: boolean) => void; // phase 7.28b: any of it waits on this user, whichever load is shown below
 }) {
   const [loads, setLoads] = useState<LoadExceptionCounts[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -116,10 +123,7 @@ export default function ExceptionsSection({ feedId, devUser, roles = [], onAtten
     }
   }
 
-  // only a held load's groups take fixes (can_fix): an open group is the exception manager's to propose for, and a fix
-  // waiting at a step whose role this user holds is theirs to decide
-  useReportAttention(onAttention, !!view && view.can_fix && view.groups.some((g) =>
-    (g.state === "open" && steward) || (g.fix?.status === "pending" && roles.includes(g.fix.required_approver_roles[g.fix.approvals]))));
+  useReportAttention(onAttention, waits.some((w) => waitIsMine(w, roles, userId, fourEyes)));
 
   if (loads === null || loads.length === 0) return error ? <Text role="alert" className="bad">{error}</Text> : null;
   return (

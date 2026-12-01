@@ -399,7 +399,14 @@ export type FeedPage = {
   product: { code: string; name: string; visibility: "open" | "restricted"; owner_id: string; created_at: string } | null;
   parked_columns: string[]; // phase 7: new columns step 12 found, not mapped yet
   coverage_titles: Record<string, string>; // phase 7.5, P11: requirement id -> title, for every coverage card
+  // phase 7.28b: the facts behind the "!" marks (read only)
+  pending_glossary?: { proposal_id: string; column: string; required_approver_roles: string[]; decisions: Decision[] }[];
+  stored_file_waiting?: boolean; // a file in the drop folder is newer than the feed's latest fetch
+  exception_waits?: ExceptionWaitT[]; // across every held load of the feed
+  open_defects_by_assignee?: Record<string, number>; // the feed's open defects, per person
 };
+// `groups` exception groups wait for `role`; `person` is the one who may take a data owner's step; `decided_by` decided its earlier steps.
+export type ExceptionWaitT = { role: string; person: string | null; decided_by: string[]; groups: number };
 
 // Phase 7.5: a registry row (P4) and one person's display name (GET /api/amaze/people, P3 and P8).
 export type FeedRow = Feed & { source_name: string | null };
@@ -480,7 +487,8 @@ export type Mapping = { id: string; created_at: string; feed_id: string; source_
                         version: number; proposal_id: string };
 export type ColumnMapping = {
   name: string; type: string | null; source_says: string | null; mapped_to: string | null; mapped_version: number | null;
-  pending: { proposal_id: string; candidates: string[]; recommended: string | null; reason: string } | null;
+  pending: { proposal_id: string; candidates: string[]; recommended: string | null; reason: string;
+             origin?: "agent" | "manual"; requested_by?: string | null } | null; // 7.28b: who asked (a person's request, or the agent)
   why_none: "with_glossary_builder" | "rejected_by_glossary_owner" | "type_does_not_fit" | null;
   versions: Mapping[];
 };

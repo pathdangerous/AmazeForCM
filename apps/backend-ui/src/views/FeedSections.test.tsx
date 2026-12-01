@@ -277,7 +277,7 @@ test("i: Source, Requirements, Latest file, Profile, Summary, Registration, Gene
   expect(screen.getByTestId("attention-rules")).toBeTruthy(); // the pending rule is Olive's
 });
 
-test("i: Loads raises no ! because the page does not know that a stored file waits to be loaded", async () => {
+test("i: Loads raises no ! while the page does not say that a stored file waits (7.28b tests the case where it does)", async () => {
   show(feedPage({ schedule: SCHEDULE, go_live: { latest: { id: "g", created_at: AT, feed_id: FEED_ID, version: 1, proposal_id: "p",
     approved_by: "dev-data-owner", mapping_ids: [], rule_ids: [], test_load_id: "t", hypercare_until: AT }, hypercare_active: true,
     pending_summary: null } }), { ...EDEN, roles: ["operations"] });
@@ -344,15 +344,16 @@ test("an exception group waiting for the exception manager is a ! on Exceptions,
     groups: [{ group_key: "g1", rule_key: "qty_positive", description: null, elements: ["volume"], pattern: "9", exceptions: 2,
                samples: [], state: "open", fix: null }] };
   const extra = { [`GET /api/amaze/feeds/${FEED_ID}/exceptions`]: counts, "GET /api/amaze/loads/load-1/exceptions?offset=0": exceptions };
-  show(feedPage({ schedule: SCHEDULE }), EDEN, {}, extra);
+  const waits = [{ role: "exception_manager", person: null, decided_by: [], groups: 1 }]; // 7.28b: the page says what waits
+  show(feedPage({ schedule: SCHEDULE, exception_waits: waits }), EDEN, {}, extra);
   expect(await screen.findByTestId("attention-exceptions")).toBeTruthy();
   cleanup();
-  show(feedPage({ schedule: SCHEDULE }), { ...OLIVE, roles: ["backend_team"] }, {}, extra);
+  show(feedPage({ schedule: SCHEDULE, exception_waits: waits }), { ...OLIVE, roles: ["backend_team"] }, {}, extra);
   await screen.findByTestId("index-exceptions");
   expect(screen.queryByTestId("attention-exceptions")).toBeNull();
 });
 
-test("the Defects tab shows no ! because the page does not read the defects list until the tab is opened", async () => {
+test("the Defects tab shows no ! when the page says no open defect of this feed is assigned to the user", async () => {
   show(feedPage({ schedule: SCHEDULE }), OLIVE);
   await screen.findByTestId("feed-index");
   expect(screen.getByTestId("feed-tab-defects").querySelector('[aria-label="Action needed"]')).toBeNull();

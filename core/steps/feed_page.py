@@ -13,6 +13,7 @@ mapping proposals for the Glossary and Feed views.
 from __future__ import annotations
 
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from core.domain.configuration import Mapping
+from core.domain.defect import OPEN_STATUSES
 from core.domain.feed import Feed, FeedRegistration
 from core.domain.go_live import GoLive
 from core.domain.load import Load, LoadCertification, LoadStage
@@ -31,6 +33,7 @@ from core.domain.transformation import Transformation
 from core.domain.sourcing import SourceFetch, SourceSummary
 from core.repositories.certifications import LoadCertificationRepository
 from core.repositories.configuration import MappingRepository, RuleRepository
+from core.repositories.defects import DefectRepository
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feed_signoffs import FeedSignoffRepository
@@ -48,12 +51,14 @@ from core.repositories.source_fetches import SourceFetchRepository
 from core.repositories.transformations import TransformationRepository
 from core.steps.candidates import candidate_list, covered_by, new_columns
 from core.steps.cannot_map import ColumnsNotLoaded, columns_not_loaded
+from core.steps.exceptions import all_groups
 from core.domain.schedule import FeedSchedule
 from core.repositories.schedules import FeedScheduleRepository
 from core.steps.profile_erase import ProfileErasure, erasures_of, keep_reasons
 from core.steps.s02_profile import ProfileSummary, _key_part, summary_of, todo_actions
 from core.steps.s10_transform import EffectiveKeyPolicy, effective_key_policy
 from ports.connectors.catalogue import SourceCatalogue, SourceConditions, UnknownSource
+from ports.connectors.dropzone import DropzoneConnector
 
 FeedAction = Literal["profile", "summarise", "sign_off", "register"]
 CONFIGURATION_KINDS = ("glossary_element", "mapping")
@@ -91,6 +96,10 @@ class PendingMapping(BaseModel):
     candidates: list[str]
     recommended: str | None  # None: a tie, the steward must choose
     reason: str
+    # phase 7.28b: who asked. `manual` is a person's request for a glossary element (requested_by is that person); `agent` is the
+    # MappingAgent's own proposal (nobody asked).
+    origin: str = "agent"
+    requested_by: str | None = None
 
 
 class ColumnMapping(BaseModel):
@@ -140,6 +149,41 @@ class TransformationsOnPage(BaseModel):
     key_policy: EffectiveKeyPolicy
 
 
+class PendingGlossary(BaseModel):
+    """Phase 7.28b: a glossary proposal of this feed that waits for a decision, with the roles of its steps and who decided so far
+    (the glossary owner decides it on the Glossary page; the feed page only says that it waits)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    proposal_id: UUID
+    column: str
+    required_approver_roles: list[str]
+    decisions: list[Approval]
+
+
+class ExceptionWait(BaseModel):
+    """Phase 7.28b: `groups` exception groups, across every held scheduled load of the feed, wait for `role`. An open group (or
+    one whose fix was rejected) waits for the exception manager; a fix waits for the role of its next step. `person` is the one
+    who may take a data owner's step (the feed's registered owner); `decided_by` who decided the earlier steps of those fixes."""
+
+    model_config = ConfigDict(frozen=True)
+
+    role: str
+    person: str | None
+    decided_by: list[str]
+    groups: int
+
+
+class StoredFileCheck(BaseModel):
+    """What stored_file_waiting() needs, read from the database first so the folder can be listed with no connection held."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source_ref: str
+    since: datetime | None  # when the feed was last fetched, any outcome; None: never
+    upload_only: bool  # the one fetch the feed has is the upload's own: the folder's one file is the upload's copy of it
+
+
 class TodoAction(BaseModel):
     """T1: a profile action a person selected and said they would carry out themselves ("I'll do it")."""
 
@@ -185,6 +229,11 @@ class FeedPage(BaseModel):
     erasures: list[ProfileErasure] = []  # phase 7.16: the erases of profiling history, oldest first
     schedule: FeedSchedule | None = None  # phase 7.21: the version in force; None is "Schedule not set"
     schedules: list[FeedSchedule] = []  # every version, oldest first
+    # phase 7.28b: the facts behind the feed page's "!" marks. All read only; no model call.
+    pending_glossary: list[PendingGlossary] = []
+    stored_file_waiting: bool = False  # set by the API after the page is read (a file in the drop folder newer than the last fetch)
+    exception_waits: list[ExceptionWait] = []
+    open_defects_by_assignee: dict[str, int] = {}
 
 
 class RuleOnPage(BaseModel):
@@ -290,6 +339,70 @@ def _go_live_on_page(session: Session, feed: Feed, today: date) -> GoLiveOnPage:
                         pending_summary=proposal_on_page(session, waiting[-1].id) if waiting else None)
 
 
+def _pending_glossary(session: Session, feed: Feed) -> list[PendingGlossary]:
+    proposals = ProposalRepository(session)
+    waiting = sorted(proposals.list_for_feed(feed.id, "glossary_element", status="pending"),
+                     key=lambda p: (p.created_at, str(p.id)))
+    return [PendingGlossary(proposal_id=p.id, column=p.payload.get("source_field", ""),
+                            required_approver_roles=p.required_approver_roles, decisions=proposals.approvals(p.id))
+            for p in waiting]
+
+
+def _exception_waits(session: Session, feed: Feed) -> list[ExceptionWait]:
+    """What waits on each role in ALL the feed's held scheduled loads, not one: the open groups, and the fixes at the step whose
+    role waits. Read only; the groups come from the one function the Exceptions section and the Exception manager read."""
+    owner = FeedRegistrationRepository(session).current(feed.id)
+    owner_id = owner.owner_id if owner else None
+    proposals, tally = ProposalRepository(session), {}
+    for load in LoadRepository(session).list_for_feed(feed.id):
+        if load.status != "held" or load.purpose != "scheduled":
+            continue
+        for group in all_groups(session, load.id):
+            fix = group.fix
+            if group.state == "open":
+                key = ("exception_manager", None, ())
+            elif fix is not None and fix.status == "pending" and fix.approvals < len(fix.required_approver_roles):
+                role = fix.required_approver_roles[fix.approvals]
+                key = (role, owner_id if role == "data_owner" else None,
+                       tuple(a.decided_by for a in proposals.approvals(fix.proposal_id)))
+            else:
+                continue
+            tally[key] = tally.get(key, 0) + 1
+    return [ExceptionWait(role=role, person=person, decided_by=list(decided), groups=n)
+            for (role, person, decided), n in sorted(tally.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2]))]
+
+
+def _open_defects_by_assignee(session: Session, feed: Feed) -> dict[str, int]:
+    """The feed's open defects (the statuses the Monitoring counts call open) per person they are assigned to."""
+    counts: dict[str, int] = {}
+    for defect in DefectRepository(session).list_all():
+        if defect.feed_id == feed.id and defect.status in OPEN_STATUSES and defect.assignee:
+            counts[defect.assignee] = counts.get(defect.assignee, 0) + 1
+    return counts
+
+
+def stored_file_check(session: Session, feed: Feed) -> StoredFileCheck | None:
+    """Read only (database). None for a feed that has no drop folder. The caller ends its transaction, then asks
+    stored_file_waiting(): the folder is listed with no database connection held."""
+    if feed.connector != "dropzone" or not feed.source_ref:
+        return None
+    fetches = SourceFetchRepository(session).list_for_feed(feed.id)  # newest first
+    return StoredFileCheck(source_ref=feed.source_ref, since=fetches[0].created_at if fetches else None,
+                           upload_only=len(fetches) == 1 and fetches[0].outcome == "fetched")
+
+
+def stored_file_waiting(root: Path, check: StoredFileCheck | None) -> bool:
+    """No database. True when the drop folder holds a file written after the feed was last fetched (a re-upload nobody has loaded
+    yet). The one file of a feed whose only fetch is the upload's own is that fetch's copy, written just after its row, so it
+    does not wait. The folder is read by the drop-folder connector, the one reader of it."""
+    if check is None:
+        return False
+    stored = DropzoneConnector(root).stored(check.source_ref)
+    if stored.newest is None or (check.upload_only and stored.files == 1):
+        return False
+    return check.since is None or stored.newest > check.since
+
+
 def _why_none(column, *, last_glossary, with_builder: set[str], glossary) -> WhyNone | None:
     if column.name in with_builder or (last_glossary is not None and last_glossary.status == "pending"):
         return "with_glossary_builder"
@@ -339,7 +452,8 @@ def mapping_table(session: Session, feed: Feed, profile: FeedProfile | None) -> 
             mapped_to=mapped.element_key if mapped else None, mapped_version=mapped.version if mapped else None,
             pending=None if waiting is None else PendingMapping(
                 proposal_id=waiting.id, candidates=waiting.payload["candidates"],
-                recommended=waiting.payload["recommended"], reason=waiting.payload["reason"]),
+                recommended=waiting.payload["recommended"], reason=waiting.payload["reason"],
+                origin=waiting.origin, requested_by=waiting.author),
             why_none=why, versions=mappings.history(feed.id, column.name) if mapped else []))
     return rows
 
@@ -430,7 +544,9 @@ def feed_page(session: Session, feed: Feed, catalogue: SourceCatalogue) -> FeedP
                          for c in (latest.coverage if latest else [])},
         issues=latest.issues if latest else [], transformations=_transformations_on_page(session, feed),
         todo_actions=[TodoAction(**{k: a[k] for k in ("proposal_id", "action", "columns", "reason")})
-                      for a in todo_actions(session, feed.id)])
+                      for a in todo_actions(session, feed.id)],
+        pending_glossary=_pending_glossary(session, feed), exception_waits=_exception_waits(session, feed),
+        open_defects_by_assignee=_open_defects_by_assignee(session, feed))
 
 
 FeedPage.model_rebuild()  # its phase 6 sections are declared below it

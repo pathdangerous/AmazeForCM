@@ -3,12 +3,13 @@ import { useState, type ReactNode } from "react";
 import { StatusChip } from "../../../ui-shared/phase711";
 import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage } from "../api";
 import { formatWhen } from "../theme";
-import FeedSection from "./FeedSection";
+import FeedSection, { useReportAttention } from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
 
 // Step 13 on a registered feed (phase 6 plan, section 10): the latest loads with their four stages and counts, and
 // Load now for operations (the job's own fetch and load of this one feed; it needs a go-live).
-// Phase 7.28: no "!" here. The page lists loads, not the fetched files, so it cannot tell that a stored file waits to be loaded.
+// Phase 7.28b: a "!" for operations when the page says a stored file waits (a file in the feed's drop folder newer than the
+// latest fetch) and Load now is there to press.
 
 function stageText(load: LoadOnPage): string {
   return load.stages.map((s) =>
@@ -52,12 +53,14 @@ function Certification({ load }: { load: LoadOnPage }) {
   );
 }
 
-export default function LoadsSection({ page, devUser, roles, onChange, onMessage, onError, notice }: {
+export default function LoadsSection({ page, devUser, roles, onChange, onMessage, onError, notice, onAttention }: {
   page: FeedPage; devUser: string; roles: string[]; onChange: () => void; onMessage: (m: string) => void;
   onError: (m: string | null) => void; notice?: ReactNode; // phase 7.5: the page's result line, when it is ours
+  onAttention?: (needed: boolean) => void; // phase 7.28b: a stored file waits and this user can press Load now
 }) {
   const [busy, setBusy] = useState(false);
   const canLoad = roles.includes("operations") && page.go_live.latest !== null;
+  useReportAttention(onAttention, canLoad && page.stored_file_waiting === true);
 
   async function loadNow() {
     setBusy(true);
