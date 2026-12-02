@@ -1000,6 +1000,31 @@ def test_a_workbook_without_the_confirmed_sheet_is_a_structure_change_not_source
     assert "Delivery held: upload_vol" in subjects(db_session, "dev-operations")
 
 
+def test_a_readable_workbook_named_like_the_marker_is_loaded_normally(db_session, drop_job, live_upload, dropzone):
+    """Phase 7.29 fix (a): the marker is a path segment; no file name can spoof it."""
+    feed = live_upload(options={"sheet": "BBG_Security_Master", "header_row": 1})
+    drop(dropzone, "not-a-table_prices.xlsx", _workbook("BBG_Security_Master"), 1_700_000_000)
+    assert drop_job.run() == {"upload_vol": "fetched"}
+    (scheduled, _test) = loads_of(db_session, feed)
+    assert (scheduled.status, scheduled.arrival_outcome) == ("released", "on_time_complete")
+
+
+def test_no_file_name_can_make_the_marker_segment():
+    """Phase 7.29 fix (b): blob_key() folds a name into one segment, so slashes cannot open a folder."""
+    import uuid
+    from datetime import date
+
+    from core.steps.s4_fetch import blob_key
+
+    fetch_id = uuid.uuid4()
+    for name in ("a/not-a-table/b.xlsx", "../not-a-table/b.xlsx", "a\\not-a-table\\b.xlsx", "not-a-table"):
+        key = blob_key("feed", date(2026, 12, 2), fetch_id, name)
+        assert key.split("/")[:4] == ["raw", "feed", "2026-12-02", str(fetch_id)] and len(key.split("/")) == 5, key
+        assert key.split("/")[-2] != "not-a-table"
+    marked = blob_key("feed", date(2026, 12, 2), fetch_id, "b.xlsx", not_a_table=True)
+    assert marked.split("/")[-2:] == ["not-a-table", "b.xlsx"]
+
+
 def test_a_csv_that_is_not_a_table_is_breaking_held_not_source_down(db_session, drop_job, live_upload, dropzone):
     """Phase 7.29 (b): to_canonical() gives NotATableResult for a CSV with no table."""
     feed = live_upload()

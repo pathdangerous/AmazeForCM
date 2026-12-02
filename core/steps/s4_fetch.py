@@ -66,13 +66,20 @@ class SourceDown(StepResult):
 FetchResult = Annotated[Fetched | SourceDown, Field(discriminator="outcome")]
 
 
-NOT_A_TABLE_PREFIX = "not-a-table_"  # marks the stored original of a drop-folder file that could not be read as a table
+NOT_A_TABLE_SEGMENT = "not-a-table"  # the folder of the stored original of a drop-folder file that could not be read as a table
 
 
-def blob_key(feed_code: str, day: date, fetch_id: UUID, filename: str) -> str:
-    """raw/<feed>/<date>/<fetch id>/<file>, with the file name cleaned into one safe key segment."""
+def is_not_a_table_ref(blob_ref: str) -> bool:
+    """True for raw/<feed>/<date>/<fetch id>/not-a-table/<file>. A file name is one segment (blob_key), so it cannot make this."""
+    return blob_ref.split("/")[-2:-1] == [NOT_A_TABLE_SEGMENT]
+
+
+def blob_key(feed_code: str, day: date, fetch_id: UUID, filename: str, *, not_a_table: bool = False) -> str:
+    """raw/<feed>/<date>/<fetch id>/<file>, with the file name cleaned into one safe key segment; a file that could
+    not be read as a table goes in the not-a-table folder, which no file name can create."""
     safe = _UNSAFE.sub("_", filename).lstrip(".") or "download"
-    return f"raw/{feed_code}/{day.isoformat()}/{fetch_id}/{safe}"
+    folder = f"{NOT_A_TABLE_SEGMENT}/" if not_a_table else ""
+    return f"raw/{feed_code}/{day.isoformat()}/{fetch_id}/{folder}{safe}"
 
 
 def _release_after_n_days(session: Session, feed_id: UUID, n: int, *, catalogue: SourceCatalogue,
@@ -147,6 +154,7 @@ def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConn
     if file.size == 0:
         return FetchAttempt(plan=plan, detail=f"{plan.source_ref} is empty")
     filename, content = file.filename, file.content
+    not_a_table = False
     if plan.connector == "dropzone":
         # Steps 12 and 13 read CSV: the file is stored as the canonical CSV, made by the code confirm_upload() uses.
         # Imported here because s00_intake imports this module for blob_key().
@@ -155,12 +163,12 @@ def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConn
         converted = to_canonical(content, filename, plan.intake_options)
         if isinstance(converted, NotATableResult):
             # Phase 7.29: the source answered; the file cannot be read as the feed's table. That is a structure change, so the
-            # fetch succeeds with the original bytes under a marked name, and step 12 holds the load (breaking_held).
-            filename = NOT_A_TABLE_PREFIX + filename
+            # fetch succeeds with the original bytes in the not-a-table folder, and step 12 holds the load (breaking_held).
+            not_a_table = True
         else:
             content = converted[0]
             filename = f"{safe_name(filename).rsplit('.', 1)[0] or 'upload'}.csv"
-    key = blob_key(plan.feed_code, plan.day, plan.fetch_id, filename)
+    key = blob_key(plan.feed_code, plan.day, plan.fetch_id, filename, not_a_table=not_a_table)
     blob_store.put(key, content)
     return FetchAttempt(plan=plan, blob_ref=key, size_bytes=len(content))
 
