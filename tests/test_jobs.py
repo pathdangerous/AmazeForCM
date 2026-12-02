@@ -962,13 +962,89 @@ def test_an_empty_drop_folder_is_source_down_with_a_late_alert_for_a_live_feed(d
     assert [load.purpose for load in loads_of(db_session, feed)] == ["go_live_test"]
 
 
-def test_a_file_that_is_not_a_table_is_source_down_with_the_reason(db_session, drop_job, live_upload, dropzone):
+def _workbook(sheet):
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    wb.active.title = sheet
+    wb.active.append(["instr_id", "trade_date", "traded_qty"])
+    wb.active.append(["syn-0001", "2026-11-02", "120500"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _no_source_down(db_session, feed, drop_job):
+    from sqlalchemy import select
+
+    from ports.notify.inapp import NotificationRow
+
+    assert SourceFetchRepository(db_session).latest(feed.id).outcome == "fetched"
+    assert not any("Source down" in n.subject for n in db_session.scalars(select(NotificationRow)))
+    assert "tries again every day" not in " ".join(n.body for n in db_session.scalars(select(NotificationRow)))
+
+
+def test_a_workbook_without_the_confirmed_sheet_is_a_structure_change_not_source_down(db_session, drop_job,
+                                                                                      live_upload, dropzone):
+    """Phase 7.29 (a): the source answered; the file's structure changed. Fetched, then step 12 holds it."""
+    feed = live_upload(options={"sheet": "BBG_Security_Master", "header_row": 1})
+    drop(dropzone, "week.xlsx", _workbook("SYN_Security_Master"), 1_700_000_000)
+    assert drop_job.run() == {"upload_vol": "fetched"}
+    _no_source_down(db_session, feed, drop_job)
+    (held, _test) = loads_of(db_session, feed)
+    assert (held.purpose, held.status, held.arrival_outcome) == ("scheduled", "held", "breaking_held")
+    reason = held.arrival_detail["reason"]
+    assert "BBG_Security_Master" in reason and "SYN_Security_Master" in reason
+    assert "Delivery held: upload_vol" in subjects(db_session, "dev-operations")
+
+
+def test_a_csv_that_is_not_a_table_is_breaking_held_not_source_down(db_session, drop_job, live_upload, dropzone):
+    """Phase 7.29 (b): to_canonical() gives NotATableResult for a CSV with no table."""
+    feed = live_upload()
+    drop(dropzone, "broken.csv", b"\x00\x01\x02 not a table \xff\xfe", 1_700_000_000)
+    assert drop_job.run() == {"upload_vol": "fetched"}
+    _no_source_down(db_session, feed, drop_job)
+    (held, _test) = loads_of(db_session, feed)
+    assert (held.status, held.arrival_outcome) == ("held", "breaking_held")
+    assert held.arrival_detail["reason"]
+    assert subjects(db_session, "dev-operations") == ["Delivery held: upload_vol"]
+
+
+def test_a_file_that_is_not_a_workbook_is_breaking_held_with_the_reason(db_session, drop_job, live_upload, dropzone):
     feed = live_upload()
     drop(dropzone, "broken.xlsx", b"this is not a workbook", 1_700_000_000)
-    assert drop_job.run() == {"upload_vol": "source_down"}
-    detail = SourceFetchRepository(db_session).latest(feed.id).detail
-    assert detail and "broken.xlsx" in detail
-    assert [load.purpose for load in loads_of(db_session, feed)] == ["go_live_test"]
+    assert drop_job.run() == {"upload_vol": "fetched"}
+    (held, _test) = loads_of(db_session, feed)
+    assert (held.status, held.arrival_outcome) == ("held", "breaking_held")
+    assert "broken.xlsx" in held.arrival_detail["reason"]
+
+
+def test_after_a_structure_change_nothing_waits_in_the_folder_and_monitoring_shows_the_held_load(
+        db_session, drop_job, live_upload, dropzone):
+    """Phase 7.29 (d): the file was fetched, so the feed page does not say a file waits; Monitoring shows the held load; the
+    Exception manager's groups (and the feed page's exception_waits) come from flagged rows, which a breaking_held load has none
+    of: that is the gap reported, so it is pinned here as it is today."""
+    from core.steps.feed_page import stored_file_check, stored_file_waiting
+    from core.steps.monitoring import MonitoringShown, monitoring_for
+
+    feed = live_upload(options={"sheet": "BBG_Security_Master", "header_row": 1})
+    drop(dropzone, "week.xlsx", _workbook("SYN_Security_Master"), 1_700_000_000)
+    drop_job.run()
+    db_session.rollback()
+    from core.repositories.feeds import FeedRepository
+
+    current = FeedRepository(db_session).get(feed.id)
+    assert stored_file_waiting(dropzone.parent, stored_file_check(db_session, current)) is False
+    shown = monitoring_for(db_session)
+    assert isinstance(shown, MonitoringShown)
+    row = next(r for r in shown.rows if r.feed_id == feed.id)
+    assert (row.last_load.status, row.held_loads) == ("held", 1)
+    assert row.severity == "red"
+    from core.steps.feed_page import _exception_waits
+
+    assert _exception_waits(db_session, current) == []  # the gap: Eden's "!" does not count a breaking_held load
 
 
 def test_load_now_takes_the_newest_file_of_the_drop_folder(db_session, drop_job, live_upload, dropzone):

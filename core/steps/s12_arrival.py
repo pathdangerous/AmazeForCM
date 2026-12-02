@@ -47,10 +47,12 @@ from core.repositories.products import ProductRepository
 from core.repositories.requirements import RequirementRepository
 from core.repositories.source_choices import SourceChoiceRepository
 from core.repositories.source_fetches import SourceFetchRepository
+from core.repositories.upload_sources import UploadSourceRepository
 from core.steps.drift import DriftReport, record_drift_actions, structure_drift
 from core.steps.profiling import NotATable, profile_csv
 from core.steps.result import StepResult
 from core.steps.s05_glossary import queue_run
+from core.steps.s4_fetch import NOT_A_TABLE_PREFIX
 from ports.notify.base import Notifier
 from ports.storage.base import BlobNotFound, BlobStore
 
@@ -122,6 +124,7 @@ class ArrivalPlan(BaseModel):
     rerun_of: UUID | None = None  # phase 7.14: the held load this load reruns; only its hash is left out of `earlier`
     rerun_reason: str | None = None
     rerun_sha256: str | None = None  # the held load's own hash, so the detail can say the rerun is the same file
+    intake_options: dict | None = None  # phase 7.29: how the feed's files are read (sheet, header_row), for a marked original
 
 
 class ArrivalCheck(BaseModel):
@@ -202,7 +205,11 @@ def arrival_plan(session: Session, *, load_id: UUID) -> ArrivalPlan:
         if fetch is None:
             raise FeedHasNoFile(f"Feed {feed.code!r} has no fetched file")
         fetch_id = fetch.id
-    return ArrivalPlan(load_id=load.id, feed_id=feed.id, feed_code=feed.code, file_ref=load.file_ref,
+    options = None
+    if feed.connector == "dropzone" and Path(load.file_ref).name.startswith(NOT_A_TABLE_PREFIX):
+        source = UploadSourceRepository(session).get_by_feed(feed.id)
+        options = dict(source.intake_options) if source is not None else {}
+    return ArrivalPlan(intake_options=options,load_id=load.id, feed_id=feed.id, feed_code=feed.code, file_ref=load.file_ref,
                        fetch_id=fetch_id, template=[c.name for c in template.columns],
                        template_types={c.name: c.type for c in template.columns}, template_spec=template.spec,
                        earlier=loads.scheduled_hashes(feed.id, leave_out=load.rerun_of_load_id),
@@ -224,6 +231,13 @@ def check_arrival(plan: ArrivalPlan, *, blob_store: BlobStore) -> ArrivalCheck:
     if sha in plan.earlier:
         return ArrivalCheck(plan=plan, kind="resent_quarantined", sha256=sha, same_as=plan.earlier[sha],
                             reason="The file is byte for byte the same as an earlier delivery.")
+    if Path(plan.file_ref).name.startswith(NOT_A_TABLE_PREFIX):  # phase 7.29: step 4 stored a file it could not read as a table
+        from core.steps.s00_intake import NotATableResult, to_canonical
+
+        name = Path(plan.file_ref).name.removeprefix(NOT_A_TABLE_PREFIX)
+        converted = to_canonical(content, name, plan.intake_options)
+        why = converted.detail if isinstance(converted, NotATableResult) else "the file could not be read as a table"
+        return ArrivalCheck(plan=plan, kind="breaking_held", sha256=sha, reason=f"{name}: {why}")
     with tempfile.TemporaryDirectory(prefix="amaze-arrival-") as folder:
         path = Path(folder) / "file.csv"
         path.write_bytes(content)

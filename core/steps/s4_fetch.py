@@ -66,6 +66,9 @@ class SourceDown(StepResult):
 FetchResult = Annotated[Fetched | SourceDown, Field(discriminator="outcome")]
 
 
+NOT_A_TABLE_PREFIX = "not-a-table_"  # marks the stored original of a drop-folder file that could not be read as a table
+
+
 def blob_key(feed_code: str, day: date, fetch_id: UUID, filename: str) -> str:
     """raw/<feed>/<date>/<fetch id>/<file>, with the file name cleaned into one safe key segment."""
     safe = _UNSAFE.sub("_", filename).lstrip(".") or "download"
@@ -151,9 +154,12 @@ def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConn
 
         converted = to_canonical(content, filename, plan.intake_options)
         if isinstance(converted, NotATableResult):
-            return FetchAttempt(plan=plan, detail=f"{filename}: {converted.detail}")
-        content = converted[0]
-        filename = f"{safe_name(filename).rsplit('.', 1)[0] or 'upload'}.csv"
+            # Phase 7.29: the source answered; the file cannot be read as the feed's table. That is a structure change, so the
+            # fetch succeeds with the original bytes under a marked name, and step 12 holds the load (breaking_held).
+            filename = NOT_A_TABLE_PREFIX + filename
+        else:
+            content = converted[0]
+            filename = f"{safe_name(filename).rsplit('.', 1)[0] or 'upload'}.csv"
     key = blob_key(plan.feed_code, plan.day, plan.fetch_id, filename)
     blob_store.put(key, content)
     return FetchAttempt(plan=plan, blob_ref=key, size_bytes=len(content))

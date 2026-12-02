@@ -79,7 +79,7 @@ def read_xlsx_bytes(
         if sheet is None:
             sheet = names[0]
         elif sheet not in names:
-            raise NotATable(f"no sheet named {sheet!r} in the workbook")
+            raise NotATable(f"no sheet named {sheet!r}; the workbook has {', '.join(repr(n) for n in names)}")
         ws = wb[sheet]
         grid = [list(r) for r in ws.iter_rows(values_only=True)]
         merged_rows: set[int] = set()
