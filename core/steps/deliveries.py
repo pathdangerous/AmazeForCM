@@ -34,6 +34,7 @@ from core.domain.schedule import FeedSchedule
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.schedules import FeedScheduleRepository
+from core.repositories.sla import SlaRepository
 from core.repositories.tables import DeliveryAlertRow, FeedGoLiveRow, LoadCertificationRow, LoadRow
 from core.steps.impact_notices import judge, settle_impact
 from core.steps.impact_of import DeliveryMissing
@@ -385,6 +386,9 @@ def record_missing_alerts(session: Session, *, feed_id: UUID, notifier: Notifier
     transaction, and the unique key refuses a second. The feed row is locked first. Nothing for a one-time feed."""
     now = now or datetime.now(UTC)
     feed = FeedRepository(session).lock(feed_id)
+    sla = SlaRepository(session).current(feed_id)
+    if sla is not None and sla.late:  # phase 7.31: the SLA check tells, level by level (no double alert)
+        return []
     shown = deliveries_for_feed(session, feed_id, window="30", now=now)
     if not isinstance(shown, DeliveriesShown):
         return []

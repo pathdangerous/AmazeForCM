@@ -1008,6 +1008,114 @@ class DeliveryAlertRow(Base):
     schedule_version: Mapped[int] = mapped_column(Integer)
 
 
+SLA_EVENTS = ("late", "failed", "running_long")
+
+
+class SlaConfigRow(Base):
+    """Phase 7.31: a feed's SLA, versioned per feed. Append-only (migration 0047); a change is a new version with all its
+    levels. The guard needs the next version number."""
+
+    __tablename__ = "sla_configs"
+    __table_args__ = (
+        UniqueConstraint("feed_id", "version"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"),
+        CheckConstraint("running_long_minutes IS NULL OR running_long_minutes BETWEEN 1 AND 1440", name="running_long_minutes"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    decided_by: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    running_long_minutes: Mapped[int | None] = mapped_column(Integer)
+
+
+class SlaLevelRow(Base):
+    """Phase 7.31: one level of one event of an SLA version. Append-only; the guard needs the next level, level 1 at 0 minutes
+    and then more minutes, a recipient, the feed's latest version, and no late event on a one-time feed (migration 0047)."""
+
+    __tablename__ = "sla_levels"
+    __table_args__ = (
+        UniqueConstraint("sla_config_id", "event", "level"),
+        CheckConstraint(_in("event", SLA_EVENTS), name="event"),
+        CheckConstraint("level BETWEEN 1 AND 4", name="level"),
+        CheckConstraint("minutes BETWEEN 0 AND 10080", name="minutes"),
+        CheckConstraint("cardinality(recipients) >= 1", name="recipients"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))  # the config's feed (the guard checks it)
+    sla_config_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_configs.id"))
+    event: Mapped[str] = mapped_column(Text)
+    level: Mapped[int] = mapped_column(Integer)
+    minutes: Mapped[int] = mapped_column(Integer)
+    recipients: Mapped[list[str]] = mapped_column(ARRAY(Text))
+
+
+class SlaBreachRow(Base):
+    """Phase 7.31: an SLA event that happened. Late names its due instant, the others their load; one breach each.
+    Append-only (migration 0047)."""
+
+    __tablename__ = "sla_breaches"
+    __table_args__ = (
+        CheckConstraint(_in("event", SLA_EVENTS), name="event"),
+        CheckConstraint("(event = 'late' AND due_at IS NOT NULL AND load_id IS NULL) "
+                        "OR (event <> 'late' AND load_id IS NOT NULL AND due_at IS NULL)", name="due_or_load"),
+        CheckConstraint("length(btrim(detail)) > 0", name="detail"),
+        Index("uq_sla_breaches_due", "feed_id", "event", "due_at", unique=True, postgresql_where=text("event = 'late'")),
+        Index("uq_sla_breaches_load", "feed_id", "event", "load_id", unique=True, postgresql_where=text("event <> 'late'")),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    event: Mapped[str] = mapped_column(Text)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    load_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("loads.id"))
+    sla_config_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_configs.id"))
+    breached_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # the moment the levels count from
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # the check that found it
+    detail: Mapped[str] = mapped_column(Text)
+
+
+class EscalationSendRow(Base):
+    """Phase 7.31: one level of a breach was sent. Written before anyone is told; unique per breach and level, so it is sent
+    once. Append-only; the guard needs the previous level sent and the breach not closed (migration 0047)."""
+
+    __tablename__ = "escalation_sends"
+    __table_args__ = (
+        UniqueConstraint("breach_id", "level"),
+        CheckConstraint("level BETWEEN 1 AND 4", name="level"),
+        CheckConstraint("cardinality(recipients) >= 1", name="recipients"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    breach_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_breaches.id"))
+    level: Mapped[int] = mapped_column(Integer)
+    recipients: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BreachClosureRow(Base):
+    """Phase 7.31: a breach closed (a load came, finished, or a later one was released). One per breach. Append-only."""
+
+    __tablename__ = "breach_closures"
+    __table_args__ = (UniqueConstraint("breach_id"), CheckConstraint("length(btrim(reason)) > 0", name="reason"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    breach_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_breaches.id"))
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text)
+    load_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("loads.id"))
+
+
 class ImpactRecordRow(Base):
     """Phase 7.23: the impact of one change on one feed's product, who approved it, and (in `detail`) the items the panel showed
     and the people told. One row per change and feed: change_key is unique, so a change tells each consumer once. Append-only,

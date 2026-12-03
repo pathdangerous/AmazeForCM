@@ -21,6 +21,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -511,6 +512,42 @@ class ReportJob:
 def register_report_job(scheduler: Scheduler, job: ReportJob) -> None:
     """Called at every start-up, like the daily fetch: the same id replaces any job with that id."""
     scheduler.schedule_daily(REPORT_JOB_ID, job.run, hour=(job.settings or Settings(_env_file=None)).report_hour)
+
+
+# ---------------------------------------------------------------- phase 7.31: the SLA check
+
+SLA_CHECK_JOB_ID = "sla_check"
+
+
+@dataclass
+class SlaCheck:
+    """Phase 7.31, T2 (plan docs/plans/phase-7.31.md): every SLA_TICK_MINUTES, the breaches, escalation sends and closures of
+    every feed with an SLA (core/steps/sla_check.py). No model call, no fetch, no load. "Check SLAs now" runs the same code."""
+
+    session_factory: Callable[[], AbstractContextManager[Session]]
+    dropzone_root: Path | None
+    settings: Settings | None = None  # selects the notifier; None means in-app
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> SlaCheck:
+        def sessions() -> AbstractContextManager[Session]:
+            from ports.db import get_sessionmaker  # resolved when the job runs, not at start-up
+
+            return get_sessionmaker()()
+
+        return cls(session_factory=sessions, dropzone_root=settings.dropzone_root, settings=settings)
+
+    def run(self, now: datetime | None = None):
+        from core.steps.sla_check import check_slas
+
+        return check_slas(self.session_factory, now=now or datetime.now(UTC), dropzone_root=self.dropzone_root,
+                          notifier_for=lambda session: (get_notifier(self.settings, session=session) if self.settings
+                                                        else InAppNotifier(session)))
+
+
+def register_sla_check(scheduler: Scheduler, check: SlaCheck, *, minutes: int) -> None:
+    """Called at every start-up while SLA_CHECK_ENABLED is true: the same id replaces any job with that id."""
+    scheduler.schedule_every(SLA_CHECK_JOB_ID, check.run, minutes=minutes)
 
 
 # ---------------------------------------------------------------- phase 5: the glossary runs worker

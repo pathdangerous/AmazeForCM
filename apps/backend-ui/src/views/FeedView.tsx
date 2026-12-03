@@ -22,6 +22,7 @@ import LoadsSection from "./LoadsSection";
 import RulesSection from "./RulesSection";
 import SampleRecords from "./SampleRecords";
 import ScheduleSection from "./ScheduleSection";
+import SlaPanel from "./SlaPanel";
 
 // One feed, in the order of the work (phase 4 plan, section 10): source and requirements, the latest file,
 // the profile, the ProfilerAgent's summary, the sign-off, the registration, and the history.
@@ -420,6 +421,9 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
       <Section name="schedule" title="Schedule" result={result}>
         <ScheduleSection feedId={feedId} schedule={page.schedule ?? null} schedules={page.schedules ?? []} me={me}
                          devUser={devUser} onChanged={onChange} needed={feed.stage !== "rejected"} onAttention={attend("schedule")} />
+        {feed.stage !== "rejected" && (  /* phase 7.31: SLAs by event, with escalation */
+          <SlaPanel key={changed} feedId={feedId} me={me} devUser={devUser} people={people} scheduleKind={page.schedule?.kind ?? null} />
+        )}
       </Section>
 
       <Section name="requirements" title="Requirements that select it" result={result}>

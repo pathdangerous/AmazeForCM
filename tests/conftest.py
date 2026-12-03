@@ -26,6 +26,9 @@ from ports.secrets.base import SecretNotFound
 # code to a temporary one that is removed when it ends. A test that needs its own passes tmp_path.
 _PIPELINE_REPO = tempfile.TemporaryDirectory(prefix="amaze-pipeline-", ignore_cleanup_errors=True)
 os.environ["PIPELINE_REPO_ROOT"] = _PIPELINE_REPO.name
+# Phase 7.31: no test's API registers the SLA check, which would run on the database the .env names; a test that needs the
+# check calls it itself (tests/test_sla_check.py) or patches the settings (tests/test_sla_job.py).
+os.environ["SLA_CHECK_ENABLED"] = "false"
 
 
 @pytest.fixture(autouse=True)

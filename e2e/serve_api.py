@@ -25,6 +25,7 @@ def main() -> None:
     os.environ["SOURCE_CATALOGUE"] = str(SOURCES / "catalogue.json")
     os.environ["LOCAL_BLOB_ROOT"] = str(BLOB)
     os.environ["DAILY_JOB_ENABLED"] = "false"
+    os.environ["SLA_CHECK_ENABLED"] = "false"  # 7.31: the stories press "Check SLAs now" instead
     os.environ["DROPZONE_ROOT"] = str(REPO_ROOT / "data" / "e2e" / "dropzone")  # never the real data/dropzone
     os.environ["PIPELINE_REPO_ROOT"] = str(REPO_ROOT / "data" / "e2e" / "pipeline-repo")  # 7.17: never the real data/pipeline-repo
     os.environ["LLM_PROVIDER"] = "mock"  # the stories run on recorded responses, never the live model

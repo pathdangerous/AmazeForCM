@@ -250,7 +250,7 @@ function App() {
         <RunBanner devUser={me ? selected : ""} refresh={`${view}/${feedId}/${changed}`} onChange={onChange}
                    canRun={!!me && (me.roles.includes("glossary_owner") || me.roles.includes("backend_team"))} />
         {view === "overview" && <OverviewView devUser={me ? selected : ""} />}
-        {view === "monitoring" && <MonitoringView devUser={me ? selected : ""} people={people} />}
+        {view === "monitoring" && <MonitoringView devUser={me ? selected : ""} people={people} roles={me?.roles ?? []} />}
         {view === "exceptions" && <ExceptionManagerView devUser={me ? selected : ""} roles={me?.roles ?? []} people={people} />}
         {view === "audit" && <AuditView devUser={me ? selected : ""} />}
         {view === "settings" && <SettingsView devUser={me ? selected : ""} />}

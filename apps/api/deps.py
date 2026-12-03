@@ -305,6 +305,13 @@ def exception_manager_user(user: Annotated[User, Depends(backend_user)]) -> User
     return user
 
 
+def sla_setter_user(user: Annotated[User, Depends(backend_user)]) -> User:
+    """Set a feed's SLA (phase 7.31): the backend team or the exception manager; every other backend role reads."""
+    if not {"backend_team", "exception_manager"} & set(user.roles):
+        raise HTTPException(status_code=403, detail="Backend team or exception manager role required")
+    return user
+
+
 def data_steward_user(user: Annotated[User, Depends(backend_user)]) -> User:
     """Propose mappings (step 06): the data steward only."""
     if "data_steward" not in user.roles:

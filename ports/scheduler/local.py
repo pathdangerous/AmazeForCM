@@ -15,6 +15,7 @@ from datetime import UTC
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from ports.scheduler.base import JobInfo, JobNotFound, check_time
 
@@ -54,6 +55,15 @@ class LocalScheduler:
         self._scheduler.add_job(func, CronTrigger(hour=hour, minute=minute, timezone=UTC), id=job_id)
         self._times[job_id] = (hour, minute)
         return self._info(job_id)
+
+    def schedule_every(self, job_id: str, func: Callable[[], None], *, minutes: int) -> None:
+        if minutes < 1:
+            raise ValueError(f"An interval job runs every 1 minute or more, not {minutes}")
+        if self._scheduler.get_job(job_id) is not None:
+            self._scheduler.remove_job(job_id)
+        # max_instances=1 and coalesce: a check still running when the next tick comes is not run twice at once by this
+        # process (two processes may still overlap; the check is safe for that, plan assumption 15)
+        self._scheduler.add_job(func, IntervalTrigger(minutes=minutes, timezone=UTC), id=job_id, max_instances=1, coalesce=True)
 
     def run_now(self, job_id: str) -> None:
         self._job(job_id).func()

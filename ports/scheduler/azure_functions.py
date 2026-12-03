@@ -32,6 +32,10 @@ class AzureFunctionsScheduler:
     def schedule_daily(self, job_id: str, func: Callable[[], None], *, hour: int, minute: int = 0) -> JobInfo:
         raise NotImplementedError(AZURE_NOT_IMPLEMENTED)
 
+    def schedule_every(self, job_id: str, func: Callable[[], None], *, minutes: int) -> None:
+        """Phase 8: a timer-triggered function with NCRONTAB "0 */<minutes> * * * *" that runs the SLA check (phase 7.31)."""
+        raise NotImplementedError(AZURE_NOT_IMPLEMENTED)
+
     def run_now(self, job_id: str) -> None:
         raise NotImplementedError(AZURE_NOT_IMPLEMENTED)
 

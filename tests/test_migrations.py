@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0046"  # old: "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0047"  # old: "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -294,6 +294,9 @@ REVIEWED_NULLABLE_CHECKS = {
     # 0045 (phase 7.27, T3). Their NULL cases are in tests/test_db_query_runs.py.
     "query_runs.ck_query_runs_proposed_spec_hash": "proposed_spec_hash IS NULL OR COALESCE(..., false): never NULL",
     "query_runs.ck_query_runs_saved_query_pair": "(saved_query_id IS NULL) = (saved_query_version IS NULL): never NULL",
+    # 0047 (phase 7.31). Their NULL cases are in tests/test_db_sla.py.
+    "sla_breaches.ck_sla_breaches_due_or_load": "event is NOT NULL; due_at and load_id only in IS (NOT) NULL tests: never NULL",
+    "sla_configs.ck_sla_configs_running_long_minutes": "running_long_minutes IS NULL OR ...: never NULL",
 }
 
 
@@ -1847,3 +1850,18 @@ def test_0046_adds_the_column_held_event_and_downgrade_removes_it(scratch_schema
         (command.upgrade if held else command.downgrade)(config, target)
         with engine.connect() as connection:
             assert ("column_held" in connection.execute(query).scalar_one()) is held, target
+
+
+def test_0047_adds_the_sla_tables_and_downgrade_refuses_while_an_sla_exists(scratch_schema):
+    """Phase 7.31: up, down (empty), up again; then a downgrade with an SLA row stops, naming 0047."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0047")
+    command.downgrade(config, "0046")
+    assert "sla_configs" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0047")
+    with engine.begin() as connection:
+        feed = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_sla_down', 'x') RETURNING id")).scalar_one()
+        connection.execute(text("INSERT INTO sla_configs (feed_id, version, decided_by) VALUES (:f, 1, 'p')"), {"f": feed})
+    with pytest.raises(DBAPIError, match="migration 0047"):
+        command.downgrade(config, "0046")

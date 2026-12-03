@@ -274,6 +274,22 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.31 (`docs/plans/phase-7.31.md`, migration `0047`): SLAs by event, with escalation. **No model call is added.** A feed's
+  SLA (`sla_configs` + `sla_levels`) is a person's setting, never a proposal: versioned and append-only (the guard needs the
+  previous version plus 1), set by `backend_team` or `exception_manager` (`GET/POST /api/amaze/feeds/{id}/sla`: `sla_shown`,
+  `sla_not_set`, `sla_saved`; 422 for a bad ladder). Events `late`, `failed` (a scheduled load `failed_rolled_back` or `held`),
+  `running_long` (still received `running_long_minutes` after `received_at`); drift is not one. Up to 4 levels each: level 1 at
+  0 minutes, then strictly more, one or more backend users; the database refuses a gap, non-increasing minutes, no recipient, a
+  level on an old version and `late` on a one-time feed; an unknown user is the step's 422 (Identity, not the database). The
+  check (`core/steps/sla_check.py`, no clock, no fetch, no load) runs as job `sla_check` every `SLA_TICK_MINUTES` while
+  `SLA_CHECK_ENABLED` (false in `e2e/serve_api.py` and `tests/conftest.py`), through `Scheduler.schedule_every()`, and as
+  "Check SLAs now" (`POST /api/amaze/sla/check`, exception manager, `sla_checked`). Per feed, one transaction, feed row locked
+  first: close, open, send. `sla_breaches` (one per feed, event and due instant or load), `escalation_sends` (one per breach and
+  level, written before anyone is told; level n needs n-1; none after a closure) and `breach_closures` are append-only. Late is
+  judged by `deliveries_for_feed()`; a drop-folder file newer than the last fetch opens no late breach; a breach moment older
+  than 24 hours is not opened. `record_missing_alerts()` skips a feed whose SLA has a late level. Monitoring: an open
+  running_long breach is amber "Running long"; each open breach adds "SLA <event> open at level <n>", which colours nothing.
+  Every SLA table has a `feed_id`, and `amaze_delete_feed()` (new version) deletes them. Never work around these checks.
 - Phase 7.30 (`docs/plans/phase-7.30.md`, migration `0046`): **no model call is added.** 0046 adds the onboarding event
   `column_held` to `ck_onboarding_events_event` only; no table and no trigger changed. **Hold:** a cannot-map column held during
   the onboarding (`POST /onboardings/{id}/cannot-map`, action `hold`) is not loaded and blocks neither the mapping step nor

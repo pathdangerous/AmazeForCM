@@ -395,6 +395,20 @@ see the plan). T6 a failing rule's values and row counts above its rows.
 - **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story and the
   screens run pass. Do not merge or push.
 
+## Phase 7.31 — SLAs by event, with escalation
+
+Plan: `docs/plans/phase-7.31.md`. Branch `phase-7.31` from `main` `c33ee35`. Owner ask: nobody watches Monitoring at night, so a
+breach is recorded within minutes and people are told level by level. **No model call is added.** T1 a feed's SLA (late, failed,
+running long; up to 4 levels of minutes and backend users), a person's setting, versioned and append-only (migration `0047`).
+T2 `Scheduler.schedule_every` and the `sla_check` job every `SLA_TICK_MINUTES`: breaches, escalation sends and closures, each
+append-only and sent once. T3 "Check SLAs now" on Monitoring for the exception manager. T4 the SLA panel on the feed page and
+Monitoring's running long and open-breach reasons. T5 the demo path.
+
+- Out of scope: external or provider contacts, email or Teams, an onboarding step, fetching on the check, per-feed fetch times,
+  drift as an event.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0047).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

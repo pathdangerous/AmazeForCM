@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     # Phase 7 (plan risk 6): false registers no daily job (the glossary runs worker still runs); the e2e API sets it
     # so the 06:00 UTC fetch cannot fire during a Playwright run.
     daily_job_enabled: bool = True
+    # Phase 7.31: the SLA check (breaches and escalation) every SLA_TICK_MINUTES; false registers no check (the e2e API and
+    # the tests set it).
+    sla_check_enabled: bool = True
+    sla_tick_minutes: int = Field(default=5, ge=1)
     # Phase 7.8: the per-call timeout of the real model adapter, and the longest Retry-After it waits on an HTTP 429
     # before it retries.
     llm_timeout_seconds: int = Field(default=60, ge=1)

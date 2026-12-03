@@ -20,14 +20,16 @@ from apps.api.jobs import (
     GlossaryRuns,
     OnboardingJobs,
     ReportJob,
+    SlaCheck,
     kick_glossary_runs,
     kick_onboarding_jobs,
     register_daily_fetch,
     register_report_job,
+    register_sla_check,
 )
 from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, defect_pages, defect_suggestions, defects, dev_identity,
                               exceptions, glossary_upload, health, impact, monitoring, notifications, onboarding, overview,
-                              reports, rule_rows, schedules, uploads)
+                              reports, rule_rows, schedules, sla, uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
 from ports.identity import get_identity
@@ -88,6 +90,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.daily_job_enabled:  # DAILY_JOB_ENABLED=false: none (the e2e API; plan risk 6)
             register_daily_fetch(scheduler, daily)
             register_report_job(scheduler, ReportJob.from_settings(settings, app.state.identity))  # phase 7.15
+        if settings.sla_check_enabled:  # phase 7.31: SLA_CHECK_ENABLED=false (the e2e API, the tests) registers none
+            register_sla_check(scheduler, SlaCheck.from_settings(settings), minutes=settings.sla_tick_minutes)
         scheduler.start()
         # Kicked at every start so runs left by the last process are taken.
         kick_glossary_runs(scheduler, app.state.glossary_runs)
@@ -145,6 +149,7 @@ app.include_router(monitoring.router)
 app.include_router(rule_rows.router)
 app.include_router(impact.router)
 app.include_router(schedules.router)
+app.include_router(sla.router)  # phase 7.31
 app.include_router(reports.router)
 app.include_router(audit.router)
 app.include_router(glossary_upload.router)

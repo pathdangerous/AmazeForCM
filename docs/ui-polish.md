@@ -124,3 +124,8 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Rules step, Add rule (phase 7.30) | lot_size is not offered the in_whole_lots template (core/steps/rule_candidates.py offers it for volume only), so the bond demo writes the rule by hand | Candidate fix: add lot_size to LOT_ELEMENTS | open |
 | backend-ui, Mapping sample records (phase 7.30) | The two sample rows run as one long line each when a file has many mapped columns | A small two-column table per row, or the first few columns with "show all" | open |
 | backend-ui, Show rows (phase 7.30) | The "Count failing values of" select appears only for a rule with no element column; a rule with two (one row per key) counts the first and offers no other | Show the select on every rule | open |
+| backend-ui, SLA and escalation (phase 7.31) | Each level lists every backend user as a checkbox (nine in the dev set); with real directories the row would be very long | A searchable multi-select of people once Entra groups exist | open |
+| backend-ui, SLA and escalation (phase 7.31) | A new level starts 15 minutes after the one before, a guess the person must check | Start it empty and say "minutes after the breach" beside the input | open |
+| backend-ui, SLA and escalation (phase 7.31) | The breaches list shows every breach of 30 days with no filter or paging | An event filter and "show older" once a feed has many breaches | open |
+| backend-ui, Monitoring (phase 7.31) | "Check SLAs now" says its counts but not which feeds were paged | Name the feeds and levels sent in the result line | open |
+| backend-ui, Monitoring (phase 7.31) | "SLA failed open at level 1" is a reason line without a link to the breach | Link it to `#/feed/<id>/schedule` | open |

@@ -223,6 +223,23 @@ export type MonitoringAnswer =
 export const getMonitoring = (day: string | null, devUser: string) =>
   apiGet<MonitoringAnswer>(`/api/amaze/monitoring${day ? `?date=${day}` : ""}`, devUser);
 
+// ---- phase 7.31: SLAs by event, with escalation levels (a person's setting; the check is code)
+export type SlaEvent = "late" | "failed" | "running_long";
+export const SLA_EVENTS: SlaEvent[] = ["late", "failed", "running_long"];
+export type SlaLevelT = { level: number; minutes: number; recipients: string[] };
+export type SlaBody = { late: SlaLevelT[]; failed: SlaLevelT[]; running_long: SlaLevelT[]; running_long_minutes: number | null;
+                        note?: string | null };
+export type SlaConfigT = SlaBody & { id: string; feed_id: string; version: number; created_at: string; decided_by: string };
+export type SlaBreachT = { id: string; feed_id: string; event: SlaEvent; due_at: string | null; load_id: string | null;
+  breached_at: string; opened_at: string; detail: string; closed_at: string | null; closed_reason: string | null;
+  sends: { level: number; recipients: string[]; sent_at: string }[] };
+export type SlaAnswer =
+  | { outcome: "sla_shown"; feed_id: string; current: SlaConfigT; versions: SlaConfigT[]; breaches: SlaBreachT[];
+      counts: Record<SlaEvent, number>; arrived_not_loaded: boolean; backend_users: string[] }
+  | { outcome: "sla_not_set"; feed_id: string; arrived_not_loaded: boolean; backend_users: string[] };
+export type SlaChecked = { outcome: "sla_checked"; now: string; feeds: number; opened: number; sent: number; closed: number;
+                           arrived_not_loaded: number };
+
 // ---- phase 7.15: reports (numbers counted by code; the narrative is separate) and the audit view
 export type ReportRowT = { id: string; created_at: string; kind: "daily" | "monthly"; subject_id: string;
   subject_role: "data_owner" | "data_steward" | "exception_manager"; period_start: string; period_end: string; version: number;

@@ -6,8 +6,10 @@ exception groups (core/steps/exception_manager.py, 7.24 T1), the latest delivery
 runs (7.17) and the consumers (7.23). The severity of a row is code, one function, `severity_of()`:
 
     red     the delivery is missing, or the latest scheduled load is held (a breaking structure change is one such hold)
-    amber   (when not red) the delivery is late, or exception groups are open, or the last pipeline run did not pass
+    amber   (when not red) the delivery is late, or exception groups are open, or the last pipeline run did not pass, or
+            (phase 7.31) an SLA running_long breach is open
     green   everything else
+Phase 7.31: every open SLA breach is also a reason line, "SLA <event> open at level <n>", which colours nothing.
 
 A past day is read as of the end of that day wherever the tables allow it: the deliveries, the loads received, the held loads
 and whether a rerun had released them, the pipeline runs. A fix or a drift decision cannot be un-decided from the tables, so
@@ -19,6 +21,7 @@ those are as they stand now; the answer says so (`history_note`).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -37,6 +40,8 @@ from core.steps.drift import drift_of_feed
 from core.steps.exception_manager import Lineage, managed_groups
 from core.steps.impact import consumers_of_feed
 from core.steps.result import StepResult
+from core.steps.sla import open_breaches
+from core.domain.sla import event_words
 from ports.config import Settings
 
 DeliveryDay = Literal["on_time", "late", "missing", "awaited", "unexpected", "not_due", "not_scheduled", "one_time"]
@@ -50,9 +55,14 @@ HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they wer
 
 
 def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held: bool, breaking_drift: bool, open_groups: int,
-                pipeline_failed: bool) -> tuple[Severity, list[str]]:
-    """The one place the colour of a row is decided (assumption 20). The reasons are in words, red ones first."""
+                pipeline_failed: bool, running_long: bool = False,
+                sla_open: Sequence[tuple[str, int]] = ()) -> tuple[Severity, list[str]]:
+    """The one place the colour of a row is decided (assumption 20). The reasons are in words, red ones first. Phase 7.31: an
+    open running_long breach is amber ("Running long"); each open SLA breach (event, highest level sent) is a reason line
+    after the others, and colours nothing."""
     red, amber = [], []
+    if running_long:
+        amber.append("Running long")
     if delivery == "missing":
         red.append("Delivery missing")
     if latest_held:
@@ -63,7 +73,8 @@ def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held:
         amber.append(f"{open_groups} open exception group{'' if open_groups == 1 else 's'}")
     if pipeline_failed:
         amber.append("Last pipeline run failed")
-    return ("red" if red else "amber" if amber else "green"), [*red, *amber]
+    sla = [f"SLA {event_words(event)} open at level {level}" for event, level in sla_open]
+    return ("red" if red else "amber" if amber else "green"), [*red, *amber, *sla]
 
 
 class DeliveryToday(BaseModel):
@@ -235,9 +246,12 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
         PipelineRunRow.feed_id == feed.id, PipelineRunRow.created_at <= as_of)
         .order_by(PipelineRunRow.created_at.desc(), PipelineRunRow.id).limit(1)).first()
     consumers, _roles = consumers_of_feed(session, feed.id, product, str)
+    sla = sorted(open_breaches(session, [feed.id], as_of=as_of), key=lambda b: (b.breached_at, b.event))  # phase 7.31
     severity, reasons = severity_of(delivery.status, late_minutes=delivery.late_minutes, latest_held=latest_held,
                                     breaking_drift=breaking, open_groups=open_groups,
-                                    pipeline_failed=run is not None and run.outcome != "passed")
+                                    pipeline_failed=run is not None and run.outcome != "passed",
+                                    running_long=any(b.event == "running_long" for b in sla),
+                                    sla_open=[(b.event, b.level) for b in sla])
     load, cert = last if last is not None else (None, None)
     return MonitoringRow(
         feed_id=feed.id, feed_code=feed.code, feed_name=feed.name, owner_id=registration.owner_id if registration else feed.owner_id,

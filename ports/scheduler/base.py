@@ -37,6 +37,11 @@ class Scheduler(Protocol):
         """Run func every day at hour:minute UTC. A job with the same id is replaced."""
         ...
 
+    def schedule_every(self, job_id: str, func: Callable[[], None], *, minutes: int) -> None:
+        """Run func every `minutes` minutes (phase 7.31: the SLA check). A job with the same id is replaced. ValueError
+        for minutes below 1. Not listed by list_jobs(), which lists the daily jobs."""
+        ...
+
     def run_now(self, job_id: str) -> None:
         """Run the job once, now. Raises JobNotFound."""
         ...

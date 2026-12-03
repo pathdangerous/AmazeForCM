@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import DataGrid, { type DataGridColumn } from "../../../ui-shared/DataGrid";
 import { LoadingSkeleton, SectionCard } from "../../../ui-shared/phase711";
 import {
-  describeError, getMonitoring, words, type DeliveryDay, type MonitoringAlert, type MonitoringAnswer, type MonitoringRow,
+  apiPost, describeError, getMonitoring, words, type DeliveryDay, type SlaChecked, type MonitoringAlert, type MonitoringAnswer, type MonitoringRow,
   type MonitoringSeverity as Severity,
 } from "../api";
 import { formatWhen } from "../theme";
@@ -62,8 +62,35 @@ function Alerts({ alerts }: { alerts: MonitoringAlert[] }) {
   );
 }
 
-export default function MonitoringView({ devUser, people, refreshMs = 60_000 }: {
-  devUser: string; people: Record<string, string>; refreshMs?: number;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Phase 7.31, T3: "Check SLAs now" runs the 5-minute job's own check (the exception manager only); its counts in words.
+function SlaCheckNow({ devUser, onDone }: { devUser: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const c = await apiPost<SlaChecked>("/api/amaze/sla/check", {}, devUser);
+      setSaid(`SLA check: ${plural(c.opened, "breach", "breaches")} opened, ${plural(c.sent, "level", "levels")} sent, ${c.closed} closed`
+              + ` (${plural(c.feeds, "feed", "feeds")} with an SLA${c.arrived_not_loaded ? `; ${c.arrived_not_loaded} with a file arrived, not loaded` : ""}).`);
+      onDone();
+    } catch (err: unknown) {
+      setSaid(`SLA check failed: ${describeError(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button variant="default" data-testid="sla-check-now" disabled={busy} onClick={run}>Check SLAs now</Button>
+      {said && <Text size="sm" role="status" data-testid="sla-check-result">{said}</Text>}
+    </>
+  );
+}
+
+export default function MonitoringView({ devUser, people, refreshMs = 60_000, roles = [] }: {
+  devUser: string; people: Record<string, string>; refreshMs?: number; roles?: string[];
 }) {
   const today = todayUtc();
   const [day, setDay] = useState(today);
@@ -149,6 +176,7 @@ export default function MonitoringView({ devUser, people, refreshMs = 60_000 }: 
             : "Auto-refresh is off for a past day."}
           {shown && ` As of ${formatWhen(shown.as_of)}.`}
         </Text>
+        {roles.includes("exception_manager") && <SlaCheckNow devUser={devUser} onDone={() => setAttempt((n) => n + 1)} />}
       </Group>
       {error && !answer && <div className="amz-error" role="alert"><p>{error}</p>
         <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}

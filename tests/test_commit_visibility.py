@@ -961,3 +961,51 @@ async def test_a_glossary_decision_commits_the_approval_and_the_element(own_sche
         ("dev-glossary-owner", "glossary_owner", "approved")]
     assert committed(own_schema, "SELECT key, version, created_by FROM glossary_elements WHERE key = 'best_fcf'") == [
         ("best_fcf", 1, "dev-glossary-owner")]
+
+
+# ---------------------------------------------------------------- phase 7.31: SLAs and "Check SLAs now"
+
+EDEN = {"X-Dev-User": "dev-exceptions"}
+FAILED_LADDER = {"failed": [{"level": 1, "minutes": 0, "recipients": ["dev-exceptions"]}]}
+
+
+def _held_feed_with_sla(engine, code: str):
+    from core.domain.sla import SlaInput
+    from core.repositories.sla import SlaRepository
+    from tests.configured import certified_load
+    from tests.test_sla_check import live_feed
+
+    with get_sessionmaker(engine)() as session:
+        feed, _ = live_feed(session, code)
+        SlaRepository(session).add_version(feed_id=feed, decided_by="dev-exceptions",
+                                           sla=SlaInput.model_validate(FAILED_LADDER))
+        certified_load(session, feed, "held")
+        session.commit()
+    return feed
+
+
+@pytest.mark.anyio
+async def test_saving_an_sla_commits_the_version_and_its_levels(own_schema):
+    from tests.test_sla_check import live_feed
+
+    with get_sessionmaker(own_schema)() as session:
+        feed, _ = live_feed(session, "syn_commit_sla")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/feeds/{feed}/sla", json=FAILED_LADDER, headers=EDEN)
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, decided_by FROM sla_configs") == [(1, "dev-exceptions")]
+    assert committed(own_schema, "SELECT event, level, minutes, recipients FROM sla_levels") == [
+        ("failed", 1, 0, ["dev-exceptions"])]
+
+
+@pytest.mark.anyio
+async def test_check_slas_now_commits_the_breach_the_send_and_the_notice(own_schema):
+    _held_feed_with_sla(own_schema, "syn_commit_sla_check")
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        checked = await client.post("/api/amaze/sla/check", headers=EDEN)
+        assert checked.status_code == 200, checked.text
+    assert committed(own_schema, "SELECT event FROM sla_breaches") == [("failed",)]
+    assert committed(own_schema, "SELECT level, recipients FROM escalation_sends") == [(1, ["dev-exceptions"])]
+    assert committed(own_schema, "SELECT recipient, subject FROM notifications WHERE subject LIKE 'SLA %'") == [
+        ("dev-exceptions", "SLA failed level 1: syn_commit_sla_check")]
