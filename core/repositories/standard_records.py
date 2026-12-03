@@ -64,6 +64,14 @@ class StandardRecordRepository:
         query = query.order_by(Row.row_number).offset(offset).limit(limit)
         return [StandardRecord.model_validate(r) for r in self._session.scalars(query)]
 
+    def flagged_value_counts(self, load_id: UUID, rule_key: str, column: str) -> list[tuple[str | None, int]]:
+        """Phase 7.30: each value of one column, as text, among the records the rule flagged, with its row count."""
+        rows = self._session.execute(text(
+            'SELECT "values" ->> CAST(:k AS text) AS v, count(*) FROM standard_records '
+            "WHERE load_id = CAST(:l AS uuid) AND CAST(:r AS text) = ANY(flags) GROUP BY 1"),
+            {"k": column, "l": str(load_id), "r": rule_key})
+        return [(v, n) for v, n in rows]
+
     def low_cardinality_values(self, load_id: UUID | str, keys: Sequence[str], *, max_values: int = 20,
                                max_length: int = 40) -> dict[str, list[str]]:
         """Phase 7.27: for each text column in `keys` that holds at most `max_values` distinct values in the load, every

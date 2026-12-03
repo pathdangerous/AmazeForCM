@@ -123,7 +123,7 @@ class ProductPage(StepResult):
     lineage: list[LineageStage] = Field(default_factory=list)
     update_frequency: str | None = None  # phase 7.21: "Updated daily", ... or "One-time load"; None: no schedule set
     # phase 7.22: the feed's source columns the loads leave out, by name (a product with no feed: none)
-    not_loaded: ColumnsNotLoaded = Field(default_factory=lambda: ColumnsNotLoaded(ignored=[], waiting_for_glossary=[]))
+    not_loaded: ColumnsNotLoaded = Field(default_factory=lambda: ColumnsNotLoaded(ignored=[], waiting_for_glossary=[], on_hold=[]))
 
 
 class ProductNotFound(StepResult):

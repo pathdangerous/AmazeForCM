@@ -378,7 +378,8 @@ export type FeedPage = {
                   raised_at: string; accepted_conditions: Conditions | null }[]; // raised_at: phase 7.5, P7
   last_file: { id: string; outcome: string; created_at: string; blob_ref: string | null; detail: string | null } | null;
   profile: FeedProfile | null;
-  not_loaded?: { ignored: string[]; waiting_for_glossary: string[] }; // 7.22: by name
+  not_loaded?: { ignored: string[]; waiting_for_glossary: string[]; on_hold?: string[] }; // 7.22: by name
+  pending_holds?: string[]; // 7.30: columns on hold, a decision still to make
   undeclared_columns: string[];
   missing_columns: string[];
   profiles: { version: number; outcome: string; at: string; id?: string | null; keep_reason?: string | null }[]; // 7.16: keep_reason
@@ -699,7 +700,7 @@ export type Completion = {
   feed_id: string; columns_in_file: number; ready_for_go_live: boolean; words: string[];
   mappings: { done: number; pending: number; excluded: number; undecided: number;
               mapped_columns: { column: string; element_key: string; no_rules_yet?: boolean }[]; excluded_columns: string[];
-              waiting_for_glossary?: string[] }; // 7.22: requested, not loaded yet
+              waiting_for_glossary?: string[]; on_hold?: string[] }; // 7.22: requested, not loaded yet; 7.30: held
   transformations: { current: { column: string; steps: string[] }[]; pending: number };
   rules: { current: { rule_key: string; description: string; backtest_status: string; flagged_rows: number | null;
                       total_rows: number | null; made_by: string }[]; pending: number };
@@ -751,7 +752,7 @@ export type StepInputs = {
 export type KeyPolicy = { policy: "hold" | "keep_last" | "flag"; key_columns: string[]; reason: string };
 export type Visibility = "open" | "restricted";
 // phase 7.22: a column no glossary element fits; what a person chose for it (state) is derived by the API
-export type CannotMapColumn = { column: string; reason: string; state: "undecided" | "ignored" | "requested";
+export type CannotMapColumn = { column: string; reason: string; state: "undecided" | "ignored" | "requested" | "held";
                                 glossary_status: string | null };
 export type Workspace = {
   session: { id: string; feed_id: string; current_step: StepName; step_states: Record<string, StepState>;
@@ -796,7 +797,7 @@ export const decideItem = (id: string, proposalId: string, decision: "approved" 
 export const addItem = (id: string, body: ManualItemBody, devUser: string) =>
   apiPost<{ workspace: Workspace }>(`${ONBOARDINGS}/${id}/items`, body, devUser);
 // phase 7.22: Ignore (the excluded mapping), or Request glossary element, for columns no glossary element fits
-export const decideCannotMap = (id: string, action: "ignore" | "request", columns: string[], devUser: string) =>
+export const decideCannotMap = (id: string, action: "ignore" | "request" | "hold", columns: string[], devUser: string) =>
   apiPost<{ workspace: Workspace }>(`${ONBOARDINGS}/${id}/cannot-map`, { action, columns }, devUser);
 export const editItem = (id: string, proposalId: string, payload: Record<string, unknown>, devUser: string) =>
   apiPost<{ workspace: Workspace }>(`${ONBOARDINGS}/${id}/items/${proposalId}/edit`, { payload }, devUser);
@@ -812,11 +813,13 @@ export type RuleRowsShown = {
   rows: { row: number; values: Record<string, unknown>; passes: boolean; waived: boolean }[];
   counts: { rows: number; failing: number; waived: number; shown: number };
   page: number; size: number;
+  distribution?: { column: string; values: { value: string | null; rows: number }[]; others: number } | null; // 7.30
 };
 export type RuleRowsAnswer = RuleRowsShown | { outcome: "rule_not_found" } | { outcome: "no_file"; reason: string }
   | { outcome: "sql_refused"; reason: string };
-export const getRuleRows = (ruleId: string, failingOnly: boolean, page: number, devUser: string) =>
-  apiGet<RuleRowsAnswer>(`/api/amaze/rules/${ruleId}/rows?failing_only=${failingOnly}&page=${page}`, devUser);
+export const getRuleRows = (ruleId: string, failingOnly: boolean, page: number, devUser: string, column = "") =>
+  apiGet<RuleRowsAnswer>(`/api/amaze/rules/${ruleId}/rows?failing_only=${failingOnly}&page=${page}`
+    + (column ? `&column=${encodeURIComponent(column)}` : ""), devUser);
 
 export const approveConfident = (id: string, step: StepName, devUser: string) =>
   apiPost<{ step: StepName; approved: string[]; workspace: Workspace }>(
@@ -1003,3 +1006,12 @@ export function describeError(err: unknown): string {
   }
   return "The API cannot be reached. Is it running on port 8000?";
 }
+
+// ---- phase 7.30: two sample records on a mapping. A typed answer: the refusals are outcomes, not HTTP errors.
+export type MappingSamplesAnswer =
+  | { outcome: "samples_shown"; column: string; row_count: number;
+      samples: { row: number; value: string | null; others: { column: string; value: string | null }[] }[] }
+  | { outcome: "no_file"; reason: string }
+  | { outcome: "column_not_found"; column: string };
+export const getMappingSamples = (feedId: string, column: string, devUser: string) =>
+  apiGet<MappingSamplesAnswer>(`/api/amaze/feeds/${feedId}/mapping-samples?column=${encodeURIComponent(column)}&n=2`, devUser);

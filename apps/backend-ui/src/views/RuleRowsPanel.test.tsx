@@ -105,3 +105,20 @@ test.each([
   expect(await within(dialog).findByText(words)).toBeTruthy();
   expect(within(dialog).queryByRole("table")).toBeNull();
 });
+
+test("7.30: a Value | Rows table sits above the rows, with the empty value and the others count", async () => {
+  const { dialog } = await open({ [ruleRowsPath()]: ruleRowsShown({ distribution: {
+    column: "bid_price", values: [{ value: "-5", rows: 3 }, { value: null, rows: 1 }], others: 4 } }) });
+  const table = await within(dialog).findByRole("table", { name: "Failing values of bid_price" });
+  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Value", "Rows"]);
+  expect(within(table).getAllByRole("row").slice(1).map((r) => r.textContent)).toEqual(["-53", "(empty)1", "others4"]);
+  const rows = within(dialog).getByRole("region", { name: "Rows checked by the rule" });
+  expect(table.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("7.30: a rule with no element column offers the columns, and asks for the one chosen", async () => {
+  const path = ruleRowsPath("failing_only=false&page=1&column=instrument_id");
+  const { fetched, dialog } = await open({ [ruleRowsPath()]: ruleRowsShown({ distribution: null }), [path]: ruleRowsShown() });
+  fireEvent.change(await within(dialog).findByLabelText("Count failing values of"), { target: { value: "instrument_id" } });
+  await waitFor(() => expect(fetched).toHaveBeenCalledWith(path.replace("GET ", ""), expect.anything()));
+});

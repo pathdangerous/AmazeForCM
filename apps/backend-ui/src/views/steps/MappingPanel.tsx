@@ -7,6 +7,7 @@ import ElementLink from "../../../../ui-shared/ElementLink";
 import CannotMapList from "./CannotMapList";
 import ItemCard, { type Choice } from "./ItemCard";
 import { asList, asText, type PanelProps } from "./shared";
+import SampleRecords from "../SampleRecords";
 
 // The mapping step (task 7.3b): per column the element chosen and its score; a tie offers its candidates in a select.
 export default function MappingPanel({ ws, items, actions, devUser = "" }: PanelProps) {
@@ -15,7 +16,8 @@ export default function MappingPanel({ ws, items, actions, devUser = "" }: Panel
   if (items.length === 0) return <>{cannotMap}{ws.cannot_map.length === 0 && <Text>No columns to map.</Text>}</>;
   const shown = needsOnly ? items.filter((item) => item.status === "pending" && item.needs_decision) : items;
   const columns: DataGridColumn<OnboardingItem>[] = [
-    { key: "column", label: "Source column", value: (item) => item.column ?? item.kind, render: (item) => <code><strong>{item.column ?? item.kind}</strong></code> },
+    { key: "column", label: "Source column", value: (item) => item.column ?? item.kind, render: (item) => <><code><strong>{item.column ?? item.kind}</strong></code>
+      {item.column && <SampleRecords feedId={ws.session.feed_id} column={item.column} devUser={devUser} />}</> },
     { key: "profile", label: "Profile findings", value: (item) => ws.inputs?.issues.filter((issue) => item.column && issue.columns.includes(item.column)).map((issue) => issue.detail).join(" · ") || null },
     { key: "element", label: "Proposed element", value: (item) => asText(item.payload.recommended) || asList(item.payload.candidates).join(", "),
       render: (item) => <><strong>{asText(item.payload.recommended)

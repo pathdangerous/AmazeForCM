@@ -65,7 +65,7 @@ class ScheduleInput(BaseModel):
                 "weekly": f"every {WEEKDAYS[self.weekday or 0]}",
                 "monthly": ("on the last day of the month" if self.day_of_month == "last"
                             else f"on day {self.day_of_month} of the month")}[self.frequency or "daily"]
-        return f"Recurring, {when} at {self.expected_time:%H:%M} {self.timezone}, {self.grace_minutes} min grace"
+        return f"Recurring, {when} at {self.expected_time:%H:%M} {self.timezone}, {self.grace_minutes} min wait period"
 
 
 class FeedSchedule(ScheduleInput):

@@ -68,11 +68,14 @@ export default function ProductView({ devUser, code, editId }: { devUser: string
             {page.freshness && <span>{page.freshness.rows} rows · {page.columns.length} columns</span>}
           </div>
           {page.update_frequency && <span className="sr-only" data-testid="product-update-frequency">{page.update_frequency}</span>}
-          {page.not_loaded && (page.not_loaded.ignored.length > 0 || page.not_loaded.waiting_for_glossary.length > 0) && (
+          {page.not_loaded && (page.not_loaded.ignored.length > 0 || page.not_loaded.waiting_for_glossary.length > 0
+            || (page.not_loaded.on_hold ?? []).length > 0) && (
             <div data-testid="product-not-loaded">
               {page.not_loaded.ignored.length > 0 && <Text size="sm">{`Left out, not loaded: ${page.not_loaded.ignored.join(", ")}`}</Text>}
               {page.not_loaded.waiting_for_glossary.length > 0 && (
                 <Text size="sm">{`Waiting for glossary (not loaded yet): ${page.not_loaded.waiting_for_glossary.join(", ")}`}</Text>)}
+              {(page.not_loaded.on_hold ?? []).length > 0 && (
+                <Text size="sm">{`On hold: not loaded, decision pending: ${page.not_loaded.on_hold?.join(", ")}`}</Text>)}
             </div>
           )}
           {page.paused_since && <Text data-testid="product-paused" size="sm" style={{ color: "#9A3412", background: "#FFEDD5", borderRadius: 6, padding: "6px 10px" }}>

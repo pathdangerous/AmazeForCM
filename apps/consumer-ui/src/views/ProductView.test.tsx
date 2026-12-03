@@ -126,3 +126,9 @@ test("a saved query that is not there is said, with the way back", async () => {
   expect((within(alert).getByRole("link") as HTMLAnchorElement).getAttribute("href")).toBe("#/saved");
   expect(screen.queryByTestId("get-data")).toBeNull();
 });
+
+test("7.30: the page names a column on hold", async () => {
+  stubFetch({ [PAGE]: productPage({ not_loaded: { ignored: [], waiting_for_glossary: [], on_hold: ["Coupon"] } }) });
+  show();
+  expect((await screen.findByTestId("product-not-loaded")).textContent).toContain("On hold: not loaded, decision pending: Coupon");
+});

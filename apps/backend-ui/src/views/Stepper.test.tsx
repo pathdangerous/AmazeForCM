@@ -40,7 +40,7 @@ test("ArrowDown and ArrowUp move focus, Home and End jump", () => {
   fireEvent.keyDown(profile, { key: "End" });
   expect(document.activeElement).toBe(screen.getByRole("button", { name: /Mapping/ })); // the last step that can be opened
   fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Upload/ }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Onboard/ }));
 });
 
 test("Enter opens a done step", () => {

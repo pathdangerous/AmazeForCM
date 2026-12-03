@@ -6,11 +6,14 @@ Two sources, one answer:
      while the file is read and the rule runs);
   b) an approved rule: the flags of the feed's newest load that has records (load_rows(): no SQL runs).
 Outcomes (rule 3): rows_shown, rule_not_found, no_file, sql_refused.
+Phase 7.30: rows_shown also carries `distribution`, the failing rows' values of one column with their row counts (the
+rule's first element column, or the one asked for): the top 20 by count then value, and one count for all the others.
 """
 
 from __future__ import annotations
 
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,6 +72,24 @@ class Counts(BaseModel):
     shown: int  # the rows the filter keeps (all rows, or the failing ones)
 
 
+TOP_VALUES = 20
+
+
+class ValueCount(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    value: str | None
+    rows: int
+
+
+class Distribution(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    column: str
+    values: list[ValueCount]
+    others: int  # failing rows whose value is not listed
+
+
 class RowsShown(StepResult):
     outcome: Literal["rows_shown"] = "rows_shown"
     rule: RuleInfo
@@ -79,6 +100,7 @@ class RowsShown(StepResult):
     counts: Counts
     page: int
     size: int
+    distribution: Distribution | None = None  # None: no column to count (no element column and none asked for)
 
 
 class RuleNotFound(StepResult):
@@ -139,17 +161,39 @@ def rule_rows_plan(session: Session, rule_id: UUID) -> DraftPlan | LoadPlan | Ru
                                for t in TransformationRepository(session).current_for_feed(proposal.feed_id)})
 
 
+def _counted_column(rule: RuleInfo, asked: str | None, keys: list[str]) -> str | None:
+    wanted = asked if asked is not None else next((k for k in rule.element_keys if k in keys), None)
+    return wanted if wanted in keys else None
+
+
+def _by_value(value: str | None) -> tuple:
+    """Numbers as numbers, then text, then empty."""
+    if value is None:
+        return (2, 0.0, "")
+    try:
+        number = float(value)
+    except ValueError:
+        return (1, 0.0, value)
+    return (0, number, value) if number == number else (1, 0.0, value)  # "nan" is text
+
+
+def _distribution(column: str, counts: Counter) -> Distribution:
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], _by_value(item[0])))
+    return Distribution(column=column, values=[ValueCount(value=v, rows=n) for v, n in ordered[:TOP_VALUES]],
+                        others=sum(n for _, n in ordered[TOP_VALUES:]))
+
+
 def _shown(rule: RuleInfo, source: Literal["draft", "load"], load_id: UUID | None, keys: list[str], rows: list[RowInfo],
-           counts: Counts, page: int, size: int) -> RowsShown:
+           counts: Counts, page: int, size: int, distribution: Distribution | None = None) -> RowsShown:
     affected = [k for k in dict.fromkeys(rule.element_keys) if k in keys]  # the rule's columns first, in its own order
     columns = [ColumnInfo(key=k, affected=True) for k in affected]
     columns += [ColumnInfo(key=k, affected=False) for k in keys if k not in affected]
     return RowsShown(rule=rule, source=source, load_id=load_id, columns=columns, rows=rows, counts=counts, page=page,
-                     size=size)
+                     size=size, distribution=distribution)
 
 
 def draft_rows(plan: DraftPlan, *, blob_store: BlobStore, rule_timeout_seconds: float, failing_only: bool, page: int,
-               size: int) -> RowsShown | NoFile | SqlRefused:
+               size: int, column: str | None = None) -> RowsShown | NoFile | SqlRefused:
     """Source (a). No session: the file is read through BlobStore.get() and the rule runs in the locked sandbox."""
     if plan.file_ref is None:
         return NoFile(reason="The feed has no fetched file yet: there is no file to run the rule on.")
@@ -194,10 +238,15 @@ def draft_rows(plan: DraftPlan, *, blob_store: BlobStore, rule_timeout_seconds: 
     kept = [r for r in every if not r.passes] if failing_only else every
     start = (page - 1) * size
     counts = Counts(rows=len(every), failing=len(flagged), waived=0, shown=len(kept))
-    return _shown(plan.rule, "draft", None, keys, kept[start:start + size], counts, page, size)
+    counted, spread = _counted_column(plan.rule, column, keys), None
+    if counted is not None:
+        spread = _distribution(counted, Counter(None if r.values[counted] is None else str(r.values[counted])
+                                                for r in every if not r.passes))
+    return _shown(plan.rule, "draft", None, keys, kept[start:start + size], counts, page, size, spread)
 
 
-def load_rows(session: Session, plan: LoadPlan, *, failing_only: bool, page: int, size: int) -> RowsShown | NoFile:
+def load_rows(session: Session, plan: LoadPlan, *, failing_only: bool, page: int, size: int,
+              column: str | None = None) -> RowsShown | NoFile:
     """Source (b). Read only; the flags and waivers the engine wrote, and no rule runs."""
     load = LoadRepository(session).latest_with_records(plan.feed_id)
     if load is None:
@@ -211,4 +260,8 @@ def load_rows(session: Session, plan: LoadPlan, *, failing_only: bool, page: int
             for r in page_of]
     keys = list(page_of[0].values) if page_of else []
     counts = Counts(rows=total, failing=failing, waived=waived, shown=failing if failing_only else total)
-    return _shown(plan.rule, "load", load.id, keys, rows, counts, page, size)
+    first = records.rule_rows(load.id, key, failing_only=False, offset=0, limit=1)  # the columns, whatever the page
+    counted, spread = _counted_column(plan.rule, column, list(first[0].values) if first else []), None
+    if counted is not None:
+        spread = _distribution(counted, Counter(dict(records.flagged_value_counts(load.id, key, counted))))
+    return _shown(plan.rule, "load", load.id, keys, rows, counts, page, size, spread)

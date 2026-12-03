@@ -401,7 +401,7 @@ def record_missing_alerts(session: Session, *, feed_id: UUID, notifier: Notifier
         session.add(DeliveryAlertRow(feed_id=feed_id, due_at=row.due_at, schedule_version=row.schedule_version))
         session.flush()
         detail = (f"The delivery expected at {row.due_at:%Y-%m-%d %H:%M} UTC did not arrive "
-                  f"({row.grace_minutes} minutes grace have ended).")
+                  f"({row.grace_minutes} minutes wait period have ended).")
         if owner:
             notifier.notify(recipient=owner, subject=f"Delivery missing: {feed.code}",
                             body=f"{detail} The feed's last released data stays available.", link=f"#/feed/{feed_id}")

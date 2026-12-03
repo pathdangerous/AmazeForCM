@@ -8,6 +8,7 @@ such column's state is. It never writes; the decisions (Ignore, Request glossary
 state, per column:
   ignored    a pending or approved mapping proposal with `excluded` (or a selected exclude_column action) leaves it out;
   requested  a glossary request exists for it (T3);
+  held       a person pressed Hold (phase 7.30): not loaded, decided later; it blocks nothing;
   undecided  none of these: a person chooses.
 A column that got a mapping, or a pending mapping proposal that maps it, is no longer cannot-map.
 """
@@ -60,23 +61,42 @@ def requested_columns(session: Session, feed_id: UUID) -> dict[str, str]:
     return found
 
 
+def held_columns(session: Session, feed_id: UUID) -> set[str]:
+    """The columns whose latest choice in the feed's onboarding is Hold (a later Request replaces it; a later Ignore shows
+    as the excluded mapping, which every reader checks first)."""
+    repo = OnboardingRepository(session)
+    sess = repo.get_by_feed(feed_id)
+    held: set[str] = set()
+    for event in repo.events(sess.id) if sess else []:
+        if event.event == "column_held":
+            held |= set(event.detail["columns"])
+        elif event.event == "glossary_requested":
+            held -= set(event.detail["columns"])
+    return held
+
+
 WAITING = ("drafting", "pending", "approved")  # a request that is still on its way (rejected, no_proposal: it is not)
 
 
 class ColumnsNotLoaded(BaseModel):
-    """Phase 7.22, plan D9: the feed's columns the loads leave out, by name: those a person ignored, and those waiting
-    for a glossary element (requested, not mapped yet). Read only."""
+    """Phase 7.22, plan D9: the feed's columns the loads leave out, by name: those a person ignored, those waiting
+    for a glossary element (requested, not mapped yet), and those on hold (phase 7.30). Read only."""
 
     model_config = ConfigDict(frozen=True)
 
     ignored: list[str]
     waiting_for_glossary: list[str]
+    on_hold: list[str] = []
 
 
 def columns_not_loaded(session: Session, feed_id: UUID) -> ColumnsNotLoaded:
     mapped = {m.source_field for m in MappingRepository(session).current_for_feed(feed_id)}
     waiting = sorted(c for c, status in requested_columns(session, feed_id).items() if status in WAITING)
-    return ColumnsNotLoaded(ignored=sorted(excluded_columns(session, feed_id) - mapped), waiting_for_glossary=waiting)
+    excluded = excluded_columns(session, feed_id)
+    pending_out = {p.payload["source_field"] for p in ProposalRepository(session).list_for_feed(feed_id, "mapping", "pending")
+                   if p.payload.get("excluded")}
+    on_hold = held_columns(session, feed_id) - mapped - excluded - pending_out - set(waiting)
+    return ColumnsNotLoaded(ignored=sorted(excluded - mapped), waiting_for_glossary=waiting, on_hold=sorted(on_hold))
 
 
 def cannot_map_of(session: Session, sess: OnboardingSession) -> list[CannotMapColumn]:
@@ -84,6 +104,7 @@ def cannot_map_of(session: Session, sess: OnboardingSession) -> list[CannotMapCo
     mapped = {m.source_field for m in MappingRepository(session).current_for_feed(sess.feed_id)}
     left_out = excluded_columns(session, sess.feed_id)
     requested = requested_columns(session, sess.feed_id)
+    held = held_columns(session, sess.feed_id)
     found = []
     for column, reason in recorded(session, sess.id).items():
         if column in mapped:
@@ -96,6 +117,8 @@ def cannot_map_of(session: Session, sess: OnboardingSession) -> list[CannotMapCo
         elif requested.get(column) in WAITING:
             found.append(CannotMapColumn(column=column, reason=reason, state="requested",
                                          glossary_status=requested[column]))
+        elif column in held:
+            found.append(CannotMapColumn(column=column, reason=reason, state="held"))
         else:  # not decided, or its request came to nothing: a person chooses again (Ignore)
             found.append(CannotMapColumn(column=column, reason=reason, state="undecided",
                                          glossary_status=requested.get(column)))

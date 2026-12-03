@@ -26,7 +26,7 @@ def test_setting_and_changing_a_schedule_are_audit_rows(db_session):
     assert [(r.decision, r.who, r.item, r.feed_code, r.by) for r in rows] == [
         ("set", dev_user_for("backend_team").id, "schedule", "syn_audit_schedule", "manual"),
         ("changed", dev_user_for("data_owner").id, "schedule", "syn_audit_schedule", "manual")]
-    assert "on business days at 08:00 UTC, 60 min grace" in rows[1].summary and "version 2" in rows[1].summary
+    assert "on business days at 08:00 UTC, 60 min wait period" in rows[1].summary and "version 2" in rows[1].summary
 
     everyone = [r for r in audit_rows(db_session, month=MONTH) if r.kind == "schedule"]
     assert {r.feed_code for r in everyone} == {"syn_audit_schedule", "syn_audit_other"}

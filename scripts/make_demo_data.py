@@ -1,0 +1,263 @@
+"""Writes the Amaze demo files: synthetic data only (no real instrument, issuer or vendor).
+
+Two datasets, each with a version 1 and a version 2, plus variants for the exception demos:
+
+Regular feed (daily): Synthetic EOD Prices, sheet SYN_EOD_Prices
+  SYN_EOD_Prices_v1_2026-11-30.xlsx           clean first delivery (1 flagged row)
+  SYN_EOD_Prices_v2_2026-12-01.xlsx           next day with drift and rule breaches (trust below 90: held)
+  SYN_EOD_Prices_v2_breaking_2026-12-01.xlsx  QUOTE_CURRENCY column missing (breaking_held)
+  SYN_EOD_Prices_v2_wrong_sheet_2026-12-01.xlsx  same data, sheet renamed (phase 7.29: breaking_held)
+
+One-time onboarding: Synthetic Bond Reference, sheet SYN_Bond_Reference
+  SYN_Bond_Reference_v1.xlsx           first load (1 flagged row)
+  SYN_Bond_Reference_v2.xlsx           corrected re-issue with drift and rule breaches (held)
+  SYN_Bond_Reference_v2_breaking.xlsx  CUSIP column missing (breaking_held)
+
+Run: python make_demo_data.py [output folder]. Deterministic (fixed seed).
+"""
+
+from __future__ import annotations
+
+import random
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+import openpyxl
+from openpyxl.styles import Font
+
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
+rng = random.Random(20261202)
+
+
+# ---------- identifiers (valid formats, visibly synthetic) ----------
+
+def _isin_check(body: str) -> str:
+    digits = "".join(str(int(c, 36)) for c in body)
+    total = 0
+    for i, d in enumerate(reversed(digits)):
+        n = int(d)
+        if i % 2 == 0:
+            n *= 2
+            if n > 9:
+                n -= 9
+        total += n
+    return str((10 - total % 10) % 10)
+
+
+def isin(country: str, n: int) -> str:
+    body = f"{country}SYN{n:06d}"
+    return body + _isin_check(body)
+
+
+def _cusip_check(body: str) -> str:
+    total = 0
+    for i, c in enumerate(body):
+        v = int(c) if c.isdigit() else ord(c) - 55
+        if i % 2 == 1:
+            v *= 2
+        total += v // 10 + v % 10
+    return str((10 - total % 10) % 10)
+
+
+def cusip(n: int) -> str:
+    body = f"S{n:05d}AB"
+    return body + _cusip_check(body)
+
+
+def lei(n: int) -> str:
+    body = f"SYN0{n:012d}00"
+    num = int("".join(str(int(c, 36)) for c in body))
+    return body[:18] + f"{98 - num % 97:02d}"
+
+
+# ---------- invented names ----------
+
+PREFIX = ["Northwind", "Bluecrest", "Harbourline", "Silvergate", "Ironbridge", "Meridian", "Copperfield", "Lakeshore",
+          "Granite", "Evergreen", "Brightwater", "Oakridge", "Redstone", "Clearpath", "Summit", "Highmoor", "Kestrel",
+          "Larkspur", "Westmarch", "Aldermoor"]
+SUFFIX = ["Holdings", "Industries", "Energy", "Logistics", "Pharma", "Foods", "Telecom", "Materials", "Capital",
+          "Systems", "Retail", "Utilities"]
+MARKETS = [("XNYS", "USD", "US"), ("XNAS", "USD", "US"), ("XLON", "GBP", "GB"), ("XETR", "EUR", "DE"),
+           ("XPAR", "EUR", "FR"), ("XTKS", "JPY", "JP")]
+
+
+def company(i: int) -> str:
+    return f"{PREFIX[i % len(PREFIX)]} {SUFFIX[(i * 7) % len(SUFFIX)]}"
+
+
+def ticker(i: int) -> str:
+    letters = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    a, b, c = letters[i % 24], letters[(i * 5) % 24], letters[(i * 11) % 24]
+    return f"S{a}{b}{c}"
+
+
+# ---------- writing ----------
+
+def write(path: Path, sheet: str, header: list[str], rows: list[list]) -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = sheet
+    ws.append(header)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for r in rows:
+        ws.append(r)
+    ws.freeze_panes = "A2"
+    for col in ws.columns:
+        width = max(len(str(c.value)) if c.value is not None else 0 for c in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max(width + 2, 10), 34)
+    wb.save(path)
+
+
+def reorder(header: list[str], rows: list[list], new_header: list[str]) -> list[list]:
+    idx = [header.index(h) for h in new_header]
+    return [[r[i] for i in idx] for r in rows]
+
+
+def drop(header: list[str], rows: list[list], column: str) -> tuple[list[str], list[list]]:
+    i = header.index(column)
+    return header[:i] + header[i + 1:], [r[:i] + r[i + 1:] for r in rows]
+
+
+# ---------- regular feed: daily end-of-day prices ----------
+
+PRICE_HEADER = ["INSTRUMENT_KEY", "ISIN_CODE", "TICKER_SYMBOL", "MIC", "PRICING_DATE", "OPEN", "HIGH", "LOW", "CLOSE",
+                "BID", "ASK", "MID", "TRADED_VOLUME", "QUOTE_CURRENCY", "PRICING_SOURCE", "PRICE_BASIS", "VWAP",
+                "TURNOVER"]
+N_EQUITIES = 120
+
+
+def equities() -> list[dict]:
+    out = []
+    for i in range(N_EQUITIES):
+        mic, ccy, country = MARKETS[i % len(MARKETS)]
+        base = rng.uniform(500, 9000) if ccy == "JPY" else rng.uniform(8, 450)
+        out.append({"key": f"SYN-EQ-{i + 1:05d}", "isin": isin(country, 100000 + i), "ticker": ticker(i),
+                    "mic": mic, "ccy": ccy, "base": base})
+    return out
+
+
+def price_row(e: dict, day: date) -> list:
+    prev = e["base"]
+    close = round(prev * (1 + rng.gauss(0, 0.015)), 2)
+    open_ = round(prev * (1 + rng.gauss(0, 0.006)), 2)
+    high = round(max(open_, close) * (1 + abs(rng.gauss(0, 0.006))), 2)
+    low = round(min(open_, close) * (1 - abs(rng.gauss(0, 0.006))), 2)
+    spread = max(0.01, round(close * 0.0008, 2))
+    bid, ask = round(close - spread / 2, 2), round(close + spread / 2, 2)
+    mid = round((bid + ask) / 2, 3)
+    volume = rng.randrange(20_000, 4_000_000, 100)
+    vwap = round((high + low + close) / 3, 3)
+    e["base"] = close
+    return [e["key"], e["isin"], e["ticker"], e["mic"], day, open_, high, low, close, bid, ask, mid, volume, e["ccy"],
+            "SYN_VENDOR_EOD", "CLOSE", vwap, round(vwap * volume, 2)]
+
+
+def make_prices() -> dict:
+    eq = equities()
+    d1, d2 = date(2026, 11, 30), date(2026, 12, 1)
+    sheet = "SYN_EOD_Prices"
+
+    v1 = [price_row(e, d1) for e in eq]
+    v1[17][PRICE_HEADER.index("PRICING_SOURCE")] = None          # 1 flagged row: price source is present
+    write(OUT / "SYN_EOD_Prices_v1_2026-11-30.xlsx", sheet, PRICE_HEADER, v1)
+
+    v2 = [price_row(e, d2) for e in eq]
+    vol = PRICE_HEADER.index("TRADED_VOLUME")
+    for i in range(5, 85, 10):                                    # 8 rows: volume is not negative
+        v2[i][vol] = -v2[i][vol]
+    v2 += [list(v2[i]) for i in (30, 60, 90)]                     # 3 duplicates: 6 rows break one row per key
+    mid = PRICE_HEADER.index("MID")
+    for r in v2:                                                  # MID sent as text: DOUBLE to VARCHAR, still casts
+        r[mid] = f"{r[mid]} "
+    chg = [round((r[PRICE_HEADER.index("CLOSE")] / r[PRICE_HEADER.index("OPEN")] - 1) * 100, 3) for r in v2]
+    header2 = list(PRICE_HEADER)
+    hi, lo = header2.index("HIGH"), header2.index("LOW")
+    header2[hi], header2[lo] = header2[lo], header2[hi]           # HIGH and LOW swapped: order only
+    rows2 = reorder(PRICE_HEADER, v2, header2)
+    header2.append("CHANGE_PCT")                                  # new column: additive
+    rows2 = [r + [c] for r, c in zip(rows2, chg)]
+    write(OUT / "SYN_EOD_Prices_v2_2026-12-01.xlsx", sheet, header2, rows2)
+
+    hb, rb = drop(header2, rows2, "QUOTE_CURRENCY")               # template column missing: breaking
+    write(OUT / "SYN_EOD_Prices_v2_breaking_2026-12-01.xlsx", sheet, hb, rb)
+    write(OUT / "SYN_EOD_Prices_v2_wrong_sheet_2026-12-01.xlsx", "EOD_Prices_Export", header2, rows2)
+    return {"v1_rows": len(v1), "v1_flagged": 1, "v2_rows": len(rows2), "v2_flagged": 8 + 6}
+
+
+# ---------- one-time onboarding: bond reference ----------
+
+BOND_HEADER = ["INSTRUMENT_ID", "ISIN", "CUSIP", "SECURITY_NAME", "ISSUER", "LEI", "ASSET_CATEGORY", "SECURITY_TYPE",
+               "CCY", "RISK_COUNTRY", "ISSUANCE_DATE", "MATURITY", "COUPON", "ROUND_LOT", "LISTING_STATUS", "YTM",
+               "SENIORITY", "CREDIT_RATING", "CALLABLE_FLAG"]
+N_BONDS = 80
+RATINGS = ["AAA", "AA+", "AA", "AA-", "A+", "A", "A-", "BBB+", "BBB", "BBB-", "BB+", "BB"]
+SENIORITIES = ["Senior Unsecured", "Senior Secured", "Subordinated"]
+COUNTRIES = [("US", "USD"), ("GB", "GBP"), ("DE", "EUR"), ("FR", "EUR"), ("NL", "EUR"), ("JP", "JPY")]
+
+
+def bond_row(i: int) -> list:
+    country, ccy = COUNTRIES[i % len(COUNTRIES)]
+    issuer_no = i % 30
+    issue = date(2016, 1, 4) + timedelta(days=rng.randrange(0, 3400))
+    tenor = rng.choice([3, 5, 7, 10, 15, 20, 30])
+    maturity = issue.replace(year=issue.year + tenor)
+    coupon = round(rng.choice([0.5, 1.25, 2.0, 2.75, 3.5, 4.25, 5.0, 5.875, 6.5]), 3)
+    ytm = round(coupon + rng.uniform(-0.8, 1.6), 3)
+    gov = issuer_no >= 27
+    return [f"SYN-BD-{i + 1:05d}", isin(country, 500000 + i), cusip(10000 + i),
+            f"{company(issuer_no)} {coupon:g}% {maturity.year}" if not gov else f"Synthetic Treasury {coupon:g}% {maturity.year}",
+            "Synthetic Treasury Office" if gov else f"{company(issuer_no)} plc",
+            lei(issuer_no + 1), "Fixed Income", "Government Bond" if gov else "Corporate Bond", ccy, country,
+            issue, maturity, coupon, rng.choice([100, 1000, 1000, 5000]),
+            "Matured" if maturity < date(2026, 11, 30) else "Active", max(ytm, 0.05),
+            "Senior Unsecured" if gov else rng.choice(SENIORITIES), "AA+" if gov else rng.choice(RATINGS),
+            "N" if gov else rng.choice(["Y", "N", "N"])]
+
+
+def with_abc(header: list[str], rows: list[list]) -> tuple[list[str], list[list]]:
+    """Phase 7.30: a last column no glossary element fits, so the demo shows an unmapped column (A1, B2, C3, ...)."""
+    return header + ["ABC"], [r + [f"{chr(65 + i % 26)}{i % 9 + 1}"] for i, r in enumerate(rows)]
+
+
+def make_bonds() -> dict:
+    sheet = "SYN_Bond_Reference"
+    v1 = [bond_row(i) for i in range(N_BONDS)]
+    v1[41][BOND_HEADER.index("YTM")] = -0.125                    # 1 flagged row: yield is not negative
+    write(OUT / "SYN_Bond_Reference_v1.xlsx", sheet, *with_abc(BOND_HEADER, v1))
+
+    v2 = [list(r) for r in v1] + [bond_row(i) for i in range(N_BONDS, N_BONDS + 2)]  # 2 new bonds
+    v2[41][BOND_HEADER.index("YTM")] = 0.125                     # the v1 breach is corrected
+    status = BOND_HEADER.index("LISTING_STATUS")
+    for i in (3, 9, 22):
+        v2[i][status] = "Called"                                 # status updates
+    lot = BOND_HEADER.index("ROUND_LOT")
+    for i in (2, 12, 26, 38, 49, 57, 66):                        # 7 rows: lot size not a multiple of 100
+        v2[i][lot] = 250
+    issuer = BOND_HEADER.index("ISSUER")
+    for i in (7, 19, 33, 71):                                    # 4 rows: issuer name is present
+        v2[i][issuer] = None
+    coupon = BOND_HEADER.index("COUPON")
+    for r in v2:                                                 # COUPON sent as text: still casts
+        r[coupon] = f"{r[coupon]} "
+    header2 = list(BOND_HEADER)
+    a, b = header2.index("ISSUANCE_DATE"), header2.index("MATURITY")
+    header2[a], header2[b] = header2[b], header2[a]               # two columns swapped: order only
+    rows2 = reorder(BOND_HEADER, v2, header2)
+    header2.append("GREEN_BOND_FLAG")                             # new column: additive
+    rows2 = [r + [rng.choice(["Y", "N", "N", "N"])] for r in rows2]
+    write(OUT / "SYN_Bond_Reference_v2.xlsx", sheet, *with_abc(header2, rows2))
+
+    hb, rb = drop(header2, rows2, "CUSIP")
+    write(OUT / "SYN_Bond_Reference_v2_breaking.xlsx", sheet, *with_abc(hb, rb))
+    return {"v1_rows": len(v1), "v1_flagged": 1, "v2_rows": len(rows2), "v2_flagged": 7 + 4}
+
+
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, s in (("prices", make_prices()), ("bonds", make_bonds())):
+        t1 = 100 * (s["v1_rows"] - s["v1_flagged"]) / s["v1_rows"]
+        t2 = 100 * (s["v2_rows"] - s["v2_flagged"]) / s["v2_rows"]
+        print(f"{name}: v1 {s['v1_rows']} rows, {s['v1_flagged']} flagged, trust {t1:.1f}; "
+              f"v2 {s['v2_rows']} rows, {s['v2_flagged']} flagged, trust {t2:.1f}")

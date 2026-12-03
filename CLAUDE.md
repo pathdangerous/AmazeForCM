@@ -274,6 +274,18 @@ Order of precedence when they disagree:
   session (the report says "No rules yet"). `TransformationRepository.rejected_steps()`: a transformation a person rejected with a
   reason is not proposed again for that column and op (prompt `transformation.v3`; the agent also drops the op in code).
   Migration 0040 changed two CHECK constraints (`ck_glossary_runs_reason`, `ck_onboarding_events_event`) and no trigger.
+- Phase 7.30 (`docs/plans/phase-7.30.md`, migration `0046`): **no model call is added.** 0046 adds the onboarding event
+  `column_held` to `ck_onboarding_events_event` only; no table and no trigger changed. **Hold:** a cannot-map column held during
+  the onboarding (`POST /onboardings/{id}/cannot-map`, action `hold`) is not loaded and blocks neither the mapping step nor
+  go-live; the data stewards are told once for each column; `columns_not_loaded()` lists it as `on_hold` ("on hold"). Ignore or
+  Request is still allowed on it. It can be decided only during the onboarding; after go-live it is shown as information, with no
+  button. `GET /api/amaze/feeds/{id}/mapping-samples` (`core/steps/mapping_samples.py`) is read only: no session is held while
+  the file is read, the `Random` is passed in (`os.urandom` in the API), `n` is at most 20, and the typed outcomes are
+  `samples_shown`, `no_file`, `column_not_found`. Its values go to the person, never to a model. The rule-rows answer carries
+  `distribution` (the failing rows' values of one column: the top 20 by count, plus one `others` count). The UI says "Onboard"
+  and "wait period"; step keys and fields (`upload`, `grace_minutes`) are unchanged. `scripts/make_demo_data.py` builds the demo
+  workbooks; `tests/test_demo_data_scores.py` pins the trust scores 99.2 / 88.6 / 98.8 / 86.6, and bond v2 reaches 86.6 only with
+  the hand-added `lot_size_in_whole_lots` rule. Never work around these checks.
 - Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
   model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
   (columns, filters, sort; **no SQL anywhere in its schema**) and `to_proposals()` normalises it (an unknown column, an operator the

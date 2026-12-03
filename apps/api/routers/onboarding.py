@@ -8,7 +8,7 @@ POST /api/amaze/onboardings/{id}/steps/{step}/enter    run the step's agent in t
 POST /api/amaze/onboardings/{id}/approve          Approve & next; 409 decision_needed lists the items to decide first
 POST /api/amaze/onboardings/{id}/steps/{step}/approve-confident   one approval per confident item of the current step,
                                                   by the caller (the step does not move on)
-POST /api/amaze/onboardings/{id}/cannot-map       {action: ignore | request, columns}: Ignore, or Request glossary element,
+POST /api/amaze/onboardings/{id}/cannot-map       {action: ignore | request | hold, columns}: Ignore, Hold, or Request glossary element,
                                                   for columns no glossary element fits (7.22)
 POST /api/amaze/onboardings/{id}/back            {to_step}: later steps become stale and the step reruns
 POST /api/amaze/onboardings/{id}/items/{proposal_id}/decision   one item, by the decision code of
@@ -283,7 +283,7 @@ def edit(session_id: UUID, proposal_id: UUID, body: EditBody, session: DbSession
 class CannotMapBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["ignore", "request"]
+    action: Literal["ignore", "request", "hold"]
     columns: Annotated[list[NonBlank], Field(min_length=1)]
 
 
@@ -291,11 +291,14 @@ class CannotMapBody(BaseModel):
              responses={409: {"description": "a column is not an undecided cannot-map column of the mapping step, or "
                                              "the builder is busy with this feed's run"}})
 def cannot_map(session_id: UUID, body: CannotMapBody, session: DbSession, user: Operator, settings: AppSettings,
-               glossary_kick: GlossaryKick) -> CannotMapDecided:
+               identity: IdentityPort, notifier: RequestNotifier, glossary_kick: GlossaryKick) -> CannotMapDecided:
     """Phase 7.22: Ignore (the excluded mapping, one manual item each) or Request glossary element (one glossary run
-    for these columns only; the glossary worker is woken after the commit) for columns no glossary element fits."""
+    for these columns only; the glossary worker is woken after the commit) for columns no glossary element fits.
+    Phase 7.30: Hold (decide later), which tells the data stewards once."""
     decided = in_transaction(session, lambda: decide_cannot_map(
-        session, session_id=session_id, action=body.action, columns=list(body.columns), user=user, settings=settings))
+        session, session_id=session_id, action=body.action, columns=list(body.columns), user=user, settings=settings,
+        notifier=notifier,
+        stewards=[u.id for u in identity.list_users() if "data_steward" in u.roles]))
     if body.action == "request":
         glossary_kick()
     return decided

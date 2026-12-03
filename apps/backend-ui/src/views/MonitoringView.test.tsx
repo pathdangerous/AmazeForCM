@@ -14,7 +14,7 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const PAST = "2026-11-28";
 const row = (over = {}) => ({
   feed_id: "f1", feed_code: "BEST_SEC", feed_name: "Best security master", owner_id: "dev-data-owner", product_code: "best_sec",
-  schedule_kind: "recurring", schedule: "Daily at 06:30 UTC, 120 minutes grace",
+  schedule_kind: "recurring", schedule: "Daily at 06:30 UTC, 120 min wait period",
   delivery: { status: "on_time", late_minutes: null, due_at: "2026-11-30T06:30:00Z", received_at: "2026-11-30T06:45:00Z",
               load_id: "l1", unexpected_loads: 0 },
   last_load: { load_id: "l1", status: "released", received_at: "2026-11-30T06:45:00Z", trust_score: 100, rows: 10, flagged_rows: 0 },

@@ -35,7 +35,7 @@ module never imports `agents` or `ports.llm`. Repositories flush; the caller com
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -158,7 +158,7 @@ from ports.connectors import get_connector
 from ports.connectors.base import SourceConnector
 from ports.connectors.catalogue import SourceCatalogue, UnknownSource
 from ports.identity.base import Identity, User
-from ports.notify import get_notifier
+from ports.notify import Notifier, get_notifier
 from ports.storage.base import BlobStore
 
 log = logging.getLogger(__name__)
@@ -908,28 +908,43 @@ def _undecided_columns(session: Session, sess: OnboardingSession, step: str) -> 
 def _cannot_map_message(columns: list[str]) -> str:
     n = len(columns)
     return (f"{n} column{' ' if n == 1 else 's '}cannot be mapped: no glossary element fits "
-            f"({', '.join(columns[:5])}{', ...' if n > 5 else ''}). Choose Ignore or Request glossary element for each.")
+            f"({', '.join(columns[:5])}{', ...' if n > 5 else ''}). Choose Ignore, Request glossary element or Hold for each.")
 
 
 def decide_cannot_map(session: Session, *, session_id: UUID, action: str, columns: list[str], user: User,
-                      settings: Settings | None = None) -> CannotMapDecided:
+                      settings: Settings | None = None, notifier: Notifier | None = None,
+                      stewards: Sequence[str] = ()) -> CannotMapDecided:
     """A person's choice for cannot-map columns of the mapping step (phase 7.22, plan D3 and D4).
     `ignore`: the existing excluded mapping, one manual proposal per column (author the person, no model call), approved
     with the step like any item; the column is not loaded.
     `request`: one glossary run for those columns only (reason `column_requested`, requested by the person, no model call
     here: the builder runs in the background or in the Glossary requests step) and the event `glossary_requested`.
-    NotACannotMapColumn (409): a column that is not an undecided cannot-map column of this onboarding's mapping step (or a
+    `hold` (phase 7.30): the event `column_held` only; the column is not loaded and blocks nothing, and each data steward
+    is told once per column. Ignore or Request is still allowed on a held column.
+    NotACannotMapColumn (409): a column that is not an undecided (for Ignore and Request: or held) cannot-map column of this onboarding's mapping step (or a
     request the glossary owner rejected, which can only be Ignored); StepNotReady (409): the builder is working on this
     feed's run, ask again in a moment; StepNotEnterable, NotAnApprover from the step it goes through."""
-    if action not in ("ignore", "request"):
+    if action not in ("ignore", "request", "hold"):
         raise ValueError(f"{action!r} is not a choice for a cannot-map column")
     sess, _ = _step_for_adding(session, session_id, "mapping")
     wanted = list(dict.fromkeys(columns))
-    undecided = {c.column: c for c in cannot_map_of(session, sess) if c.state == "undecided"}
+    states = ("undecided",) if action == "hold" else ("undecided", "held")
+    undecided = {c.column: c for c in cannot_map_of(session, sess) if c.state in states}
     unknown = [c for c in wanted if c not in undecided or (action == "request" and undecided[c].glossary_status)]
     if not wanted or unknown:
         raise NotACannotMapColumn("Not an undecided cannot-map column of the mapping step (a request the owner rejected "
                                   "can only be ignored): " + (", ".join(unknown) or "no column named"))
+    if action == "hold":
+        sessions = OnboardingRepository(session)
+        told = {c for e in sessions.events(session_id) if e.event == "column_held" for c in e.detail["columns"]}
+        sessions.add_event(session_id, step="mapping", event="column_held", actor=user.id, detail={"columns": wanted})
+        feed = FeedRepository(session).get(sess.feed_id)
+        for column in [c for c in wanted if c not in told]:
+            for steward in stewards if notifier else ():
+                notifier.notify(recipient=steward, subject=f"Column on hold: {feed.code}", link=f"#/feed/{feed.id}",
+                                body=f"{column} of {feed.code} is on hold: not loaded, decision pending.")
+        return CannotMapDecided(action="hold", columns=wanted, proposals=[],
+                                workspace=workspace(session, session_id=session_id, settings=settings))
     if action == "ignore":
         made = [add_item(session, session_id=session_id, user=user, item=ManualMapping(
             kind="mapping", source_field=column, excluded=True,

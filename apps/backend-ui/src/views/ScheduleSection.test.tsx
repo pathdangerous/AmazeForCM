@@ -29,7 +29,7 @@ function show(schedule: FeedScheduleT | null, schedules: FeedScheduleT[] = sched
 
 test("the schedule in force is written in one line with who set it", () => {
   show(version(2));
-  expect(screen.getByTestId("schedule-current").textContent).toContain("Recurring, on business days at 07:00 UTC, 60 min grace");
+  expect(screen.getByTestId("schedule-current").textContent).toContain("Recurring, on business days at 07:00 UTC, 60 min wait period");
   expect(screen.getByTestId("schedule-who").textContent).toContain("Version 2, set by dev-backend-team");
 });
 
@@ -78,4 +78,13 @@ test("earlier versions are listed with who and when", () => {
 test("only the backend team sees the button", () => {
   show(version(1), [version(1)], USERS[1]);
   expect(screen.queryByTestId("schedule-change")).toBeNull();
+});
+
+test("7.30: the field is called the wait period, never grace", () => {
+  stubFetch(IMPACT);
+  show(null);
+  fireEvent.click(screen.getByTestId("schedule-change"));
+  fireEvent.click(screen.getByTestId("feed-schedule-kind-recurring"));
+  expect(screen.getByLabelText("Wait period (minutes)")).toBeTruthy();
+  expect(document.body.textContent?.toLowerCase()).not.toContain("grace");
 });

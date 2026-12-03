@@ -357,3 +357,10 @@ test("P19: the result of Propose mappings shows above the mapping table", async 
   expect(screen.getByTestId("section-mapping").contains(done)).toBe(true);
   expect(done.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+test("7.30: a held column is named on the feed page as information, with nothing to press", async () => {
+  show(feedPage({ not_loaded: { ignored: [], waiting_for_glossary: [], on_hold: ["Coupon"] }, pending_holds: ["Coupon"] }));
+  const box = await screen.findByTestId("not-loaded");
+  expect(box.textContent).toContain("On hold: not loaded, decision pending: Coupon");
+  expect(box.querySelectorAll("button, a, input, select").length).toBe(0);
+});

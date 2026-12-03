@@ -12,7 +12,7 @@ const URL = "GET /api/amaze/deliveries/overview";
 
 test("recurring feeds are listed in the order the API gave, worst first, each linking to its feed", async () => {
   stubFetch({ [URL]: { outcome: "deliveries_overview", window: "30", one_time: 2, not_set: 1, feeds: [
-    { feed_id: "f2", code: "syn_poor", name: "Poor", schedule: "Recurring, every day at 07:00 UTC, 60 min grace", expected: 4,
+    { feed_id: "f2", code: "syn_poor", name: "Poor", schedule: "Recurring, every day at 07:00 UTC, 60 min wait period", expected: 4,
       on_time: 2, late: 0, missing: 2, on_time_pct: 50, streak: 1 },
     { feed_id: "f1", code: "syn_good", name: "Good", schedule: "Recurring, weekly", expected: 4, on_time: 4, late: 0, missing: 0,
       on_time_pct: 100, streak: 4 },

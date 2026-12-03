@@ -42,6 +42,7 @@ class MappingFigures(_Model):
     mapped_columns: list[MappedColumn]
     excluded_columns: list[str]
     waiting_for_glossary: list[str] = []  # 7.22: requested, the glossary owner or the steward has not finished (not loaded yet)
+    on_hold: list[str] = []  # 7.30: a person held the column: not loaded, decision pending
 
 
 class TransformationLine(_Model):
@@ -116,13 +117,14 @@ def completion_report(session: Session, feed_id: UUID) -> CompletionReport:
     mapped = [MappedColumn(column=m.source_field, element_key=m.element_key, no_rules_yet=m.element_key not in covered)
               for m in current]
     left_out = sorted(excluded_columns(session, feed_id))
-    awaiting = columns_not_loaded(session, feed_id).waiting_for_glossary
+    not_loaded = columns_not_loaded(session, feed_id)
+    awaiting, on_hold = not_loaded.waiting_for_glossary, not_loaded.on_hold
     pending_maps = {p.payload["source_field"] for p in proposals.list_for_feed(feed_id, "mapping", "pending")}
-    decided = {m.column for m in mapped} | set(left_out) | pending_maps | set(awaiting)
+    decided = {m.column for m in mapped} | set(left_out) | pending_maps | set(awaiting) | set(on_hold)
     mappings = MappingFigures(
         done=len(mapped), pending=len(pending_maps - {m.column for m in mapped} - set(left_out)), excluded=len(left_out),
         undecided=len([c for c in in_file if c not in decided]), mapped_columns=mapped, excluded_columns=left_out,
-        waiting_for_glossary=awaiting)
+        waiting_for_glossary=awaiting, on_hold=on_hold)
 
     transformations = TransformationFigures(
         current=[TransformationLine(column=t.source_field, steps=[s.op for s in t.steps])
@@ -161,6 +163,7 @@ def completion_report(session: Session, feed_id: UUID) -> CompletionReport:
         f"{mappings.pending} waiting for the steward, {len(awaiting)} waiting for glossary, {mappings.undecided} not decided.",
         *([f"Left out (not loaded): {', '.join(left_out)}."] if left_out else []),
         *([f"{', '.join(awaiting)}: waiting for glossary (not loaded yet)."] if awaiting else []),
+        *([f"{', '.join(on_hold)}: on hold (not loaded, decision pending)."] if on_hold else []),
         *([f"No rules yet: {', '.join(m.column for m in mapped if m.no_rules_yet)}."]
           if any(m.no_rules_yet for m in mapped) else []),
         f"{_plural(len(transformations.current), 'transformation')} approved, {transformations.pending} waiting.",

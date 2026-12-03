@@ -20,6 +20,7 @@ import ImpactPanel from "./ImpactPanel";
 import ImpactTab from "./ImpactTab";
 import LoadsSection from "./LoadsSection";
 import RulesSection from "./RulesSection";
+import SampleRecords from "./SampleRecords";
 import ScheduleSection from "./ScheduleSection";
 
 // One feed, in the order of the work (phase 4 plan, section 10): source and requirements, the latest file,
@@ -86,7 +87,10 @@ function MappingRow({ column, canMap, busy, onPropose, onDecide, devUser, feedId
 
   return (
     <Table.Tr data-testid="mapping-row" data-column={column.name}>
-      <Table.Td><code>{column.name}</code></Table.Td>
+      <Table.Td>
+        <code>{column.name}</code>
+        {(column.mapped_to || column.pending) && <SampleRecords feedId={feedId} column={column.name} devUser={devUser} />}
+      </Table.Td>
       <Table.Td>{column.type ?? <span className="muted">unknown</span>}</Table.Td>
       <Table.Td>{column.source_says ?? <span className="muted">not declared</span>}</Table.Td>
       <Table.Td>
@@ -665,13 +669,17 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
                 {name(page.product.owner_id)}, created {formatWhen(page.product.created_at)}.
               </Text>
             )}
-            {page.not_loaded && (page.not_loaded.ignored.length > 0 || page.not_loaded.waiting_for_glossary.length > 0) && (
+            {page.not_loaded && (page.not_loaded.ignored.length > 0 || page.not_loaded.waiting_for_glossary.length > 0
+              || (page.not_loaded.on_hold ?? []).length > 0) && (
               <div data-testid="not-loaded" style={{ marginTop: 8 }}>
                 {page.not_loaded.ignored.length > 0 && (
                   <Text size="sm">Left out, not loaded: {page.not_loaded.ignored.map((c) => <code key={c}>{c} </code>)}</Text>)}
                 {page.not_loaded.waiting_for_glossary.length > 0 && (
                   <Text size="sm">Waiting for glossary (not loaded yet):{" "}
                     {page.not_loaded.waiting_for_glossary.map((c) => <code key={c}>{c} </code>)}</Text>)}
+                {(page.not_loaded.on_hold ?? []).length > 0 && (
+                  <Text size="sm">On hold: not loaded, decision pending:{" "}
+                    {page.not_loaded.on_hold?.map((c) => <code key={c}>{c} </code>)}</Text>)}
               </div>
             )}
             {page.parked_columns.length > 0 && (

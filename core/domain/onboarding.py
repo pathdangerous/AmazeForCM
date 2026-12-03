@@ -35,7 +35,8 @@ EventName = Literal["entered", "agent_queued", "agent_started", "agent_done", "a
                     # ran in chain mode still has them in its append-only history
                     "chain_started", "chain_done", "chain_stopped", "draft_stale",
                     "glossary_requested",  # 0040 (7.22): a person pressed Request glossary element for a column
-                    "overlap_choice"]  # 0041 (7.23): a person's answer to "this data may already exist", at Create the feed
+                    "overlap_choice",  # 0041 (7.23): a person's answer to "this data may already exist", at Create the feed
+                    "column_held"]  # 0046 (7.30): a person pressed Hold (decide later) for a cannot-map column
 EVENT_NAMES: tuple[str, ...] = get_args(EventName)
 
 # onboarding_sessions.run_mode (0032) is no longer read or written (phase 7.22); the column and its check stay, unused
@@ -252,7 +253,7 @@ class StepInputs(BaseModel):
     completion: dict[str, Any] | None = None  # go-live (T2): the completion report, as plain data
 
 
-CannotMapState = Literal["undecided", "ignored", "requested"]
+CannotMapState = Literal["undecided", "ignored", "requested", "held"]
 CANNOT_MAP_REASONS = ("no_candidate", "type_does_not_fit", "every_candidate_rejected")
 
 
@@ -296,7 +297,7 @@ class CannotMapDecided(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    action: Literal["ignore", "request"]
+    action: Literal["ignore", "request", "hold"]
     columns: list[str]
     proposals: list[Proposal]  # ignore: the manual items made; request: none
     workspace: Workspace

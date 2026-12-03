@@ -209,6 +209,8 @@ def test_a_waived_row_is_its_own_state_and_is_not_counted_as_failing(world):
     assert [(r.row, r.passes, r.waived) for r in shown.rows[:3]] == [(1, False, True), (2, False, True), (3, True, False)]
     assert (shown.counts.rows, shown.counts.failing, shown.counts.waived) == (10, 0, 2)
     assert load_rows(world.session, plan, failing_only=True, page=1, size=50).rows == []
+    spread = load_rows(world.session, plan, failing_only=False, page=1, size=50, column="volume").distribution
+    assert spread.values == [] and spread.others == 0  # 7.30: waived rows do not fail
 
 
 def test_an_approved_rule_with_no_load_is_no_file(world):
@@ -298,3 +300,49 @@ async def test_no_connection_is_held_while_the_rule_runs_in_the_sandbox(own_sche
     assert response.json()["counts"]["failing"] == 2, response.text
     assert seen["get"] and seen["run_rule"]
     assert set(seen["get"]) == {0} and set(seen["run_rule"]) == {0}
+
+
+# ---------------------------------------------------------------- phase 7.30, T6: the failing values and their row counts
+
+
+def counted(shown) -> list[tuple]:
+    return [(v.value, v.rows) for v in shown.distribution.values]
+
+
+def test_a_draft_rule_counts_the_failing_values_by_count_then_value_whatever_the_page(world):
+    amounts = [300000, 200000, 900000, 200000, 900000, 1000000, 1000]
+    fetch(world, "instr_id,trade_date,traded_qty\n" + "".join(f"syn-{n},2026-11-02,{v}\n" for n, v in enumerate(amounts)))
+    shown = draft(world, pending_rule(world, "volume_draft", OVER, ["volume"]), size=1)
+    assert shown.distribution.column == "volume" and shown.distribution.others == 0
+    # two values twice (by value, as numbers), then the singles (by value: 300000 before 1000000)
+    assert counted(shown) == [("200000", 2), ("900000", 2), ("300000", 1), ("1000000", 1)]
+
+
+def test_only_twenty_values_are_listed_and_the_other_rows_are_one_count(world):
+    rows = "".join(f"syn-{n},2026-11-02,{200000 + n}\n" for n in range(23))
+    fetch(world, "instr_id,trade_date,traded_qty\n" + rows + "syn-x,2026-11-02,200022\n")
+    shown = draft(world, pending_rule(world, "volume_draft", OVER, ["volume"]))
+    assert len(shown.distribution.values) == 20 and counted(shown)[0] == ("200022", 2)
+    assert shown.distribution.others == 3
+
+
+def test_a_column_may_be_asked_for_and_a_rule_with_no_element_column_has_none_without_it(world):
+    fetch(world, volume_csv(10, 3))
+    proposal = pending_rule(world, "own_sql", OVER, [])
+    assert draft(world, proposal).distribution is None
+    asked = draft(world, proposal, column="price_date")
+    assert asked.distribution.column == "price_date" and counted(asked) == [("2026-11-02", 3)]
+    assert draft(world, proposal, column="no_such_column").distribution is None
+
+
+def test_an_approved_rule_counts_the_flagged_rows_of_the_load_and_not_the_waived(world):
+    [rule] = RuleRepository(world.session).current_for_feed(world.feed_id)
+    a_loaded_load(world, [record(1, 200000, [VOLUME_RULE]), record(2, 300000, [VOLUME_RULE]), record(3, 300000, [VOLUME_RULE]),
+                          record(4, 300000), record(5, 90000, [VOLUME_RULE])])
+    plan = rule_rows_plan(world.session, rule.id)
+    assert load_rows(world.session, plan, failing_only=False, page=1, size=1).distribution is None  # no element column
+    shown = load_rows(world.session, plan, failing_only=False, page=1, size=1, column="volume")
+    assert shown.distribution.column == "volume"
+    assert counted(shown) == [("300000", 2), ("90000", 1), ("200000", 1)]
+    assert load_rows(world.session, plan, failing_only=False, page=1, size=1, column="instrument_id").distribution.column == (
+        "instrument_id")

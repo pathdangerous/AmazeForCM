@@ -1,4 +1,4 @@
-import { Button, Drawer, Text, VisuallyHidden } from "@mantine/core";
+import { Button, Drawer, NativeSelect, Text, VisuallyHidden } from "@mantine/core";
 import { useEffect, useState } from "react";
 import ElementLink from "../../../ui-shared/ElementLink";
 import { describeError, getRuleRows, type RuleRowsAnswer, type RuleRowsShown } from "../api";
@@ -73,19 +73,36 @@ function Rows({ shown, devUser }: { shown: RuleRowsShown; devUser: string }) {
   );
 }
 
+// Phase 7.30: the failing rows' values of one column with their row counts, above the rows.
+function Distribution({ spread }: { spread: NonNullable<RuleRowsShown["distribution"]> }) {
+  if (spread.values.length === 0) return null;
+  return (
+    <table className="amz-grid" aria-label={`Failing values of ${spread.column}`} style={{ marginBottom: 12, width: "auto" }}>
+      <thead><tr><th scope="col">Value</th><th scope="col">Rows</th></tr></thead>
+      <tbody>
+        {spread.values.map((v) => (
+          <tr key={v.value ?? ""}><td>{v.value === null || v.value === "" ? "(empty)" : v.value}</td><td>{v.rows}</td></tr>
+        ))}
+        {spread.others > 0 && <tr><td>others</td><td>{spread.others}</td></tr>}
+      </tbody>
+    </table>
+  );
+}
+
 function Panel({ ruleId, devUser }: { ruleId: string; devUser: string }) {
   const [failingOnly, setFailingOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [column, setColumn] = useState(""); // chosen only for a rule with no element column of its own
   const [answer, setAnswer] = useState<RuleRowsAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
-    getRuleRows(ruleId, failingOnly, page, devUser)
+    getRuleRows(ruleId, failingOnly, page, devUser, column)
       .then((a) => { if (current) { setAnswer(a); setError(null); } })
       .catch((err: unknown) => { if (current) setError(describeError(err)); });
     return () => { current = false; };
-  }, [ruleId, failingOnly, page, devUser]);
+  }, [ruleId, failingOnly, page, devUser, column]);
 
   if (error) return <Text role="alert" c="red">{error}</Text>;
   if (!answer) return <Text role="status">Loading the rows…</Text>;
@@ -110,6 +127,12 @@ function Panel({ ruleId, devUser }: { ruleId: string; devUser: string }) {
         <input type="checkbox" checked={failingOnly} onChange={(e) => { setFailingOnly(e.currentTarget.checked); setPage(1); }} />
         Show failing rows only
       </label>
+      {counts.failing > 0 && (!answer.distribution || column !== "") && (
+        <NativeSelect label="Count failing values of" size="xs" w={260} mb="xs" value={column}
+                      data={[{ value: "", label: "Choose a column" }, ...answer.columns.map((c) => c.key)]}
+                      onChange={(e) => setColumn(e.currentTarget.value)} />
+      )}
+      {answer.distribution && <Distribution spread={answer.distribution} />}
       {answer.rows.length === 0 ? <Text>No rows to show.</Text> : <Rows shown={answer} devUser={devUser} />}
       <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
         <Button size="xs" variant="default" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</Button>

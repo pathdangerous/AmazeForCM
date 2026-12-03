@@ -126,6 +126,7 @@ def test_each_missing_delivery_tells_the_owner_once(db_session):
     assert [a.outcome for a in first] == ["late_alert"] * 4  # the 10th, 11th, 12th and 13th
     assert [s["recipient"] for s in notifier.sent] == ["dev-data-owner"] * 4
     assert all(s["subject"] == "Delivery missing: syn_alerts" and s["link"] == f"#/feed/{feed}" for s in notifier.sent)
+    assert all("(60 minutes wait period have ended)" in s["body"] and "grace" not in s["body"] for s in notifier.sent)
     stored = db_session.scalars(select(DeliveryAlertRow.due_at).where(DeliveryAlertRow.feed_id == feed)).all()
     assert sorted(stored) == [at(10, 7), at(11, 7), at(12, 7), at(13, 7)]
     again = record_missing_alerts(db_session, feed_id=feed, notifier=notifier, now=at(13, 15, 0))

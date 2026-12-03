@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { inspected, Reply, renderWithTheme, stubFetch, UPLOAD_ID, UPLOAD_PATH, USERS } from "../test/fixtures";
+import { STEP_LABELS } from "./Stepper";
 import UploadView, { feedNameFromFilename } from "./UploadView";
 
 const TEAM = USERS[0];
@@ -253,4 +254,12 @@ test("loading shows the reading message", async () => {
   fireEvent.click(screen.getByTestId("upload-send"));
   expect(screen.getByText("Reading the file…")).toBeTruthy();
   await screen.findByTestId("upload-summary");
+});
+
+test("7.30: the onboarding step, the title and the button say Onboard", () => {
+  stubFetch({});
+  renderWithTheme(<UploadView me={TEAM} onUploaded={vi.fn()} />);
+  expect(STEP_LABELS.upload).toBe("Onboard");
+  expect(screen.getByRole("heading", { name: "Onboard a file" })).toBeTruthy();
+  expect(screen.getByTestId("upload-send").textContent).toBe("Onboard");
 });

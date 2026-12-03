@@ -233,6 +233,7 @@ class FeedPage(BaseModel):
     pending_glossary: list[PendingGlossary] = []
     stored_file_waiting: bool = False  # set by the API after the page is read (a file in the drop folder newer than the last fetch)
     exception_waits: list[ExceptionWait] = []
+    pending_holds: list[str] = []  # 7.30: columns on hold, a decision still to make
     open_defects_by_assignee: dict[str, int] = {}
 
 
@@ -539,7 +540,7 @@ def feed_page(session: Session, feed: Feed, catalogue: SourceCatalogue) -> FeedP
         rules=_rules_on_page(session, feed), go_live=_go_live_on_page(session, feed, date.today()),
         loads=[load_on_page(session, load) for load in LoadRepository(session).list_for_feed(feed.id)[:LOADS_ON_PAGE]],
         product=ProductRepository(session).for_feed(feed.id), parked_columns=parked_columns(session, feed.id),
-        not_loaded=columns_not_loaded(session, feed.id),
+        not_loaded=(not_loaded := columns_not_loaded(session, feed.id)), pending_holds=not_loaded.on_hold,
         coverage_titles={c.requirement_id: requirements.get(c.requirement_id).title
                          for c in (latest.coverage if latest else [])},
         issues=latest.issues if latest else [], transformations=_transformations_on_page(session, feed),

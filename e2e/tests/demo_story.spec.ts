@@ -134,12 +134,12 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   // The grant is an append-only event, recorded through the repository like the history above.
   expect(execFileSync(PYTHON, ["-m", "e2e.demo_consumer", FEED_CODE], { cwd: REPO, encoding: "utf-8" })).toContain("granted dev-requester");
 
-  // 7.21: the Deliveries tab of the feed, answered at Create the feed as "Recurring, business days, 07:00, 60 min grace".
+  // 7.21: the Deliveries tab of the feed, answered at Create the feed as "Recurring, business days, 07:00, 60 min wait period".
   // The files came at 07:20 (on time), one weekday nothing came (missing), two came at 10:30 (late), and the weekend files
   // are "unexpected": nothing is due on a weekend.
   await page.getByTestId("feed-tab-deliveries").click();
   const deliveries = page.getByTestId("deliveries-tab");
-  await expect(deliveries.getByTestId("dlv-schedule")).toHaveText("Recurring, on business days at 07:00 UTC, 60 min grace",
+  await expect(deliveries.getByTestId("dlv-schedule")).toHaveText("Recurring, on business days at 07:00 UTC, 60 min wait period",
                                                                   { timeout: 30_000 });
   // Today's own first load (made when the story runs) may also be late or unexpected, so the seeded days are found by their words.
   // The seeded missing day is one; today's own slot is a second one when the story runs after 19:00 UTC on a weekday: a load

@@ -58,7 +58,7 @@ test("the headline figures are the figures the API computed", async () => {
   expect(screen.getByTestId("dlv-mean-late").textContent).toContain("30 min");
   expect(screen.getByTestId("dlv-streak").textContent).toContain("2");
   expect(screen.getByTestId("dlv-next").textContent).toContain("2026-11-16 07:00 UTC");
-  expect(screen.getByTestId("dlv-schedule").textContent).toBe("Recurring, on business days at 07:00 UTC, 60 min grace");
+  expect(screen.getByTestId("dlv-schedule").textContent).toBe("Recurring, on business days at 07:00 UTC, 60 min wait period");
 });
 
 test("the calendar has one cell per expected delivery, each with its status in words as well as a colour", async () => {

@@ -381,6 +381,20 @@ Request access stays for products the user cannot see. T6 demo story, `docs/demo
 - **Done when:** `pytest -q -n 6`, both UI suites and all three Playwright stories pass; `docs/demo.md` covers 7.27.
   Push `phase-7.27`; do not merge. Run `alembic upgrade head` on dev and on Replit (migration 0045).
 
+## Phase 7.30 — Demo feedback: wording, sample records, hold a column, rule value counts
+
+Plan: `docs/plans/phase-7.30.md`. Branch `phase-7.30` from `main` `29046e8`. **No model call is added.** T1 the onboarding step
+`upload` is labelled "Onboard" (keys, routes and test ids unchanged). T2 "wait period" replaces "grace" in every label and
+notification body (columns and API fields unchanged). T3 a mapping shows 2 random sample records from the feed's latest stored
+file (read only; values go to the person only). T4 a cannot-map column can be held (not loaded, blocks nothing, stewards told
+once, Ignore or Request later). T5 an unmappable `ABC` column in the SYN_Bond_Reference demo workbooks (**waits for a decision**,
+see the plan). T6 a failing rule's values and row counts above its rows.
+
+- Out of scope: renaming the step key, routes or menu; any change to lateness or alert timing; what any agent sees; sample records
+  on other steps; expiry or reminders for holds; other workbooks; charts; distributions for passing rows.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story and the
+  screens run pass. Do not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

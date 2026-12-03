@@ -44,13 +44,13 @@ export function valueOf(s: FeedScheduleT | null | undefined): ScheduleValue {
   };
 }
 
-// One line, as the pages write it ("Recurring, on business days at 07:00 UTC, 60 min grace").
+// One line, as the pages write it ("Recurring, on business days at 07:00 UTC, 60 min wait period").
 export function describeSchedule(s: ScheduleBody): string {
   if (s.kind === "one_time") return "One-time load";
   const when = { daily: "every day", business_days: "on business days", weekly: `every ${WEEKDAYS[s.weekday ?? 0]}`,
                  monthly: s.day_of_month === "last" ? "on the last day of the month" : `on day ${s.day_of_month} of the month`,
                }[s.frequency ?? "daily"];
-  return `Recurring, ${when} at ${(s.expected_time ?? "").slice(0, 5)} ${s.timezone}, ${s.grace_minutes} min grace`;
+  return `Recurring, ${when} at ${(s.expected_time ?? "").slice(0, 5)} ${s.timezone}, ${s.grace_minutes} min wait period`;
 }
 
 export default function ScheduleForm({ value, onChange, idPrefix = "schedule" }: {
@@ -90,7 +90,7 @@ export default function ScheduleForm({ value, onChange, idPrefix = "schedule" }:
           <TextInput label="Expected time" type="time" data-testid={`${idPrefix}-time`} value={value.time} w={130}
                      error={/^\d\d:\d\d/.test(value.time) ? undefined : "A time, like 07:00"}
                      onChange={(e) => set({ time: e.currentTarget.value })} />
-          <TextInput label="Grace (minutes)" type="number" min={0} max={1440} data-testid={`${idPrefix}-grace`} value={value.grace} w={130}
+          <TextInput label="Wait period (minutes)" type="number" min={0} max={1440} data-testid={`${idPrefix}-grace`} value={value.grace} w={130}
                      error={graceBad ? "0 to 1440" : undefined} onChange={(e) => set({ grace: e.currentTarget.value })} />
           <TextInput label="Time zone" data-testid={`${idPrefix}-timezone`} value={value.timezone} w={170}
                      error={value.timezone.trim() === "" ? "A zone, like UTC or Europe/London" : undefined}

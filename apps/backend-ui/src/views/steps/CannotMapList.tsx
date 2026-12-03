@@ -3,7 +3,7 @@ import { StatusChip } from "../../../../ui-shared/phase711";
 import type { CannotMapColumn } from "../../api";
 import type { ItemActions } from "./shared";
 
-// Phase 7.22: the columns no glossary element fits. A person chooses per column: Ignore (left out, not loaded) or Request
+// Phase 7.22: the columns no glossary element fits. A person chooses per column: Ignore (left out, not loaded), Hold (phase 7.30: not loaded, decided later) or Request
 // glossary element (the glossary owner decides it). The state is a word, never only a colour.
 const REASONS: Record<string, string> = {
   no_candidate: "No element is close enough to this column.",
@@ -16,6 +16,7 @@ const REQUEST_STATUS: Record<string, string> = {
 
 function stateWords(c: CannotMapColumn): string {
   if (c.state === "ignored") return "Ignored: left out, not loaded";
+  if (c.state === "held") return "On hold: not loaded, decision pending";
   if (c.state === "requested") return `Glossary element requested: ${REQUEST_STATUS[c.glossary_status ?? ""] ?? c.glossary_status ?? "asked"}`;
   return c.glossary_status === "rejected" ? "Undecided: the glossary owner's request was rejected" : "Undecided";
 }
@@ -48,7 +49,7 @@ export default function CannotMapList({ columns, actions }: { columns: CannotMap
             <code><strong>{c.column}</strong></code>
             <Text size="sm" c="dimmed" style={{ flex: 1 }}>{REASONS[c.reason] ?? c.reason}</Text>
             <span>{stateWords(c)}</span>
-            {c.state === "undecided" && can && (
+            {(c.state === "undecided" || c.state === "held") && can && (
               <>
                 {c.glossary_status !== "rejected" && (
                   <Button size="xs" variant="default" aria-label={`Request glossary element for ${c.column}`}
@@ -56,6 +57,10 @@ export default function CannotMapList({ columns, actions }: { columns: CannotMap
                 )}
                 <Button size="xs" variant="default" aria-label={`Ignore ${c.column}`}
                         onClick={() => actions.cannotMap?.("ignore", [c.column])}>Ignore</Button>
+                {c.state === "undecided" && (
+                  <Button size="xs" variant="default" aria-label={`Hold ${c.column}`}
+                          onClick={() => actions.cannotMap?.("hold", [c.column])}>Hold (decide later)</Button>
+                )}
               </>
             )}
           </li>

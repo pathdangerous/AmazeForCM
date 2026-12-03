@@ -73,7 +73,7 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
   if (!me || !me.roles.includes("backend_team")) {
     return (
       <section>
-        <Title order={2} mb="md">Upload a file</Title>
+        <Title order={2} mb="md">Onboard a file</Title>
         <div className="empty" data-testid="upload-role">Uploading needs the backend team role.</div>
       </section>
     );
@@ -156,7 +156,7 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
 
   return (
     <section>
-      <Title order={2} mb="md">Upload a file</Title>
+      <Title order={2} mb="md">Onboard a file</Title>
       <div className="toolbar">
         <div>
           <label htmlFor="upload-file">File to onboard</label>
@@ -167,7 +167,7 @@ export default function UploadView({ me, onUploaded }: { me: User | null; onUplo
             (measured on the development laptop). For larger tables, upload a CSV (100,000 rows read and profiled in about 3 s).
           </p>
         </div>
-        <Button data-testid="upload-send" disabled={!file || busy} onClick={send}>Upload</Button>
+        <Button data-testid="upload-send" disabled={!file || busy} onClick={send}>Onboard</Button>
       </div>
 
       {!file && !result && !busy && <div className="empty" data-testid="upload-empty">Choose a CSV, TSV, XLSX or PDF file.</div>}

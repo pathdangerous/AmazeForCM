@@ -85,3 +85,20 @@ test("no cannot-map columns, no list", () => {
   show([]);
   expect(screen.queryByTestId("cannot-map")).toBeNull();
 });
+
+test("7.30: Hold (decide later) sends that column", () => {
+  const actions = show();
+  fireEvent.click(screen.getByRole("button", { name: "Hold Coupon" }));
+  expect(actions.cannotMap).toHaveBeenCalledWith("hold", ["Coupon"]);
+  expect(screen.getByRole("button", { name: "Hold Coupon" }).textContent).toBe("Hold (decide later)");
+});
+
+test("7.30: a held column says so, and can still be requested or ignored but not held again", () => {
+  show([cannotMapColumn({ state: "held" })]);
+  const row = screen.getByTestId("cannot-map-Coupon");
+  expect(row.textContent).toContain("On hold: not loaded, decision pending");
+  expect(within(row).getByRole("button", { name: "Ignore Coupon" })).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Request glossary element for Coupon" })).toBeTruthy();
+  expect(within(row).queryByRole("button", { name: "Hold Coupon" })).toBeNull();
+  expect(screen.getByText("0 undecided")).toBeTruthy();
+});
