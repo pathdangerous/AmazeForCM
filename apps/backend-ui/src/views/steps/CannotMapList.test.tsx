@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ONBOARDING_STEPS } from "../../api";
-import { cannotMapColumn, itemActions, mappingItem, renderWithTheme, workspace } from "../../test/fixtures";
+import { cannotMapColumn, glossaryItem, itemActions, mappingItem, renderWithTheme, workspace } from "../../test/fixtures";
 import type { ItemActions } from "./shared";
-import MappingPanel from "./MappingPanel";
+import GlossaryPanel from "./GlossaryPanel"; // 7.31c: the choice is made at Glossary requests
 
 afterEach(() => {
   cleanup();
@@ -12,11 +12,34 @@ afterEach(() => {
 
 function show(cannotMap = [cannotMapColumn(), cannotMapColumn({ column: "Sector", reason: "type_does_not_fit" })],
               actions: ItemActions = itemActions({ cannotMap: vi.fn() })) {
-  const ws = workspace("mapping", "ready", { items: [mappingItem()], cannot_map: cannotMap, can_approve: false,
-                                              blocked_by: "2 columns cannot be mapped" });
-  renderWithTheme(<MappingPanel ws={ws} items={ws.items} actions={actions} />);
+  const ws = workspace("glossary", "ready", { items: [], cannot_map: cannotMap, can_approve: false,
+                                               blocked_by: "2 columns cannot be mapped" });
+  renderWithTheme(<GlossaryPanel ws={ws} items={ws.items} actions={actions} />);
   return actions;
 }
+
+test("7.31c: three buttons per undecided column", () => {
+  show();
+  for (const column of ["Coupon", "Sector"]) {
+    const row = screen.getByTestId(`cannot-map-${column}`);
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      ["Request glossary element", "Ignore", "Hold (decide later)"]);
+  }
+});
+
+test("7.31c: the mapping card renders under the approved element, in the column's own block", () => {
+  const element = glossaryItem({ status: "approved", pre_accepted: false });
+  const mapping = mappingItem({ column: "Coupon", pre_accepted: false, needs_decision: true, origin: "manual",
+    payload: { source_field: "Coupon", candidates: ["coupon_rate"], recommended: "coupon_rate", reason: "Requested." } });
+  const ws = workspace("glossary", "needs_decision", {
+    items: [mapping, element], cannot_map: [cannotMapColumn({ state: "requested", glossary_status: "approved" })] });
+  renderWithTheme(<GlossaryPanel ws={ws} items={ws.items} actions={itemActions()} />);
+  const block = screen.getByTestId("cannot-map-Coupon");
+  const cards = [element, mapping].map((i) => within(block).getByTestId(`item-${i.proposal_id}`));
+  expect(cards[0].compareDocumentPosition(cards[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(cards[1].textContent).toContain("coupon_rate");
+  for (const name of ["Approve", "Reject", "Edit"]) expect(within(cards[1]).getByRole("button", { name })).toBeTruthy();
+});
 
 test("the order of the steps is mapping, then the glossary requests", () => {
   expect(ONBOARDING_STEPS.slice(0, 4)).toEqual(["upload", "profile", "mapping", "glossary"]);

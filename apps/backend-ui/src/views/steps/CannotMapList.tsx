@@ -1,4 +1,5 @@
 import { Button, Text } from "@mantine/core";
+import type { ReactNode } from "react";
 import { StatusChip } from "../../../../ui-shared/phase711";
 import type { CannotMapColumn } from "../../api";
 import type { ItemActions } from "./shared";
@@ -21,7 +22,8 @@ function stateWords(c: CannotMapColumn): string {
   return c.glossary_status === "rejected" ? "Undecided: the glossary owner's request was rejected" : "Undecided";
 }
 
-export default function CannotMapList({ columns, actions }: { columns: CannotMapColumn[]; actions: ItemActions }) {
+export default function CannotMapList({ columns, actions, below }: {
+  columns: CannotMapColumn[]; actions: ItemActions; below?: (column: string) => ReactNode }) {
   if (columns.length === 0) return null;
   const undecided = columns.filter((c) => c.state === "undecided");
   const requestable = undecided.filter((c) => c.glossary_status !== "rejected");
@@ -63,6 +65,7 @@ export default function CannotMapList({ columns, actions }: { columns: CannotMap
                 )}
               </>
             )}
+            {below?.(c.column)}
           </li>
         ))}
       </ul>

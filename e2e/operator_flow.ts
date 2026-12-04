@@ -81,9 +81,10 @@ export async function walk(page: Page, shot: Shot = none, hooks: StepHooks = {})
       await settle(page);
     }
 
-    // 7.22: columns no glossary element fits. Ignore the first one (it is left out, not loaded) and Request a glossary
-    // element for every other one, so the Glossary requests step has them to approve. Approve & next waits until each has
-    // a choice. The buttons are hidden while a choice is being saved, so each wait is for them to come back.
+    // 7.31c: columns no glossary element fits are chosen on the Glossary requests step. Ignore the first one (it is left
+    // out, not loaded) and Request a glossary element for every other one; the step's agent drafts them and they are
+    // approved below, each element then its mapping. Approve & next waits until each column has a choice. The buttons are
+    // hidden while a choice is being saved, so each wait is for them to come back.
     const cannotMap = page.getByTestId("cannot-map");
     if (await cannotMap.isVisible()) {
       const buttons = cannotMap.getByRole("button", { name: /^(Ignore|Request) / });
@@ -98,13 +99,20 @@ export async function walk(page: Page, shot: Shot = none, hooks: StepHooks = {})
       const requestAll = cannotMap.getByRole("button", { name: "Request all undecided" });
       if (await requestAll.isVisible()) {
         await requestAll.click();
+        await expect(requestAll).toBeHidden({ timeout: 30_000 }); // the step's agent is now drafting
         await settle(page);
       }
       const one = cannotMap.getByRole("button", { name: /^Request glossary element for / });
       while ((await one.count()) > 0) {
+        const name = (await one.first().getAttribute("aria-label"))!;
         await one.first().click();
+        await expect(page.getByRole("button", { name, exact: true })).toBeHidden({ timeout: 30_000 });
         await settle(page);
         await buttons.first().waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+      }
+      if (hooks["step-glossary-drafted"] && !hooked.has("step-glossary-drafted")) {
+        hooked.add("step-glossary-drafted");
+        await hooks["step-glossary-drafted"](page);
       }
     }
 

@@ -4,7 +4,6 @@ import DataGrid, { type DataGridColumn } from "../../../../ui-shared/DataGrid";
 import { ConfidenceBar, StatusChip } from "../../../../ui-shared/phase711";
 import type { OnboardingItem } from "../../api";
 import ElementLink from "../../../../ui-shared/ElementLink";
-import CannotMapList from "./CannotMapList";
 import ItemCard, { type Choice } from "./ItemCard";
 import { asList, asText, type PanelProps } from "./shared";
 import SampleRecords from "../SampleRecords";
@@ -12,8 +11,10 @@ import SampleRecords from "../SampleRecords";
 // The mapping step (task 7.3b): per column the element chosen and its score; a tie offers its candidates in a select.
 export default function MappingPanel({ ws, items, actions, devUser = "" }: PanelProps) {
   const [needsOnly, setNeedsOnly] = useState(false);
-  const cannotMap = <CannotMapList columns={ws.cannot_map} actions={actions} />;
-  if (items.length === 0) return <>{cannotMap}{ws.cannot_map.length === 0 && <Text>No columns to map.</Text>}</>;
+  const n = ws.cannot_map.length; // 7.31c: they are chosen and decided at Glossary requests
+  const cannotMap = n === 0 ? null
+    : <Text mb="sm">{n === 1 ? "1 column with no glossary match goes" : `${n} columns with no glossary match go`} to Glossary requests.</Text>;
+  if (items.length === 0) return cannotMap ?? <Text>No columns to map.</Text>;
   const shown = needsOnly ? items.filter((item) => item.status === "pending" && item.needs_decision) : items;
   const columns: DataGridColumn<OnboardingItem>[] = [
     { key: "column", label: "Source column", value: (item) => item.column ?? item.kind, render: (item) => <><code><strong>{item.column ?? item.kind}</strong></code>

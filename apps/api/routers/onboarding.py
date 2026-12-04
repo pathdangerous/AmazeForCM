@@ -288,19 +288,21 @@ class CannotMapBody(BaseModel):
 
 
 @router.post("/{session_id}/cannot-map", response_model=CannotMapDecided,
-             responses={409: {"description": "a column is not an undecided cannot-map column of the mapping step, or "
+             responses={409: {"description": "a column is not an undecided cannot-map column of this onboarding, or "
                                              "the builder is busy with this feed's run"}})
 def cannot_map(session_id: UUID, body: CannotMapBody, session: DbSession, user: Operator, settings: AppSettings,
-               identity: IdentityPort, notifier: RequestNotifier, glossary_kick: GlossaryKick) -> CannotMapDecided:
+               identity: IdentityPort, notifier: RequestNotifier, glossary_kick: GlossaryKick,
+               kick: Kick) -> CannotMapDecided:
     """Phase 7.22: Ignore (the excluded mapping, one manual item each) or Request glossary element (one glossary run
-    for these columns only; the glossary worker is woken after the commit) for columns no glossary element fits.
+    for these columns only) for columns no glossary element fits. After the commit a worker is woken: the onboarding's on
+    the Glossary requests step (its job drafts, 7.31c), else the glossary worker.
     Phase 7.30: Hold (decide later), which tells the data stewards once."""
     decided = in_transaction(session, lambda: decide_cannot_map(
         session, session_id=session_id, action=body.action, columns=list(body.columns), user=user, settings=settings,
         notifier=notifier,
         stewards=[u.id for u in identity.list_users() if "data_steward" in u.roles]))
     if body.action == "request":
-        glossary_kick()
+        (kick if decided.workspace.current_step == "glossary" else glossary_kick)()
     return decided
 
 

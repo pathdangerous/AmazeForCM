@@ -367,6 +367,13 @@ def _step_items(session: Session, sess: OnboardingSession, step: str) -> list[On
                 raws[raw] = e.detail.get("confidence", {}).get(raw)
         elif e.event == "item_added" and e.proposal_id is not None:  # T7: what people added sits beside them
             raws.setdefault(str(e.proposal_id), None)
+    if step == "glossary":  # 7.31c: a requested column's mapping shows here, wherever its element was approved
+        asked = {c for run in GlossaryRunRepository(session).list_for_feed(sess.feed_id)
+                 if run.reason == "column_requested" for c in run.columns}
+        for p in proposals.list_for_feed(sess.feed_id, "mapping"):
+            if (p.origin == "manual" and p.status != "superseded" and not p.payload.get("excluded")
+                    and p.payload["source_field"] in asked):
+                raws.setdefault(str(p.id), None)
     seen: set[UUID] = set()
     for raw, confidence in raws.items():
         chain = _chain(session, raw)
@@ -901,8 +908,8 @@ def show_requested_mapping(session: Session, *, session_id: UUID, result: Any, u
 
 
 def _undecided_columns(session: Session, sess: OnboardingSession, step: str) -> list[str]:
-    """The mapping step's cannot-map columns nobody has chosen Ignore or Request for (phase 7.22)."""
-    return [c.column for c in cannot_map_of(session, sess) if c.state == "undecided"] if step == "mapping" else []
+    """The cannot-map columns nobody has chosen for: they block the Glossary requests step (7.31c), not Mapping."""
+    return [c.column for c in cannot_map_of(session, sess) if c.state == "undecided"] if step == "glossary" else []
 
 
 def _cannot_map_message(columns: list[str]) -> str:
@@ -914,25 +921,31 @@ def _cannot_map_message(columns: list[str]) -> str:
 def decide_cannot_map(session: Session, *, session_id: UUID, action: str, columns: list[str], user: User,
                       settings: Settings | None = None, notifier: Notifier | None = None,
                       stewards: Sequence[str] = ()) -> CannotMapDecided:
-    """A person's choice for cannot-map columns of the mapping step (phase 7.22, plan D3 and D4).
+    """A person's choice for cannot-map columns, on the Glossary requests step (7.31c) or on Mapping (7.22, D3 and D4).
+    A Request on Glossary requests queues the step's own job, so the draft arrives as an item of the step.
     `ignore`: the existing excluded mapping, one manual proposal per column (author the person, no model call), approved
     with the step like any item; the column is not loaded.
     `request`: one glossary run for those columns only (reason `column_requested`, requested by the person, no model call
     here: the builder runs in the background or in the Glossary requests step) and the event `glossary_requested`.
     `hold` (phase 7.30): the event `column_held` only; the column is not loaded and blocks nothing, and each data steward
     is told once per column. Ignore or Request is still allowed on a held column.
-    NotACannotMapColumn (409): a column that is not an undecided (for Ignore and Request: or held) cannot-map column of this onboarding's mapping step (or a
+    NotACannotMapColumn (409): a column that is not an undecided (for Ignore and Request: or held) cannot-map column of this onboarding (or a
     request the glossary owner rejected, which can only be Ignored); StepNotReady (409): the builder is working on this
     feed's run, ask again in a moment; StepNotEnterable, NotAnApprover from the step it goes through."""
     if action not in ("ignore", "request", "hold"):
         raise ValueError(f"{action!r} is not a choice for a cannot-map column")
-    sess, _ = _step_for_adding(session, session_id, "mapping")
+    sess = _locked(session, session_id)
+    step = sess.current_step
+    if sess.status == "done" or step not in ("mapping", "glossary"):
+        raise StepNotEnterable(f"A column is chosen for at mapping or glossary; this onboarding is on {step}")
+    if sess.step_states[step] not in ("ready", "needs_decision"):
+        raise StepNotReady(f"{step} is {sess.step_states[step]}: choose once the step has its answer")
     wanted = list(dict.fromkeys(columns))
     states = ("undecided",) if action == "hold" else ("undecided", "held")
     undecided = {c.column: c for c in cannot_map_of(session, sess) if c.state in states}
     unknown = [c for c in wanted if c not in undecided or (action == "request" and undecided[c].glossary_status)]
     if not wanted or unknown:
-        raise NotACannotMapColumn("Not an undecided cannot-map column of the mapping step (a request the owner rejected "
+        raise NotACannotMapColumn("Not an undecided cannot-map column of this onboarding (a request the owner rejected "
                                   "can only be ignored): " + (", ".join(unknown) or "no column named"))
     if action == "hold":
         sessions = OnboardingRepository(session)
@@ -946,16 +959,21 @@ def decide_cannot_map(session: Session, *, session_id: UUID, action: str, column
         return CannotMapDecided(action="hold", columns=wanted, proposals=[],
                                 workspace=workspace(session, session_id=session_id, settings=settings))
     if action == "ignore":
-        made = [add_item(session, session_id=session_id, user=user, item=ManualMapping(
+        made = [_add_manual(session, sess, step, ManualMapping(
             kind="mapping", source_field=column, excluded=True,
-            reason="Ignored: no glossary element fits this column.")) for column in wanted]
+            reason="Ignored: no glossary element fits this column."), user=user) for column in wanted]
         return CannotMapDecided(action="ignore", columns=wanted, proposals=made,
                                 workspace=workspace(session, session_id=session_id, settings=settings))
     run, _ = queue_run(session, feed_id=sess.feed_id, reason="column_requested", requested_by=user.id, columns=wanted)
     if not set(wanted) <= set(run.columns):  # the active run is running: its columns are fixed
         raise StepNotReady("The glossary builder is working on this feed's run; ask for these columns again in a moment")
-    OnboardingRepository(session).add_event(session_id, step="mapping", event="glossary_requested", actor=user.id,
-                                            detail={"columns": wanted, "run_id": str(run.id)})
+    sessions = OnboardingRepository(session)
+    sessions.add_event(session_id, step="mapping", event="glossary_requested", actor=user.id,
+                       detail={"columns": wanted, "run_id": str(run.id)})
+    if step == "glossary":  # no new `entered` event: what the step already lists stays listed
+        sessions.set_step_state(session_id, step, "agent_working")
+        OnboardingJobRepository(session).queue(session_id=session_id, step=step)
+        sessions.add_event(session_id, step=step, event="agent_queued", actor=user.id)
     return CannotMapDecided(action="request", columns=wanted, proposals=[], run_id=run.id,
                             workspace=workspace(session, session_id=session_id, settings=settings))
 
@@ -1106,9 +1124,9 @@ def edit_item(session: Session, *, session_id: UUID, proposal_id: UUID, payload:
 
 
 def _item_step(session: Session, sess: OnboardingSession, proposal: Proposal) -> str:
-    """The step whose item this is: the current step's. StepNotEnterable otherwise."""
-    step = STEP_OF_KIND.get(proposal.kind)
-    if proposal.feed_id != sess.feed_id or step is None or step != sess.current_step \
+    """The current step, when it lists this item (Glossary requests lists mappings too). StepNotEnterable otherwise."""
+    step = sess.current_step
+    if proposal.feed_id != sess.feed_id or step not in STEP_KINDS \
             or proposal.id not in {i.proposal_id for i in _step_items(session, sess, step)}:
         raise StepNotEnterable(f"Proposal {proposal.id} is not an item of {sess.current_step}, the step this "
                                "onboarding is on")
@@ -1269,6 +1287,12 @@ def add_item(session: Session, *, session_id: UUID, item, user: User,
     StepNotEnterable, StepNotReady, ItemAlreadyPending, ColumnAlreadyMapped, SourceFieldNotMapped, ManualItemRefused,
     ManualRuleRefused (from checked_rule_payload), NotAnApprover."""
     sess, step = _step_for_adding(session, session_id, item.kind)
+    return _add_manual(session, sess, step, item, user=user, rule_payload=rule_payload)
+
+
+def _add_manual(session: Session, sess: OnboardingSession, step: str, item, *, user: User,
+                rule_payload: dict[str, Any] | None = None) -> Proposal:
+    session_id = sess.id
     sessions, proposals = OnboardingRepository(session), ProposalRepository(session)
     if isinstance(item, ManualNote):
         return _add_note(session, sess, step, item, user)

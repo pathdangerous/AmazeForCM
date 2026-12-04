@@ -409,6 +409,17 @@ Monitoring's running long and open-breach reasons. T5 the demo path.
 - **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
   story and the screens run pass. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0047).
 
+## Phase 7.31c — Unmapped columns are handled at Glossary requests
+
+Plan: `docs/plans/phase-7.31c.md`. Branch `phase-7.31c` from `main` `5086003`. **No model call is added and no migration.** T1 the
+Mapping step shows and decides only matched columns. T2 the choice (Request, Ignore, Hold) moves to the Glossary requests step,
+which cannot complete while a column is undecided. T3 the element and then the column's mapping are decided in that step.
+T4 the stories and the demo script follow the new path.
+
+- Out of scope: how matched columns are proposed or decided, who approves, the main Glossary page.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass. One commit. Do not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

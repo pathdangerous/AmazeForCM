@@ -3,7 +3,7 @@
 - The order is Profile, Mapping, Glossary requests, Transformations, Rules, Go-live, First load, Product ready.
 - Registering the feed in the onboarding queues no glossary run; the mapping step maps to the existing glossary only.
 - A column no element fits is a "cannot map" column (not a proposal, not a send-back to the glossary): a person chooses
-  Ignore for it, and Approve & next waits until every such column is decided.
+  Ignore for it, and the Glossary requests step waits until every such column is decided (7.31c).
 - Ignore is the existing excluded mapping: a manual proposal the steward approves; the column is not loaded.
 """
 
@@ -52,7 +52,8 @@ def test_registering_in_the_onboarding_queues_no_glossary_run_and_the_mapping_st
     assert runs(db_session, w.feed_id) == 0, "no glossary run at registration, none sent back by the mapping step"
 
 
-def test_a_column_no_element_fits_is_a_cannot_map_item_and_blocks_approve_until_decided(db_session, glossary, tmp_path):
+def test_a_column_no_element_fits_is_a_cannot_map_item_and_blocks_glossary_requests_until_decided(db_session, glossary,
+                                                                                                  tmp_path):
     w = at_mapping(db_session, tmp_path)
     ws = view(w)
     assert ws.cannot_map, "the demo file has columns the seed glossary has no element for"
@@ -60,7 +61,9 @@ def test_a_column_no_element_fits_is_a_cannot_map_item_and_blocks_approve_until_
     assert {c.reason for c in ws.cannot_map} <= {"no_candidate", "type_does_not_fit", "every_candidate_rejected"}
     assert [e.detail["cannot_map"] for e in events(w, "agent_done", "mapping")][-1] == {
         c.column: c.reason for c in ws.cannot_map}, "the outcome is recorded in the event"
-    settle_mapping_items(w)  # only the columns nobody chose for are left in the way
+    settle_mapping_items(w)
+    approve(w)  # 7.31c: Mapping does not wait for these columns
+    work(w)
     ws = view(w)
     assert not ws.can_approve and "cannot be mapped" in (ws.blocked_by or "")
     with pytest.raises(DecisionNeeded):

@@ -222,7 +222,8 @@ def test_an_approval_through_the_item_route_shows_the_mapping_proposal_it_made_i
     [element] = requested_proposals(db_session, w.feed_id, "pending")
     done = decide_element(db_session, proposal_id=element.id, user=OPERATOR, decision="approved", choice=None, note=None,
                           notifier=InAppNotifier(db_session), stewards=[])
-    assert column not in {i.column for i in view(w).items if i.kind == "mapping"}, "not in the step yet"
+    # 7.31c: listed already, with no event (the element may be approved from the Glossary page)
+    assert [i.column for i in view(w).items if i.kind == "mapping"] == [column]
 
     show_requested_mapping(db_session, session_id=w.session_id, result=done, user=OPERATOR)
 

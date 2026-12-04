@@ -302,6 +302,13 @@ Order of precedence when they disagree:
   and "wait period"; step keys and fields (`upload`, `grace_minutes`) are unchanged. `scripts/make_demo_data.py` builds the demo
   workbooks; `tests/test_demo_data_scores.py` pins the trust scores 99.2 / 88.6 / 98.8 / 86.6, and bond v2 reaches 86.6 only with
   the hand-added `lot_size_in_whole_lots` rule. Never work around these checks.
+- Phase 7.31c (`docs/plans/phase-7.31c.md`, **no migration, no model call added**): a column with no glossary match is handled
+  in the onboarding's **Glossary requests** step only (this supersedes where 7.22 and 7.30 say the mapping step). Mapping shows
+  the matched columns and one line counting the others, and no longer waits for them. Glossary requests lists them (Request,
+  Ignore, Hold) and cannot complete while one is undecided. `POST /onboardings/{id}/cannot-map` is accepted on `glossary` and
+  `mapping`. A Request made on `glossary` queues the step's own job with **no new `entered` event** (earlier items stay listed)
+  and wakes the onboarding worker. The step also lists every manual mapping proposal of a requested column, however its element
+  was approved; it can be approved, edited or rejected there, by the same roles. Never work around these checks.
 - Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
   model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
   (columns, filters, sort; **no SQL anywhere in its schema**) and `to_proposals()` normalises it (an unknown column, an operator the

@@ -23,17 +23,22 @@ async function reject(page: Page, card: ReturnType<Page["locator"]>, why: string
 }
 
 const hooks: StepHooks = {
-  // 7.22: mapping first. Columns no element fits are listed in words; the walk requests a glossary element for one and
-  // ignores the rest (operator_flow.ts), and Approve & next waits until each has a choice
+  // 7.31c: Mapping shows the matched columns only, with one line for the others
   "step-mapping": async (page) => {
+    await expect(page.getByText(/with no glossary match go(es)? to Glossary requests\./)).toBeVisible();
+    await expect(page.getByTestId("cannot-map")).toHaveCount(0);
+  },
+  // the Glossary requests step: columns no element fits are listed in words, and Approve & next waits until each has a
+  // choice. The walk ignores one and requests the rest (operator_flow.ts), so the later drift and exceptions have their
+  // columns mapped
+  "step-glossary": async (page) => {
     const list = page.getByTestId("cannot-map");
     await expect(list).toContainText("Cannot map: no glossary element fits");
     await expect(list).toContainText("Undecided");
     await expect(page.getByTestId("workspace-approve")).toBeDisabled();
   },
-  // the Glossary requests step: the builder drafted an element for each requested column and for no other (the walk
-  // ignores one column and requests the rest, so the later drift and exceptions have their columns mapped)
-  "step-glossary": async (page) => {
+  // the builder drafted an element for each requested column and for no other
+  "step-glossary-drafted": async (page) => {
     await expect(page.getByTestId("workspace-approve-confident")).toBeVisible();
     const items = page.locator('[data-testid^="item-"]:not([data-testid^="item-badge"]):not([data-testid="item-decider"])');
     await expect(items.first()).toBeVisible({ timeout: 60_000 });

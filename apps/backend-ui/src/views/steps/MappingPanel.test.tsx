@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { itemActions, mappingItem, renderWithTheme, tieItem, workspace } from "../../test/fixtures";
+import { cannotMapColumn, itemActions, mappingItem, renderWithTheme, tieItem, workspace } from "../../test/fixtures";
 import MappingPanel from "./MappingPanel";
 
 afterEach(() => {
@@ -58,4 +58,13 @@ test("a decided mapping shows its decision and no buttons", () => {
   show([mappingItem({ status: "rejected", pre_accepted: false })]);
   expect(screen.getByTestId("item-badge-status").textContent).toBe("rejected");
   expect(screen.queryAllByRole("button").length).toBe(0);
+});
+
+test("7.31c: cannot-map columns are one line pointing at Glossary requests, with no list and no choice", () => {
+  const ws = workspace("mapping", "ready", { items: [mappingItem()], cannot_map: [
+    cannotMapColumn(), cannotMapColumn({ column: "Sector" })] });
+  renderWithTheme(<MappingPanel ws={ws} items={ws.items} actions={itemActions({ cannotMap: vi.fn() })} />);
+  expect(screen.getByText("2 columns with no glossary match go to Glossary requests.")).toBeTruthy();
+  expect(screen.queryByTestId("cannot-map")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Ignore|Request|Hold/ })).toBeNull();
 });
