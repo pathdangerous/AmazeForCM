@@ -420,6 +420,15 @@ T4 the stories and the demo script follow the new path.
 - **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
   story and the screens run pass. One commit. Do not merge or push.
 
+## Phase 7.31d — Reset the demo to a fresh start
+
+Plan: `docs/plans/phase-7.31d.md`. Branch `phase-7.31d` from `main` `61a3521`. **No model call, no migration, no change to a
+guard or trigger.** `scripts/reset_demo.py` (wrappers `reset_demo.ps1`, `reset_demo.sh`), run with the app stopped, drops and
+rebuilds the app's schema, seeds the glossary and the demo products, and empties the blob, drop and pipeline folders.
+
+- Out of scope: a button in the app, deleting single glossary items, Azure storage.
+- **Done when:** `pytest -q -n 6` passes and the script has run once on the dev database. One commit. Do not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
