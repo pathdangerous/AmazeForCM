@@ -92,6 +92,25 @@ def test_a_root_outside_the_repository_is_refused_before_anything_is_dropped(use
     assert "REFUSED" in capsys.readouterr().err and untouched(engine, folders)
 
 
+def test_dropzone_root_at_the_core_folder_is_refused_and_nothing_is_dropped(used, monkeypatch, capsys):
+    engine, url = used
+    emptied: list[Path] = []
+    monkeypatch.setattr(reset_demo, "empty", emptied.append)  # never really empty core/, even if the check fails
+    monkeypatch.setenv("DROPZONE_ROOT", str(REPO_ROOT / "core"))
+    # the other two are good ones (conftest points the pipeline root outside the repository, which is refused by itself)
+    monkeypatch.setenv("LOCAL_BLOB_ROOT", str(REPO_ROOT / "data" / "blob"))
+    monkeypatch.setenv("PIPELINE_REPO_ROOT", str(REPO_ROOT / "data" / "pipeline-repo"))
+    roots = reset_demo.target()[1]  # the roots as the script reads them; the database is the scratch schema
+    assert REPO_ROOT / "core" in roots
+    arm(monkeypatch, url, roots, a_test_database_is_fine=True)
+    assert reset_demo.main(["--yes"]) == 1
+    assert "REFUSED" in capsys.readouterr().err and feeds(engine) == 1 and emptied == []
+
+
+def test_the_data_folder_itself_is_allowed():
+    reset_demo.check_root(REPO_ROOT / "data")
+
+
 def test_a_reset_leaves_the_seed_glossary_the_demo_products_and_empty_folders(used, folders, monkeypatch, capsys):
     engine, url = used
     arm(monkeypatch, url, folders, a_test_database_is_fine=True)

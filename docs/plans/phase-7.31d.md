@@ -17,8 +17,8 @@ commands (they are not data).
 3. `DEMO_RESET=yes` is read from the process environment only, never `.env`, so a file cannot arm the reset.
 4. Tests run on a scratch schema of `amaze_test`, which the name guard refuses: the full-reset tests call `reset()`, or
    `main()` with the name check replaced. The refusal tests use the real check.
-5. A root must be strictly inside the repository: the repository folder itself is refused too, as is anything in `.git`.
-   A root inside the repository that holds code is not detected (not asked).
+5. Each root must resolve to `data/` of the repository or a folder under it (follow-up). Anything else is refused before
+   the database is touched, so no code folder can be emptied.
 6. Relative roots are read from the repository folder, as the app reads them.
 7. The script does not look for a running app. The drop waits at most 10 s for a lock, then refuses.
 8. The drop and create are one transaction; the migrations and seeds run after it. A failure there leaves an empty or

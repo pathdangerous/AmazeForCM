@@ -47,9 +47,9 @@ def is_test_database(name: str | None) -> bool:
 
 
 def check_root(root: Path) -> None:
-    found = root.resolve()
-    if REPO_ROOT not in found.parents or ".git" in found.relative_to(REPO_ROOT).parts:
-        raise Refused(f"{found} is not a folder inside the repository {REPO_ROOT}")
+    found, data = root.resolve(), REPO_ROOT / "data"
+    if found != data and data not in found.parents:
+        raise Refused(f"{found} is not {data} or a folder under it")
 
 
 def _writable_then_retry(func, path, _error) -> None:  # git's object files are read-only on Windows

@@ -312,7 +312,7 @@ Order of precedence when they disagree:
 - Phase 7.31d (`docs/plans/phase-7.31d.md`, **no migration, no model call**): `scripts/reset_demo.py` (`reset_demo.ps1`,
   `reset_demo.sh`), run with the app stopped, with `DEMO_RESET=yes` and `--yes`, **drops the schema of `DATABASE_URL`**, migrates,
   seeds the glossary and the demo products, and empties the blob, drop and pipeline folders. It refuses a `_test` database and a
-  folder that is not inside the repository. It is for the demo only; nothing in the app calls it. It is the one way history is
+  folder that is not the repository's `data/` or under it. It is for the demo only; nothing in the app calls it. It is the one way history is
   removed wholesale: it deletes no row from a live schema and changes no guard.
 - Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
   model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
