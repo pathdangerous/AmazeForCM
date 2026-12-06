@@ -440,6 +440,19 @@ runs the pipeline again before its next go-live; existing go-lives still load.
 - Out of scope: deploying or scheduling the code, GitHub, the engine change for rule errors (7.33b), a UI change.
 - **Done when:** `pytest -q -n 6`, the backend UI suite and the operator story pass. One commit. Do not merge or push.
 
+## Phase 7.33b — A broken rule holds the load instead of failing it
+
+Plan: `docs/plans/phase-7.33b.md`. Branch `phase-7.33b` from `main` `95a2eda`. **No model call.** Migration 0048. T1 in a
+scheduled load a rule error is a row of the append-only `rule_errors`, the other rules run, the records are kept and step 15
+holds the load whatever its score (the certification check allows held above the threshold only with a rule error). T2 the
+Exception manager, the Loads section and Monitoring show it; the rule is fixed by a new version and go-live, then the existing
+rerun. T3 the generated program holds with `rule_error` and times each rule out.
+
+- Out of scope: go-live test loads (a rule error still fails them), a new action or endpoint.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
+  `alembic upgrade head` on dev and on Replit (migration 0048).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

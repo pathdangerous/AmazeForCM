@@ -46,6 +46,7 @@ from core.repositories.loads import LoadRepository
 from core.repositories.products import ProductRepository
 from core.repositories.proposals import ProposalRepository
 from core.repositories.requirements import RequirementRepository
+from core.repositories.rule_errors import RuleError, RuleErrorRepository
 from core.repositories.source_choices import SourceChoiceRepository
 from core.repositories.source_fetches import SourceFetchRepository
 from core.repositories.transformations import TransformationRepository
@@ -284,6 +285,7 @@ class LoadOnPage(BaseModel):
     certification: LoadCertification | None = None
     rerun_of_load_id: UUID | None = None  # phase 7.14: a rerun of this held load's file, and why
     rerun_reason: str | None = None
+    rule_errors: list[RuleError] = []  # phase 7.33b: the rules that raised or timed out (the load is held)
 
 
 LOADS_ON_PAGE = 10
@@ -295,7 +297,8 @@ def load_on_page(session: Session, load: Load) -> LoadOnPage:
                       go_live_id=load.go_live_id, stages=LoadRepository(session).stages(load.id),
                       arrival_outcome=load.arrival_outcome, arrival_detail=load.arrival_detail,
                       certification=LoadCertificationRepository(session).for_load(load.id),
-                      rerun_of_load_id=load.rerun_of_load_id, rerun_reason=load.rerun_reason)
+                      rerun_of_load_id=load.rerun_of_load_id, rerun_reason=load.rerun_reason,
+                      rule_errors=RuleErrorRepository(session).for_load(load.id))
 
 
 def parked_columns(session: Session, feed_id: UUID) -> list[str]:

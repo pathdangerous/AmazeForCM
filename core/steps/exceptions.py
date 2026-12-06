@@ -715,7 +715,8 @@ RerunResult = Annotated[RerunStarted | NothingToRerun | RerunInProgress | RerunN
 
 def _resolved_since(session: Session, load: Load) -> bool:
     """A waiver recorded, or an exception transformation approved, for this load's groups after its last rerun (or after
-    the load itself): the only things that can change the new load's score."""
+    the load itself): the only things that can change the new load's score. Phase 7.33b: or, for a load held by a rule
+    error, a go-live made since then (the rule's fix went live)."""
     since = session.scalar(text("SELECT coalesce(max(created_at), CAST(:t AS timestamptz)) FROM loads "
                                 "WHERE rerun_of_load_id = :l"), {"l": load.id, "t": load.created_at})
     waived = session.scalar(text("SELECT count(*) FROM exception_resolutions WHERE load_id = :l AND action = 'waived' "
@@ -724,7 +725,11 @@ def _resolved_since(session: Session, load: Load) -> bool:
         "SELECT count(*) FROM proposals WHERE kind = 'transformation' AND status = 'approved' AND feed_id = :f "
         "AND payload -> 'exception_group' ->> 'load_id' = :l AND decided_at > :s"),
         {"f": load.feed_id, "l": str(load.id), "s": since})
-    return bool(waived or changed)
+    # 7.33b: a load held by a rule error is resolved once a go-live newer than it (the fixed rule, live) exists
+    relived = session.scalar(text(
+        "SELECT count(*) FROM feed_go_lives g WHERE g.feed_id = :f AND g.created_at > :s "
+        "AND EXISTS (SELECT 1 FROM rule_errors e WHERE e.load_id = :l)"), {"f": load.feed_id, "l": load.id, "s": since})
+    return bool(waived or changed or relived)
 
 
 def start_rerun(session: Session, *, load_id: UUID, reason: str, user: User) -> RerunResult:

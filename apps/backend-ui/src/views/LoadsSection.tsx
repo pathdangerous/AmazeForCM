@@ -44,9 +44,13 @@ function Arrival({ load }: { load: LoadOnPage }) {
 function Certification({ load }: { load: LoadOnPage }) {
   const c = load.certification;
   if (!c) return <span className="muted">-</span>;
+  const broken = load.rule_errors ?? [];  // 7.33b: held whatever the score, because a rule could not run
   return (
     <span data-testid="certification" className={c.outcome === "released" ? "ok" : "bad"}>
-      trust {c.trust_score} (threshold {c.threshold}): {words(c.outcome)}
+      trust {c.trust_score} (threshold {c.threshold}): {broken.length > 0 ? "Held: rule error" : words(c.outcome)}
+      {broken.length > 0 && (
+        <div data-testid="rule-errors">{broken.map((e) => <div key={e.rule_key}><code>{e.rule_key}</code>: {e.error}</div>)}</div>
+      )}
       <div className="muted">{c.flagged_rows} of {c.rows} rows flagged
         {(c.waived_rows ?? 0) > 0 && `, ${c.waived_rows} more waived (counted as unflagged)`}</div>
     </span>

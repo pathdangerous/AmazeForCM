@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.products import ProductRepository
+from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.tables import DeliveryAlertRow, FeedRow, ImpactRecordRow, LoadCertificationRow, LoadRow, PipelineRunRow
 from core.steps.defect_page import NO_DEFECTS, OpenCounts, open_counts_by_feed
 from core.steps.deliveries import DeliveriesShown, OneTimeShown, deliveries_for_feed
@@ -56,7 +57,7 @@ HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they wer
 
 def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held: bool, breaking_drift: bool, open_groups: int,
                 pipeline_failed: bool, running_long: bool = False,
-                sla_open: Sequence[tuple[str, int]] = ()) -> tuple[Severity, list[str]]:
+                sla_open: Sequence[tuple[str, int]] = (), rule_error: bool = False) -> tuple[Severity, list[str]]:
     """The one place the colour of a row is decided (assumption 20). The reasons are in words, red ones first. Phase 7.31: an
     open running_long breach is amber ("Running long"); each open SLA breach (event, highest level sent) is a reason line
     after the others, and colours nothing."""
@@ -65,8 +66,9 @@ def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held:
         amber.append("Running long")
     if delivery == "missing":
         red.append("Delivery missing")
-    if latest_held:
-        red.append("Breaking structure change: load held" if breaking_drift else "Latest load held")
+    if latest_held:  # 7.33b: a rule that could not run is named apart
+        red.append("Breaking structure change: load held" if breaking_drift else "Held: rule error" if rule_error
+                   else "Latest load held")
     if delivery == "late":
         amber.append(f"Delivery late by {late_minutes} minutes" if late_minutes is not None else "Delivery late")
     if open_groups:
@@ -251,7 +253,8 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
                                     breaking_drift=breaking, open_groups=open_groups,
                                     pipeline_failed=run is not None and run.outcome != "passed",
                                     running_long=any(b.event == "running_long" for b in sla),
-                                    sla_open=[(b.event, b.level) for b in sla])
+                                    sla_open=[(b.event, b.level) for b in sla],
+                                    rule_error=latest_held and bool(RuleErrorRepository(session).for_load(last[0].id)))
     load, cert = last if last is not None else (None, None)
     return MonitoringRow(
         feed_id=feed.id, feed_code=feed.code, feed_name=feed.name, owner_id=registration.owner_id if registration else feed.owner_id,
@@ -278,7 +281,9 @@ def recent_alerts(session: Session, *, as_of: datetime) -> list[Alert]:
             .outerjoin(LoadCertificationRow, LoadCertificationRow.load_id == LoadRow.id)
             .where(LoadRow.status == "held", LoadRow.purpose == "scheduled", LoadRow.received_at <= as_of)
             .order_by(LoadRow.received_at.desc()).limit(ALERTS_SHOWN)):
+        broken = [e.rule_key for e in RuleErrorRepository(session).for_load(load.id)]  # 7.33b
         why = ("breaking structure change" if load.arrival_outcome == "breaking_held"
+               else f"rule error: {', '.join(broken)}" if broken
                else f"trust score {cert.trust_score} is below the release threshold" if cert else "held")
         found.append(Alert(at=load.received_at, kind="load_held", feed_id=load.feed_id, feed_code=feed_code, severity=None,
                            text=f"Load held: {feed_code}, {why}"))

@@ -314,6 +314,18 @@ Order of precedence when they disagree:
   seeds the glossary and the demo products, and empties the blob, drop and pipeline folders. It refuses a `_test` database and a
   folder that is not the repository's `data/` or under it. It is for the demo only; nothing in the app calls it. It is the one way history is
   removed wholesale: it deletes no row from a live schema and changes no guard.
+- Phase 7.33b (`docs/plans/phase-7.33b.md`, migration `0048`, **no model call**): in a **scheduled** load a rule that raises
+  `RuleFailed`/`RuleRefused` or runs past `RULE_TIMEOUT_SECONDS` no longer fails the load: `_validated` lists it in the stage
+  detail (`rule_errors`), the other rules run, `record_load()` writes the records and one `rule_errors` row per rule (append-only;
+  guard: a received scheduled load of the same feed) in the engine's savepoint, and step 15 holds the load whatever its score
+  (`HeldConsumersWarned.reason` `rule_error`, the rules named in the notice). Any other load (the go-live test load, the
+  pipeline's dry run) still fails on a rule error, so a broken rule never passes go-live. **The one check changed:**
+  `amaze_guard_load_certification()` now requires `held_consumers_warned` when the load has a `rule_errors` row and is otherwise
+  unchanged (held above the threshold only with a rule error; released with one refused). `amaze_delete_feed()` also deletes
+  `rule_errors`. The Exception manager lists one group per rule error (`kind` `rule_error`, `group_key` `rule_error:<key>`,
+  "Rule error: <key>. <error>"); Monitoring and the Loads section say "Held: rule error". The fix is a new rule version and a
+  go-live, then the existing rerun: `start_rerun()` counts a go-live newer than such a load as resolved. The generated program
+  holds with `rule_error` and stops each rule after `RULE_TIMEOUT_SECONDS` (5, `main()` can change it). Never work around these.
 - Phase 7.33a (`docs/plans/phase-7.33a.md`, **no migration, no model call, no change to how the engine runs a load**): the
   generated code (`core/engine/codegen.py`) also holds `pipeline/<feed_code>.py` and `pipeline/<feed_code>_spark.py`, filled
   by `core/engine/program.py` from the engine's own statements (staging DDL, load, cast, unreadable-value checks, key policy,
@@ -322,7 +334,7 @@ Order of precedence when they disagree:
   statement), `duplicate_keys`, `rule_<rule_key>`, `main(path)`; column checks and rules run in parallel, one cursor each;
   each function's error is one `exception_log` row and the others carry on. Like the engine, the staging table follows the
   delivered file's header, and a missing column, an unreadable value or `hold` duplicates hold the file (no rule, no record);
-  unlike the engine (until 7.33b) a failing rule does not. The Spark file is text for deployment only: nothing runs it.
+  from 7.33b a failing or timed-out rule holds it too (`rule_error`, records kept). The Spark file is text for deployment only.
   **The code SHA-256 changed for every feed: a feed with a passed pipeline run must run the pipeline again before its next
   go-live.** Existing go-lives still load (`configuration_changed()` compares ids, not the hash); `sql_parse` reads only
   `*.sql`. `tests/test_feed_program.py` proves equivalence with the engine on both demo feeds. Never hand-edit the program.

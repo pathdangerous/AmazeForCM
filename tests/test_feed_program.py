@@ -47,12 +47,14 @@ def imported(text: str) -> set[str]:
     return names
 
 
-def engine_run(config: Configuration, csv: bytes, blobs: LocalBlobStore):
+def engine_run(config: Configuration, csv: bytes, blobs: LocalBlobStore, *, purpose: str | None = None,
+               rule_timeout_seconds: float = 10):
     key = f"program-test/{uuid.uuid4().hex}.csv"
     blobs.put(key, csv)
-    plan = LoadPlan(load=Load.model_construct(file_ref=key), configuration_changed=False, columns=config.columns,
-                    rules=config.rules, transformations=config.transformations, key_policy=config.key_policy)
-    return execute_load(plan, blob_store=blobs, rule_timeout_seconds=10)
+    plan = LoadPlan(load=Load.model_construct(file_ref=key, purpose=purpose), configuration_changed=False,
+                    columns=config.columns, rules=config.rules, transformations=config.transformations,
+                    key_policy=config.key_policy)
+    return execute_load(plan, blob_store=blobs, rule_timeout_seconds=rule_timeout_seconds)
 
 
 def program_records(summary: dict) -> list[tuple]:
@@ -110,13 +112,52 @@ def test_b_a_rule_that_fails_is_logged_once_and_the_others_still_run(tmp_path):
 
     summary = program.main(str(file))
 
-    assert summary["held"] is None and summary["rows"] == 3
+    assert summary["held"] == "rule_error" and summary["rows"] == 3  # 7.33b: held, as the engine holds a scheduled load
     log = summary["exception_log"]
     assert [(e["function"], e["rule_key"], e["column_name"]) for e in log] == [
         ("rule_ticker_is_number", "ticker_is_number", None)]
     assert "ABC" in log[0]["error"] and log[0]["at"] is not None
     assert summary["flags"] == {"close_present": 1, "close_over_100": 1}
     assert [(r["row"], r["flags"]) for r in summary["records"]] == [(1, ["close_over_100"]), (2, ["close_present"]), (3, [])]
+
+
+def test_7_33b_a_failing_rule_gives_the_engines_held_reason_rule_keys_and_flags(tmp_path):
+    program = load_program(small_code().files["pipeline/syn_small.py"], tmp_path)
+    file = tmp_path / "small.csv"
+    file.write_text(SMALL_CSV, encoding="utf-8")
+    summary = program.main(str(file))
+    outcome = engine_run(SMALL, file.read_bytes(), LocalBlobStore(tmp_path / "blob"), purpose="scheduled")
+
+    assert outcome.failed is None  # a scheduled load carries on; step 15 holds it for its rule_errors
+    validated = outcome.stages[2]
+    assert summary["held"] == "rule_error"
+    assert [e["rule_key"] for e in summary["exception_log"]] == [e["rule_key"] for e in validated.detail["rule_errors"]]
+    assert summary["flags"] == validated.detail["rules"]
+    assert program_records(summary) == engine_records(outcome)
+
+
+SLOW_RULE = RuleToRun(rule_id=uuid.uuid4(), rule_key="slow",
+                      sql='SELECT _row FROM curated WHERE (SELECT sum(range) FROM range(50000000000)) < 0')
+
+
+def test_7_33b_a_slow_rule_times_out_in_the_program_and_the_others_run(tmp_path):
+    config = SMALL.model_copy(update={"rules": [SLOW_RULE, SMALL.rules[2]]})
+    code = generate_code(feed_code="syn_slow", feed_name="Slow", configuration=config, header=["TICKER", "Close Price", "NOTE"])
+    assert "RULE_TIMEOUT_SECONDS = 5" in code.files["pipeline/syn_slow.py"]
+    program = load_program(code.files["pipeline/syn_slow.py"], tmp_path)
+    file = tmp_path / "small.csv"
+    file.write_text(SMALL_CSV, encoding="utf-8")
+
+    summary = program.main(str(file), rule_timeout_seconds=1)
+
+    assert summary["held"] == "rule_error"
+    (logged,) = summary["exception_log"]
+    assert (logged["function"], logged["rule_key"]) == ("rule_slow", "slow") and "stopped after 1" in logged["error"]
+    assert summary["flags"] == {"close_over_100": 1}
+    outcome = engine_run(config, file.read_bytes(), LocalBlobStore(tmp_path / "blob"), purpose="scheduled",
+                         rule_timeout_seconds=1)
+    assert [e["rule_key"] for e in outcome.stages[2].detail["rule_errors"]] == ["slow"]
+    assert program_records(summary) == engine_records(outcome)
 
 
 def test_b_an_unreadable_value_holds_the_file_like_the_engine(tmp_path):

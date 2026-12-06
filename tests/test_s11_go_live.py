@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from agents.review_summariser import ReviewSummariserAgent
 from core.domain.profiling import FileColumn
@@ -170,6 +170,15 @@ def test_a_failed_test_load_holds_the_feed_and_calls_no_model(world):
     assert (load.status, load.id) == ("failed_rolled_back", held.load_id)
     assert told(world, "dev-backend-team") == ["Test load failed: syn_go_live (curated)"]
     assert told(world, OWNER) == ["Test load failed: syn_go_live (curated)"]
+
+
+def test_a_broken_rule_still_fails_the_test_load_so_it_never_passes_go_live(world):
+    """Phase 7.33b: only a scheduled load carries on after a rule error; the go-live test load is test_failed_held."""
+    approved_rule(world.session, world.feed, "broken", sql="SELECT _row FROM curated WHERE no_such_column = 1",
+                  description="Broken on purpose.")
+    held = prepare(world)
+    assert isinstance(held, TestFailedHeld) and (held.stage, held.reason) == ("validated", "rule_failed")
+    assert world.session.execute(text("SELECT count(*) FROM rule_errors")).scalar() == 0
 
 
 @pytest.mark.parametrize("setup", ["not registered", "no mapping", "pending summary", "no file", "not an owner"])

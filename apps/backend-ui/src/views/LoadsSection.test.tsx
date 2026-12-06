@@ -20,6 +20,16 @@ test("the certification shows waived rows apart from flagged ones (7.14)", () =>
   expect(text).toContain("2 more waived (counted as unflagged)");
 });
 
+test("a load held by a rule error says so in red and names each rule and its error (7.33b)", () => {
+  show(scheduledLoad({ status: "held", rule_errors: [{ rule_key: "broken", error: "Binder Error: no_such_column", load_id: "l",
+    at: "2026-12-06T10:00:00Z" }], certification: { rows: 4, flagged_rows: 0, trust_score: "100.0", threshold: "90.0",
+    outcome: "held_consumers_warned", warned: [] } }));
+  const shown = screen.getByTestId("certification");
+  expect(shown.className).toBe("bad");
+  expect(shown.textContent).toContain("Held: rule error");
+  expect(screen.getByTestId("rule-errors").textContent).toContain("broken: Binder Error: no_such_column");
+});
+
 test("a load without waived rows says nothing about waivers", () => {
   show();
   expect(screen.getByTestId("certification").textContent).not.toContain("waived");

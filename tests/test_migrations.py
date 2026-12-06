@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0047"  # old: "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0048"  # old: "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -1865,3 +1865,33 @@ def test_0047_adds_the_sla_tables_and_downgrade_refuses_while_an_sla_exists(scra
         connection.execute(text("INSERT INTO sla_configs (feed_id, version, decided_by) VALUES (:f, 1, 'p')"), {"f": feed})
     with pytest.raises(DBAPIError, match="migration 0047"):
         command.downgrade(config, "0046")
+
+
+def _function_text(engine, name: str) -> str:
+    with engine.connect() as connection:
+        return connection.execute(text(f"SELECT pg_get_functiondef('{name}'::regproc)")).scalar_one()
+
+
+def test_0048_adds_rule_errors_and_the_certification_rule_and_downgrade_refuses_while_one_exists(scratch_schema):
+    """Phase 7.33b: up, down (empty: 0034's certification check and 0047's delete come back), up again; then a downgrade
+    with a rule error stops, naming 0048."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0048")
+    assert "rule_errors" in _function_text(engine, "amaze_guard_load_certification")
+    assert "rule_errors" in _function_text(engine, "amaze_delete_feed")
+    command.downgrade(config, "0047")
+    assert "rule_errors" not in inspect(engine).get_table_names()
+    assert "rule_errors" not in _function_text(engine, "amaze_guard_load_certification")
+    assert "rule_errors" not in _function_text(engine, "amaze_delete_feed")
+    command.upgrade(config, "0048")
+    with engine.begin() as connection:
+        _log, feed = _a_log_and_a_feed(connection)
+        load = connection.execute(text("INSERT INTO loads (feed_id, file_ref, purpose) VALUES (:f, 'raw/a.csv', "
+                                       "'go_live_test') RETURNING id"), {"f": feed}).scalar_one()
+        connection.execute(text("ALTER TABLE rule_errors DISABLE TRIGGER trg_rule_errors_a_guard"))  # no scheduled load here
+        connection.execute(text("INSERT INTO rule_errors (feed_id, load_id, rule_key, error, at) "
+                                "VALUES (:f, :l, 'r', 'boom', now())"), {"f": feed, "l": load})
+        connection.execute(text("ALTER TABLE rule_errors ENABLE TRIGGER trg_rule_errors_a_guard"))
+    with pytest.raises(DBAPIError, match="migration 0048"):
+        command.downgrade(config, "0047")

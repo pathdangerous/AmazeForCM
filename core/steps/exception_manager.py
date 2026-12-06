@@ -29,6 +29,7 @@ from core.repositories.configuration import RuleRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.products import ProductRepository
 from core.repositories.proposals import ProposalRepository
+from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.tables import FeedGoLiveRow, FeedRow, LoadRow
 from core.steps.exceptions import GroupFixView, GroupState, SampleRow, all_groups
 from core.steps.impact import consumers_of_feed
@@ -92,6 +93,7 @@ class ManagedGroup(BaseModel):
     fix: GroupFixView | None
     decisions: list[Decision]
     consumers: int
+    kind: Literal["exceptions", "rule_error"] = "exceptions"  # 7.33b: a rule that could not run, not flagged rows
 
 
 class FeedCount(BaseModel):
@@ -211,6 +213,7 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
     flagged = set(session.scalars(text("SELECT DISTINCT load_id FROM standard_records "
                                        "WHERE load_id = ANY(:loads) AND cardinality(flags) > 0"),
                                   {"loads": [h.id for h in held]}))
+    broken = RuleErrorRepository(session).for_loads([h.id for h in held])  # 7.33b
     lineage = Lineage(session, list({h.feed_id for h in held}))
     proposals = ProposalRepository(session)
     per_feed: dict[UUID, tuple[str | None, str | None, dict[str, UUID], int]] = {}
@@ -227,12 +230,23 @@ def managed_groups(session: Session, *, now: datetime | None = None) -> list[Man
 
     out: list[ManagedGroup] = []
     for load_id, feed_id, feed_code, received_at, version in held:
-        if load_id not in flagged:
+        if load_id not in flagged and load_id not in broken:
             continue
         owner, product_code, rules, consumers = about(feed_id)
         below = [lineage.loads[i].status for i in lineage.below(load_id)]
         released, still_held = "released" in below, "held" in below
         first_seen = lineage.loads[lineage.root(load_id)].received_at
+        for error in broken.get(load_id, []):  # 7.33b: one group per rule that could not run; fixed by a new rule version
+            status = group_status("open", rerun_released=released, rerun_held=still_held)
+            out.append(ManagedGroup(
+                load_id=load_id, feed_id=feed_id, feed_code=feed_code, product_code=product_code, rule_key=error.rule_key,
+                rule_id=rules.get(error.rule_key), description=f"Rule error: {error.rule_key}. {error.error}", elements=[],
+                group_key=f"rule_error:{error.rule_key}", pattern="", rows_flagged=0, samples=[], first_seen=first_seen,
+                age_days=max(0, (now - first_seen).days), status=status, group_state="open", received_at=received_at,
+                load_version=version, next_role=_next(status, None, owner)[0], next_person=None, fix=None, decisions=[],
+                consumers=consumers, kind="rule_error"))
+        if load_id not in flagged:
+            continue
         for group in all_groups(session, load_id):
             status = group_status(group.state, rerun_released=released, rerun_held=still_held)
             role, person = _next(status, group.fix, owner)

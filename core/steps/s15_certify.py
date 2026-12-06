@@ -5,6 +5,7 @@ Outcomes (CLAUDE.md): released, held_consumers_warned. Rules execute: no agent, 
 recounts, G14); the validated stage's per-rule counts are kept with it. At or above the threshold (configuration,
 TRUST_RELEASE_THRESHOLD) the load is released; below it the load is held and its consumers, operations and the
 backend team are told. A held load stays held: nobody releases it, and the next delivery is certified on its own.
+Phase 7.33b: a load with a rule_errors row (a rule that raised or timed out) is held whatever its score (reason rule_error).
 
 certify() runs inside the engine's savepoint (core/engine/run.py `then`), after the load is `loaded`. A refusal by
 the database (G13, G14) is raised as AfterLoadRefused("certify", ...), which fails the load naming this step.
@@ -28,6 +29,7 @@ from core.repositories.certifications import LoadCertificationRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.loads import LoadRepository
+from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.standard_records import StandardRecordRepository
 from core.steps.impact_notices import judge, settle_impact
 from core.steps.impact_of import ImpactFound, LoadHeld
@@ -53,6 +55,8 @@ class HeldConsumersWarned(StepResult):
     rows: int
     flagged_rows: int
     warned: list[str]  # the user ids told
+    reason: Literal["below_threshold", "rule_error"] = "below_threshold"  # 7.33b
+    rule_errors: list[str] = []  # 7.33b: the rules that raised or timed out (held whatever the score)
 
 
 CertifyResult = Annotated[Released | HeldConsumersWarned, Field(discriminator="outcome")]
@@ -84,7 +88,8 @@ def _certify(session: Session, load: Load, threshold: Decimal, notifier: Notifie
     stages = LoadRepository(session).stages(load.id)
     validated = next((s for s in stages if s.stage == "validated"), None)
     counts = dict(validated.detail.get("rules", {})) if validated else {}
-    released = score >= threshold
+    broken = [e.rule_key for e in RuleErrorRepository(session).for_load(load.id)]  # 7.33b: held whatever the score
+    released = score >= threshold and not broken
     feed = FeedRepository(session).get(load.feed_id)
     warned: list[str] = []
     impact = None
@@ -109,10 +114,14 @@ def _certify(session: Session, load: Load, threshold: Decimal, notifier: Notifie
     # 7.23: a consumer of the feed's product is told by the product's name, once; the others get "Load held" as before
     told = {p for s in settle_impact(session, impact, source=str(load.id), approved_by="system", notifier=notifier)
             for p in s.told}
+    body = (f"The scheduled load of {feed.code} was held, not released: {len(broken)} rule(s) could not run "
+            f"({', '.join(broken)}), so a person must look at it whatever its score ({score}, threshold {threshold}); "
+            "the data released earlier stays available." if broken else
+            f"The scheduled load of {feed.code} scored {score} (threshold {threshold}): "
+            f"{flagged} of {rows} rows were flagged by a rule, in {groups} exception groups. It was "
+            "held, not released; the data released earlier stays available.")
     for person in (p for p in warned if p not in told):
-        notifier.notify(recipient=person, subject=f"Load held: {feed.code}",
-                        body=f"The scheduled load of {feed.code} scored {score} (threshold {threshold}): "
-                             f"{flagged} of {rows} rows were flagged by a rule, in {groups} exception groups. It was "
-                             "held, not released; the data released earlier stays available.",
+        notifier.notify(recipient=person, subject=f"Load held: {feed.code}", body=body,
                         link=f"#/feed/{feed.id}")  # phase 7.5, P28
-    return HeldConsumersWarned(**shared, warned=warned)
+    return HeldConsumersWarned(**shared, warned=warned, reason="rule_error" if broken else "below_threshold",
+                               rule_errors=broken)

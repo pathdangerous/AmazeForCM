@@ -1008,6 +1008,24 @@ class DeliveryAlertRow(Base):
     schedule_version: Mapped[int] = mapped_column(Integer)
 
 
+class RuleErrorRow(Base):
+    """Phase 7.33b: a rule of a scheduled load that raised or ran past the time limit. The load is held, not failed.
+    Append-only (migration 0048; trigger: the load is a received scheduled load of the same feed)."""
+
+    __tablename__ = "rule_errors"
+    __table_args__ = (UniqueConstraint("load_id", "rule_key"),
+                      CheckConstraint("length(btrim(rule_key)) > 0", name="rule_key"),
+                      CheckConstraint("length(btrim(error)) > 0", name="error"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    rule_key: Mapped[str] = mapped_column(Text)
+    error: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 SLA_EVENTS = ("late", "failed", "running_long")
 
 

@@ -20,7 +20,8 @@ rule runs:
 
 Each stage's result is a typed StageCompleted or FailedRolledBack. A value that does not cast to its element's
 type holds the whole file (assumption 16); a rule flags rows and never fails the load, but a rule whose SQL errors
-or times out does (assumption 17). Approved transformations (transform.py) and the feed's duplicate-key policy act in
+or times out does (assumption 17), except in a scheduled load (phase 7.33b): there it is a rule_errors row, the other rules
+run, the records are kept, and step 15 holds the load. Approved transformations (transform.py) and the feed's duplicate-key policy act in
 the curated stage (phase 7.8 task 4.2); mastering is the pass-through marked in passthrough.py.
 """
 
@@ -61,6 +62,7 @@ from core.repositories.glossary import GlossaryRepository
 from core.repositories.go_lives import GoLiveRepository
 from core.repositories.loads import LoadRepository
 from core.repositories.proposals import ProposalRepository
+from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.standard_records import StandardRecordRepository
 from core.repositories.transformations import KeyPolicyRepository, TransformationRepository
 from core.steps.result import StepResult
@@ -395,16 +397,24 @@ def _validated(plan: LoadPlan, box: Sandbox, state: dict) -> RunResult:
     box.lock()  # from here on, nothing reaches a file or the network (phase 4 note 3)
     flags: dict[int, list[str]] = {}
     counts: dict[str, int] = {}
+    errors: list[dict[str, str]] = []
     for rule in plan.rules:
         try:
             flagged = box.run_rule(rule.sql)
-        except (RuleFailed, RuleRefused) as exc:
-            return _failed("validated", "rule_failed", f"Rule {rule.rule_key} failed: {exc}", rows_in=rows,
-                           rule=rule.rule_key, error=str(exc))
+        except (RuleFailed, RuleRefused) as exc:  # RuleTimedOut is a RuleFailed
+            if plan.load.purpose != "scheduled":  # a go-live test load (or a dry run) still fails: never passes go-live
+                return _failed("validated", "rule_failed", f"Rule {rule.rule_key} failed: {exc}", rows_in=rows,
+                               rule=rule.rule_key, error=str(exc))
+            # 7.33b: a scheduled load logs it, runs the other rules and is held by step 15 (rule_errors, 0048)
+            errors.append({"rule_key": rule.rule_key, "error": str(exc) or type(exc).__name__,
+                           "at": datetime.now(UTC).isoformat()})
+            continue
         counts[rule.rule_key] = len(flagged)
         for row in flagged:
             flags.setdefault(row, []).append(rule.rule_key)
     detail: dict[str, Any] = {"rules": counts}
+    if errors:
+        detail["rule_errors"] = errors
     duplicates = state.get("duplicate_rows", [])
     if duplicates:  # the `flag` policy: recorded exactly as a rule's flagged rows are (and counted in the score)
         counts[DUPLICATE_RULE_KEY] = len(duplicates)
@@ -473,6 +483,9 @@ def _write(session: Session, plan: LoadPlan, outcome: LoadOutcome,
     if failed is None:
         StandardRecordRepository(session).add_many(load_id=plan.load.id, feed_id=plan.load.feed_id,
                                                    records=outcome.records)
+        errors = next((s.detail.get("rule_errors", []) for s in outcome.stages if s.stage == "validated"), [])
+        if errors:  # 7.33b: written while the load is received, with its records (rolled back with them)
+            RuleErrorRepository(session).add_many(feed_id=plan.load.feed_id, load_id=plan.load.id, errors=errors)
         loaded = loads.finish(plan.load.id, status="loaded")
         if then is None:
             return loaded

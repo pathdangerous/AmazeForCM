@@ -31,7 +31,9 @@ DIRECT = ("code_versions", "feed_go_lives", "feed_key_policies", "feed_profiles"
           "feed_status_events", "proposal_bases", "exception_resolutions", "pipeline_runs",
           "feed_schedules", "delivery_alerts",
           # 0047 (phase 7.31): each SLA table has the feed's id
-          "sla_configs", "sla_levels", "sla_breaches", "escalation_sends", "breach_closures")
+          "sla_configs", "sla_levels", "sla_breaches", "escalation_sends", "breach_closures",
+          # 0048 (phase 7.33b): the rules a scheduled load could not run
+          "rule_errors")
 CHILDREN = {
     "load_stages": "load_id IN (SELECT id FROM loads WHERE feed_id = :f)",
     "product_elements": "product_id IN (SELECT id FROM products WHERE feed_id = :f)",

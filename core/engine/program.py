@@ -29,6 +29,8 @@ from core.engine.sandbox import HEADER_SQL, raw_load_sql, staging_ddl_sql
 from core.engine.transform import STRPTIME, TYPE_SQL, column_sql, literal
 
 LOG_COLUMNS = ("function", "rule_key", "column_name", "error", "rows_affected", "at")
+# 7.33b: the setting's default (ports.config RULE_TIMEOUT_SECONDS); fixed text, so the code does not depend on a deployment
+RULE_TIMEOUT_SECONDS = 5
 # Spark's datetime patterns for the parse_date formats (transform.STRPTIME holds DuckDB's)
 SPARK_DATE = {"%d-%m-%Y": "dd-MM-yyyy", "%m-%d-%Y": "MM-dd-yyyy", "%d/%m/%Y": "dd/MM/yyyy", "%m/%d/%Y": "MM/dd/yyyy",
               "%Y-%m-%d": "yyyy-MM-dd", "%Y%m%d": "yyyyMMdd", "%d.%m.%Y": "dd.MM.yyyy"}
@@ -91,7 +93,8 @@ def _head(feed_code: str, feed_name: str, engine: str, run: str) -> list[str]:
         "mapped column: its values that did not cast), duplicate_keys (the key policy), rule_<key> (one per approved rule)",
         "and main(path). The column checks and the rules run in parallel. A function's own error is written as one row of",
         "exception_log and the others carry on. A missing column, a value that does not cast or repeated keys under `hold`",
-        "hold the file: no rule runs and no record is returned, as in the engine.",
+        "hold the file: no rule runs and no record is returned, as in the engine. A rule that errors or runs past",
+        "RULE_TIMEOUT_SECONDS holds the file too (reason rule_error), with the records and the flags of the other rules.",
         '"""',
         "",
         "from __future__ import annotations",
@@ -111,6 +114,7 @@ def _constants(p: _Parts, feed_code: str, quote) -> list[str]:
         f"KEY_POLICY = {p.policy!r}  # on {p.keys!r}",
         f"DUPLICATE_PROBE_SQL = {quote(p.probe)!r}",
         'DUPLICATE_RULE_KEY = "duplicate_key"',
+        f"RULE_TIMEOUT_SECONDS = {RULE_TIMEOUT_SECONDS}  # each rule function is stopped after this (main() can change it)",
         f"LOG_COLUMNS = {LOG_COLUMNS!r}",
         "",
         "",
@@ -159,7 +163,7 @@ def _held(reason, rows=0):
     return {"rows": rows, "held": reason, "flags": {}, "records": []}
 
 
-def _load(con, path):
+def _load(con, path, timeout):
     try:
         header = setup(con, path)
     except Exception as exc:
@@ -198,10 +202,11 @@ def _load(con, path):
             return _held("duplicate_keys", rows)
         rows -= dropped
     _before_rules(con)
-    flags, counts = {}, {}
-    for (function, rule_key, _), (flagged, error) in zip(RULES, _parallel(con, RULES)):
-        if error:
+    flags, counts, broken = {}, {}, False
+    for (function, rule_key, _), (flagged, error) in zip(RULES, _parallel(con, RULES, timeout)):
+        if error:  # logged; the others still run, and the file is held for a person (as the engine holds the load)
             _log(con, function, rule_key=rule_key, error=error[0], rows=error[1])
+            broken = True
             continue
         counts[rule_key] = len(flagged)
         for row in flagged:
@@ -212,15 +217,16 @@ def _load(con, path):
             flags.setdefault(row, []).append(DUPLICATE_RULE_KEY)
     records = [{"row": int(row[0]), "values": dict(zip(ELEMENT_KEYS, row[1:])),
                 "flags": sorted(set(flags.get(int(row[0]), [])))} for row in _curated_rows(con)]
-    return {"rows": rows, "held": None, "flags": counts, "records": records}
+    return {"rows": rows, "held": "rule_error" if broken else None, "flags": counts, "records": records}
 
 
-def _parallel(con, functions):
-    """Each function on a cursor of its own, at the same time: [(result, None) or (None, (error, rows, expected))]."""
+def _parallel(con, functions, timeout=None):
+    """Each function on a cursor of its own, at the same time: [(result, None) or (None, (error, rows, expected))]. With
+    `timeout`, a function still running after that many seconds is stopped."""
     if not functions:
         return []
     with ThreadPoolExecutor(max_workers=min(8, len(functions))) as pool:
-        return list(pool.map(lambda entry: _guarded(con, entry[2]), functions))
+        return list(pool.map(lambda entry: _guarded(con, entry[2], timeout), functions))
 '''
 
 
@@ -249,7 +255,7 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
     same = lambda sql: sql  # noqa: E731 (DuckDB runs the engine's text as it is)
     lines = _head(feed_code, feed_name, "DuckDB in memory; the only imports are duckdb and the standard library.",
                   f"python {feed_code}.py <file.csv>   (prints the summary as JSON)")
-    lines += ["import json", "import sys", "from concurrent.futures import ThreadPoolExecutor",
+    lines += ["import json", "import sys", "import threading", "from concurrent.futures import ThreadPoolExecutor",
               "from datetime import datetime, timezone", "", "import duckdb", ""]
     lines += [f"HEADER_SQL = {HEADER_SQL!r}", f"STAGING_DDL = {staging_ddl_sql(header)!r}",
               f"LOAD_SQL = {raw_load_sql()!r}", f"KEEP_LAST_SQL = {p.keep_last!r}"]
@@ -301,13 +307,20 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
     lines += _duplicate_function(p, same, ["    con.execute(KEEP_LAST_SQL)"])
     lines += [
         "",
-        "def _guarded(con, function):",
+        "def _guarded(con, function, timeout=None):",
         "    cur = con.cursor()",
+        "    timer = threading.Timer(timeout, cur.interrupt) if timeout else None",
+        "    if timer:",
+        "        timer.start()",
         "    try:",
         "        return function(cur), None",
+        "    except duckdb.InterruptException:",
+        '        return None, (f"stopped after {timeout} s", None, True)',
         "    except Exception as exc:",
         '        return None, (_text(exc), getattr(exc, "rows", None), isinstance(exc, Failed))',
         "    finally:",
+        "        if timer:",
+        "            timer.cancel()",
         "        cur.close()",
         "",
         "",
@@ -330,13 +343,13 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
     lines += _MAIN_FLOW.split("\n")
     lines += [
         "",
-        "def main(path):",
+        "def main(path, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
         '    """Load one file: {"rows", "held" (a reason or None), "flags" (per rule), "records", "exception_log"}."""',
         '    con = duckdb.connect(":memory:", config={"autoinstall_known_extensions": False,',
         '                                             "autoload_known_extensions": False})',
         "    try:",
         "        con.execute(EXCEPTION_LOG_DDL)",
-        "        summary = _load(con, str(path))",
+        "        summary = _load(con, str(path), rule_timeout_seconds)",
         '        logged = con.execute("SELECT * FROM exception_log ORDER BY rowid").fetchall()',
         '        summary["exception_log"] = [dict(zip(LOG_COLUMNS, row)) for row in logged]',
         "        return summary",
@@ -400,7 +413,7 @@ def spark_program(*, feed_code: str, feed_name: str, header: list[str], found: l
                   "statements in Spark SQL.\nText for deployment only: nothing in Amaze runs it. Rule SQL is DuckDB SQL "
                   "with backtick identifiers; a rule\nthat needs a DuckDB-only function fails in its own function and is "
                   "logged.", f"spark-submit {feed_code}_spark.py <file.csv>")
-    lines += ["import json", "import sys", "from concurrent.futures import ThreadPoolExecutor",
+    lines += ["import json", "import sys", "import threading", "from concurrent.futures import ThreadPoolExecutor",
               "from datetime import datetime, timezone", "",
               "from pyspark.sql import SparkSession, Window", "from pyspark.sql import functions as F", ""]
     lines += [f"STAGING_DDL = {staging_ddl_sql(header)!r}  # the engine's staging table; Spark reads the CSV as text instead"]
@@ -449,11 +462,23 @@ def spark_program(*, feed_code: str, feed_name: str, header: list[str], found: l
         '    kept.createOrReplaceTempView("curated")'])
     lines += [
         "",
-        "def _guarded(spark, function):",
+        "def _guarded(spark, function, timeout=None):",
+        '    """With `timeout`, the function\'s Spark jobs run in a job group of their own, cancelled after that many seconds."""',
+        '    group, stopped = f"{FEED_CODE}-{function.__name__}-{threading.get_ident()}", threading.Event()',
+        "    timer = None",
+        "    if timeout:",
+        "        spark.sparkContext.setJobGroup(group, function.__name__, interruptOnCancel=True)",
+        "        timer = threading.Timer(timeout, lambda: (stopped.set(), spark.sparkContext.cancelJobGroup(group)))",
+        "        timer.start()",
         "    try:",
         "        return function(spark), None",
         "    except Exception as exc:",
+        "        if stopped.is_set():",
+        '            return None, (f"stopped after {timeout} s", None, True)',
         '        return None, (_text(exc), getattr(exc, "rows", None), isinstance(exc, Failed))',
+        "    finally:",
+        "        if timer:",
+        "            timer.cancel()",
         "",
         "",
         "def _log(spark, function, *, rule_key=None, column_name=None, error, rows=None):",
@@ -475,12 +500,12 @@ def spark_program(*, feed_code: str, feed_name: str, header: list[str], found: l
     lines += re.sub(r"\bcon\b", "spark", _MAIN_FLOW).split("\n")
     lines += [
         "",
-        "def main(path, spark=None):",
+        "def main(path, spark=None, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
         '    """Load one file: {"rows", "held" (a reason or None), "flags" (per rule), "records", "exception_log"}."""',
         '    spark = spark or SparkSession.builder.appName(FEED_CODE).getOrCreate()',
         "    _LOGGED.clear()",
         '    spark.createDataFrame([], LOG_SCHEMA).createOrReplaceTempView("exception_log")',
-        "    summary = _load(spark, str(path))",
+        "    summary = _load(spark, str(path), rule_timeout_seconds)",
         '    summary["exception_log"] = [dict(zip(LOG_COLUMNS, row)) for row in _LOGGED]',
         "    return summary",
         "",

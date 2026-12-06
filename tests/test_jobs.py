@@ -784,7 +784,9 @@ async def test_the_worker_is_kicked_at_every_start_up():
 NOTIFY_CALLS_AT_MAIN = {
     "core/steps/s12_arrival.py": (6, "92e4edd3134eb3da617bb5faed034f087473051d95ae1f0adf594618cda2fed7"),
     # 7.14 T4 (on purpose): the held notice also says how many exception groups the load has (was 0640a8dd...20fe)
-    "core/steps/s15_certify.py": (1, "06fe901c4efddb5d4174691cc956f8a2b5320455555754e25da34287a2e30ea3"),
+    # 7.33b (on purpose): a load held by a rule error names the rules in the notice; the body is built before the call,
+    # recipients, subject and link are unchanged, and the below-threshold text is word for word 7.14's (was 06fe901c...3ea3)
+    "core/steps/s15_certify.py": (1, "e6ffb094dee204cf1e1cf2208f83d5d7c86e332a1734e74c106e0a16f9301f41"),
     "core/steps/s20_create_product.py": (3, "7b3b530e61a52f41ed6980190e1bd7adab8d3f7d648b9e96c459c27ccf4e3696"),
     "apps/api/jobs.py": (2, "384ee2bb51501862651136b7567819a3d9b588bbace4836cf8c7eaef6a6af16b"),
 }

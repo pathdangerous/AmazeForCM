@@ -176,6 +176,7 @@ export type ManagedGroup = {
   description: string | null; elements: string[]; group_key: string; pattern: string; rows_flagged: number;
   samples: ExceptionSample[]; first_seen: string; age_days: number; status: ManagedStatus; next_role: string | null;
   next_person: string | null; fix: GroupFix | null; decisions: ManagedDecision[]; consumers: number;
+  kind?: "exceptions" | "rule_error";  // 7.33b: a rule that could not run (its description holds the error)
 };
 export type ManagerCounts = {
   by_status: Record<string, number>; by_feed: { feed_id: string; feed_code: string; groups: number }[];
@@ -481,6 +482,7 @@ export type LoadOnPage = {
                     same_as?: string; not_parked?: string } | null;
   certification: Certification | null;
   rerun_of_load_id?: string | null; rerun_reason?: string | null;  // 7.14: a rerun of a held load's file, and why
+  rule_errors?: { load_id: string; rule_key: string; error: string; at: string }[];  // 7.33b: held by a rule that could not run
 };
 export type ReturnedRule = {
   rule_key: string; sql: string; description: string; share: number; flagged_rows: number; total_rows: number;
