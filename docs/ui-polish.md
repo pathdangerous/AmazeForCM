@@ -132,3 +132,5 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Glossary requests (phase 7.31c) | Once its element is approved a column leaves the "Cannot map" list, so its two cards move below the list | One block per column that stays in place | open |
 | backend-ui, Glossary requests (phase 7.31c) | Request replaces the whole panel with "working" while the draft is made, and several single Requests mean several waits | Keep the panel and show "drafting" on the column | open |
 | backend-ui, Glossary requests (phase 7.31c) | The element card and the mapping card carry the same title (the column name) | Title them "Element for <column>" and "Mapping of <column>" | open |
+| backend-ui, Code view (phase 7.33a) | The program's SQL strings are single long lines, so `pipeline/<feed>.py` scrolls far sideways | Wrap long lines in the code panel (or a "wrap" toggle) | open |
+| backend-ui, Code view (phase 7.33a) | The file list is alphabetical, so the two program files sit between `load.sql` and `rules/` with nothing marking them as the program | Group the list: SQL files, Program, README | open |

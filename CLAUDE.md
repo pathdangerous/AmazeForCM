@@ -314,6 +314,18 @@ Order of precedence when they disagree:
   seeds the glossary and the demo products, and empties the blob, drop and pipeline folders. It refuses a `_test` database and a
   folder that is not the repository's `data/` or under it. It is for the demo only; nothing in the app calls it. It is the one way history is
   removed wholesale: it deletes no row from a live schema and changes no guard.
+- Phase 7.33a (`docs/plans/phase-7.33a.md`, **no migration, no model call, no change to how the engine runs a load**): the
+  generated code (`core/engine/codegen.py`) also holds `pipeline/<feed_code>.py` and `pipeline/<feed_code>_spark.py`, filled
+  by `core/engine/program.py` from the engine's own statements (staging DDL, load, cast, unreadable-value checks, key policy,
+  curated rows, each rule's SQL as stored): code shown = code run. The DuckDB program imports only `duckdb` and the standard
+  library; functions `setup`, `curate`, `cast_<column>` (that column's unreadable-value check; the cast is the engine's one
+  statement), `duplicate_keys`, `rule_<rule_key>`, `main(path)`; column checks and rules run in parallel, one cursor each;
+  each function's error is one `exception_log` row and the others carry on. Like the engine, the staging table follows the
+  delivered file's header, and a missing column, an unreadable value or `hold` duplicates hold the file (no rule, no record);
+  unlike the engine (until 7.33b) a failing rule does not. The Spark file is text for deployment only: nothing runs it.
+  **The code SHA-256 changed for every feed: a feed with a passed pipeline run must run the pipeline again before its next
+  go-live.** Existing go-lives still load (`configuration_changed()` compares ids, not the hash); `sql_parse` reads only
+  `*.sql`. `tests/test_feed_program.py` proves equivalence with the engine on both demo feeds. Never hand-edit the program.
 - Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
   model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
   (columns, filters, sort; **no SQL anywhere in its schema**) and `to_proposals()` normalises it (an unknown column, an operator the

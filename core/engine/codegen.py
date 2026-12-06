@@ -8,7 +8,9 @@ Files:  staging_ddl.sql   the staging table (every column text); the engine runs
         load.sql          the statement that reads the file into it
         curated.sql       the cast and the curated rows, the unreadable-value check, the duplicate-key policy
         rules/<key>.sql   each approved rule, exactly as stored
-        README.md         purpose, columns, transformations, rules (documentation)
+        pipeline/<feed_code>.py        the same statements as one DuckDB program (phase 7.33a, core/engine/program.py)
+        pipeline/<feed_code>_spark.py  the same program for PySpark (text for deployment only)
+        README.md         purpose, columns, transformations, rules, the program's functions (documentation)
 Generated code is never hand-edited: a person changes the configuration, and the next code version is generated.
 """
 
@@ -31,6 +33,7 @@ from core.engine.curate import (
     quoted,
     uncast_sql,
 )
+from core.engine.program import duckdb_program, program_functions, spark_program
 from core.engine.run import Configuration
 from core.engine.sandbox import raw_load_sql, staging_ddl_sql
 from core.engine.transform import label_of
@@ -106,6 +109,11 @@ def generate_code(*, feed_code: str, feed_name: str, configuration: Configuratio
     for rule in configuration.rules:  # exactly the stored SQL: the engine runs this text
         add(rule.sql)
         files[f"rules/{rule.rule_key}.sql"] = rule.sql.rstrip() + "\n"
+    # 7.33a: the same statements as one program per feed (DuckDB) and its PySpark twin; the engine runs neither
+    program = {"feed_code": feed_code, "feed_name": feed_name, "header": header, "found": found,
+               "configuration": configuration}
+    files[f"pipeline/{feed_code}.py"] = duckdb_program(**program)
+    files[f"pipeline/{feed_code}_spark.py"] = spark_program(**program)
     files["README.md"] = _readme(feed_code, feed_name, found, missing, unmapped, configuration)
     return GeneratedCode(files=files, statements=statements, always_run=always, sha256=sha256_of(files))
 
@@ -133,6 +141,17 @@ def _readme(feed_code: str, feed_name: str, found: list[Found], missing: list[st
     policy = configuration.key_policy
     lines += ["", "## Duplicate keys", "",
               f"{policy.policy} on {', '.join(policy.key_columns)}." if policy else "No key policy."]
+    casts, rules = program_functions(found, configuration)
+    lines += ["", "## Program", "",
+              f"`pipeline/{feed_code}.py` runs the statements above as one program on DuckDB (`python {feed_code}.py "
+              f"<file.csv>`); `pipeline/{feed_code}_spark.py` is the same program for PySpark, for deployment only.",
+              "Each function's own error is one row of `exception_log` (function, rule_key, column_name, error, "
+              "rows_affected, at) and the others carry on. Column checks and rules run in parallel.", "",
+              "- `setup`: the staging table and the file", "- `curate`: the cast of every mapped column"]
+    lines += [f"- `{name}`: values of {f.source_field} that did not cast" for name, f in zip(casts, found, strict=True)]
+    lines += ["- `duplicate_keys`: the duplicate-key policy"]
+    lines += [f"- `{name}`: rule {r.rule_key}" for name, r in zip(rules, configuration.rules, strict=True)]
+    lines += ["- `main(path)`: rows, flags per rule, the records and the exception_log rows"]
     return "\n".join(lines) + "\n"
 
 

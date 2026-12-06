@@ -429,6 +429,17 @@ rebuilds the app's schema, seeds the glossary and the demo products, and empties
 - Out of scope: a button in the app, deleting single glossary items, Azure storage.
 - **Done when:** `pytest -q -n 6` passes and the script has run once on the dev database. One commit. Do not merge or push.
 
+## Phase 7.33a — One Python program per feed
+
+Plan: `docs/plans/phase-7.33a.md`. Branch `phase-7.33a` from `main` `f3a3874`. **No model call, no migration, no change to how
+the engine runs a load.** T1 the generated code gains `pipeline/<feed_code>.py`: DuckDB, a function per mapped column and per
+rule, rules in parallel, each function's failure a row of `exception_log`, built from the engine's own SQL. T2 the same program
+for PySpark (`pipeline/<feed_code>_spark.py`, text only). T3 the code view and README list them; the code hash changes, so a feed
+runs the pipeline again before its next go-live; existing go-lives still load.
+
+- Out of scope: deploying or scheduling the code, GitHub, the engine change for rule errors (7.33b), a UI change.
+- **Done when:** `pytest -q -n 6`, the backend UI suite and the operator story pass. One commit. Do not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.
