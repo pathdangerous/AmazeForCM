@@ -50,8 +50,10 @@ from core.engine.curate import (
     match_header,
     uncast_sql,
 )
+from core.domain.rules import RuleReference
 from core.engine.passthrough import PASS_THROUGH, PASS_THROUGH_APPLIED, json_value
 from core.engine.pattern import value_pattern
+from core.engine.references import ReferenceData, ReferenceTable, not_released_text, read_references
 from core.engine.sandbox import FileUnreadable, RuleFailed, RuleRefused, Sandbox
 from core.engine.transform import label_of, quoted
 from core.repositories.configuration import MappingRepository, RuleRepository
@@ -109,6 +111,7 @@ class RuleToRun(BaseModel):
     rule_id: UUID
     rule_key: str
     sql: str
+    references: list[RuleReference] = Field(default_factory=list)  # 7.32b: the ref_ tables it declares
 
 
 class TransformationToRun(BaseModel):
@@ -151,6 +154,9 @@ class LoadPlan(BaseModel):
     transformations: list[TransformationToRun] = Field(default_factory=list)
     key_policy: KeyPolicyToRun | None = None  # None: no key columns, so no duplicate check
     waivers: list[WaiverToRun] = Field(default_factory=list)  # a scheduled load's: not part of the go-live (Q2)
+    # 7.32b: what the rules' references read when the load started, by table (read_references); a table missing here is
+    # not released
+    references: dict[str, ReferenceData] = Field(default_factory=dict)
 
 
 class LoadOutcome(BaseModel):
@@ -202,7 +208,13 @@ def plan_load(session: Session, load_id: UUID) -> LoadPlan:
         waivers = [WaiverToRun(rule_key=r.rule_key, element_keys=list(r.element_keys), pattern=r.pattern)
                    for r in ExceptionResolutionRepository(session).current_waivers(feed.id)]
     return LoadPlan(load=load, configuration_changed=changed, columns=config.columns, rules=config.rules,
-                    transformations=config.transformations, key_policy=config.key_policy, waivers=waivers)
+                    transformations=config.transformations, key_policy=config.key_policy, waivers=waivers,
+                    references=references_of(session, config.rules))
+
+
+def references_of(session: Session, rules: list[RuleToRun]) -> dict[str, ReferenceData]:
+    """Read only (7.32b): the data of every reference the rules declare, read now (when the load starts)."""
+    return read_references(session, [ref for rule in rules for ref in rule.references])
 
 
 def configuration_changed(session: Session, feed_id: UUID, config: Configuration | None = None) -> bool:
@@ -232,7 +244,7 @@ def configuration_of(session: Session, feed_id: UUID) -> Configuration:
     return Configuration(
         columns=[MappedColumn(source_field=m.source_field, element_key=m.element_key, mapping_id=m.id,
                               data_type=glossary.get_current(m.element_key).data_type) for m in mappings],
-        rules=[RuleToRun(rule_id=r.id, rule_key=r.rule_key, sql=r.sql)
+        rules=[RuleToRun(rule_id=r.id, rule_key=r.rule_key, sql=r.sql, references=list(r.references))
                for r in RuleRepository(session).current_for_feed(feed_id)],
         transformations=[TransformationToRun(transformation_id=t.id, source_field=t.source_field, steps=list(t.steps))
                          for t in TransformationRepository(session).current_for_feed(feed_id)],
@@ -392,15 +404,30 @@ def _uncast(box: Sandbox, found: list[Found]) -> list[tuple[int, str, str]]:
     return [(row, column, value) for row, _, column, value in sorted(bad, key=lambda b: (b[0], b[1]))]
 
 
+def unreleased_reference(declared: list[RuleReference], read: dict[str, ReferenceData]) -> str | None:
+    """7.32b: the error of a rule one of whose declared references was not read (its first, in the rule's order), else
+    None."""
+    for ref in declared:
+        if not isinstance(read.get(ref.table), ReferenceTable):
+            return not_released_text(ref.feed_code)
+    return None
+
+
 def _validated(plan: LoadPlan, box: Sandbox, state: dict) -> RunResult:
     rows = state["rows"]
+    for reference in plan.references.values():  # 7.32b: the values code read, before the lock
+        if isinstance(reference, ReferenceTable):
+            box.load_reference(reference)
     box.lock()  # from here on, nothing reaches a file or the network (phase 4 note 3)
     flags: dict[int, list[str]] = {}
     counts: dict[str, int] = {}
     errors: list[dict[str, str]] = []
     for rule in plan.rules:
         try:
-            flagged = box.run_rule(rule.sql)
+            missing = unreleased_reference(rule.references, plan.references)
+            if missing is not None:  # the rule does not run; it is a rule error like any other
+                raise RuleFailed(missing)
+            flagged = box.run_rule(rule.sql, [ref.table for ref in rule.references])
         except (RuleFailed, RuleRefused) as exc:  # RuleTimedOut is a RuleFailed
             if plan.load.purpose != "scheduled":  # a go-live test load (or a dry run) still fails: never passes go-live
                 return _failed("validated", "rule_failed", f"Rule {rule.rule_key} failed: {exc}", rows_in=rows,

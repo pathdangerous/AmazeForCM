@@ -138,6 +138,32 @@ test("a rule: a template is picked, or the SQL is written; the API's refusal is 
                                            sql: "SELECT _row FROM curated WHERE 1 = 0", element_keys: ["price", "volume"] });
 });
 
+test("7.32b: the SQL written by hand may tick the other feeds' data it reads; the ticks are sent as references", async () => {
+  const addFn = vi.fn().mockResolvedValue(true);
+  const refs = [{ feed_code: "syn_sec_master", element_key: "isin" }, { feed_code: "syn_sec_master", element_key: "cusip" }];
+  const inputs = stepInputs({ rule_templates: [], rule_references: refs });
+  renderWithTheme(<AddItem step="rules" ws={{ inputs } as unknown as Workspace} actions={itemActions({ add: addFn })} />);
+  open("Add rule");
+  const reads = screen.getByRole("group", { name: "Reads other feeds' data" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "isin of syn_sec_master (table ref_syn_sec_master_isin)" }));
+  expect(reads).toBeTruthy();
+  type("Rule key", "isin_known");
+  type("Description", "The ISIN is in the security master.");
+  type("SQL", 'SELECT _row FROM curated WHERE isin NOT IN (SELECT value FROM "ref_syn_sec_master_isin")');
+  type("Elements it checks", "isin");
+  add();
+  await waitFor(() => expect(addFn).toHaveBeenCalledTimes(1));
+  expect(addFn.mock.calls[0][0]).toEqual({
+    kind: "rule", rule_key: "isin_known", description: "The ISIN is in the security master.", element_keys: ["isin"],
+    sql: 'SELECT _row FROM curated WHERE isin NOT IN (SELECT value FROM "ref_syn_sec_master_isin")', references: [refs[0]] });
+});
+
+test("7.32b: no reference on offer, no Reads list", () => {
+  renderWithTheme(<AddItem step="rules" ws={ws([])} actions={itemActions({ add: vi.fn() })} />);
+  open("Add rule");
+  expect(screen.queryByRole("group", { name: "Reads other feeds' data" })).toBeNull();
+});
+
 test("with no template on offer a rule is written directly", () => {
   const addFn = vi.fn();
   renderWithTheme(<AddItem step="rules" ws={ws([])} actions={itemActions({ add: addFn })} />);

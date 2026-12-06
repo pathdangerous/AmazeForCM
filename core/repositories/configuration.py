@@ -3,6 +3,8 @@ proposals (rule 1) and never edited in place (rule 7)."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -112,22 +114,26 @@ class RuleRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def add_version(self, *, feed_id: UUID, rule_key: str, sql: str, description: str, proposal_id: UUID) -> Rule:
-        """The rule's next version, from an approved rule proposal of this feed that holds exactly this key, SQL
-        and description, on a registered feed (phase 6 plan, assumption 32; trigger trg_rules_b_matches_proposal
-        checks the same). The caller holds the feed row lock."""
-        draft = RuleDraft(rule_key=rule_key, sql=sql, description=description)
+    def add_version(self, *, feed_id: UUID, rule_key: str, sql: str, description: str, proposal_id: UUID,
+                    references: Sequence[Any] = ()) -> Rule:
+        """The rule's next version, from an approved rule proposal of this feed that holds exactly this key, SQL,
+        description and references (7.32b), on a registered feed (phase 6 plan, assumption 32; trigger
+        trg_rules_b_matches_proposal checks the same). The caller holds the feed row lock."""
+        draft = RuleDraft(rule_key=rule_key, sql=sql, description=description, references=list(references))
         _check_feed_and_proposal(self._session, feed_id, proposal_id, "rule")
         proposal = ProposalRepository(self._session).get(proposal_id)
-        for name, wanted in (("rule_key", draft.rule_key), ("sql", draft.sql), ("description", draft.description)):
-            if proposal.payload.get(name) != wanted:
+        declared = [r.model_dump() for r in draft.references]
+        for name, wanted in (("rule_key", draft.rule_key), ("sql", draft.sql), ("description", draft.description),
+                             ("references", declared)):
+            if proposal.payload.get(name, [] if name == "references" else None) != wanted:
                 raise ProposalForAnotherField(f"Proposal {proposal_id} holds another {name} than the rule")
         if self._session.get(FeedRow, feed_id).stage != "registered":
             raise FeedNotRegistered(f"Feed {feed_id} is not registered")
         latest = self._session.scalar(
             select(func.max(RuleRow.version)).where(RuleRow.feed_id == feed_id, RuleRow.rule_key == draft.rule_key)
         )
-        row = RuleRow(feed_id=feed_id, version=(latest or 0) + 1, proposal_id=proposal_id, **draft.model_dump())
+        row = RuleRow(feed_id=feed_id, version=(latest or 0) + 1, proposal_id=proposal_id, rule_key=draft.rule_key,
+                      sql=draft.sql, description=draft.description, rule_references=declared)
         self._session.add(row)
         self._session.flush()
         return Rule.model_validate(row)

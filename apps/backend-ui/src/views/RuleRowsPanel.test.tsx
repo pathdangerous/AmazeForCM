@@ -96,7 +96,19 @@ test("Escape closes the panel and the focus returns to the rule's button", async
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
+test("7.32b: a rule that reads another feed's data names it, and shows its failing rows and their value counts", async () => {
+  const shown = ruleRowsShown({ distribution: { column: "bid_price", values: [{ value: "-5", rows: 1 }], others: 0 } });
+  const rule = { ...shown.rule, references: [{ feed_code: "syn_sec_master", element_key: "isin" }] };
+  const { dialog } = await open({ [ruleRowsPath()]: { ...shown, rule } });
+  expect(await within(dialog).findByText("Reads: isin of syn_sec_master (its latest released load)")).toBeTruthy();
+  expect(within(dialog).getByRole("table", { name: "Failing values of bid_price" })).toBeTruthy();
+  expect(within(dialog).getByText("1 of 6 rows fail")).toBeTruthy();
+});
+
 test.each([
+  [{ outcome: "reference_not_released", table: "ref_syn_sec_master_isin", feed_code: "syn_sec_master", element_key: "isin",
+     reason: "syn_sec_master has no released load." },
+   "The rule reads isin of syn_sec_master, which has no released data: syn_sec_master has no released load."],
   [{ outcome: "no_file", reason: "The feed has no fetched file yet." }, "The feed has no fetched file yet."],
   [{ outcome: "sql_refused", reason: "a rule is a SELECT, not DELETE" }, "The rule's SQL was refused: a rule is a SELECT, not DELETE"],
   [{ outcome: "rule_not_found" }, "This rule was not found."],

@@ -737,15 +737,20 @@ export type Completion = {
   actions: { by_agent: number; by_person: number; rejected: number; pending: number };
   items: { agent: number; manual: number; manual_by_kind: Record<string, number>; agent_by_kind: Record<string, number> };
 };
-// A rule the rules step offers a person to pick instead of writing SQL (T7).
-export type RuleTemplate = { template: string; rule_key: string; description: string; sql: string; element_keys: string[] };
+// 7.32b: another feed's element a rule reads, as the table ref_<feed_code>_<element_key> (its latest released load).
+export type RuleReference = { feed_code: string; element_key: string };
+export const referenceTable = (r: RuleReference) => `ref_${r.feed_code}_${r.element_key}`;
+// A rule the rules step offers a person to pick instead of writing SQL (T7); exists_in_feed carries its references.
+export type RuleTemplate = { template: string; rule_key: string; description: string; sql: string; element_keys: string[];
+                             references?: RuleReference[] };
 // What a person types to add an item at a stage (core/domain/manual.py); the API answers 409 or 422 with a message.
 export type ManualItemBody =
   | { kind: "glossary_element"; source_field: string; reason: string;
       option: { kind: "new_element"; key: string; element: Record<string, unknown> } | { kind: "alias"; key: string; alias: string } }
   | { kind: "mapping"; source_field: string; reason: string; element_key?: string; excluded?: boolean }
   | { kind: "transformation"; source_field: string; reason: string; steps: Record<string, unknown>[] }
-  | { kind: "rule"; template?: string; rule_key?: string; sql?: string; description?: string; element_keys?: string[] }
+  | { kind: "rule"; template?: string; rule_key?: string; sql?: string; description?: string; element_keys?: string[];
+      references?: RuleReference[] }
   | { kind: "review_summary"; note: string }
   | { kind: "profile_action"; action: string; columns: string[]; reason: string; params?: Record<string, string> };
 export type AgentNote = {
@@ -777,6 +782,7 @@ export type StepInputs = {
   load_breakdown?: LoadBreakdown | null; // first load: per rule, the score and the next action (computed)
   expected_score?: ExpectedScore | null; // go-live: the score the test load predicts (computed)
   rule_templates?: RuleTemplate[]; // rules step: templates a person may pick (T7)
+  rule_references?: RuleReference[]; // rules step (7.32b): the other feeds' data a rule of one's own may read
   completion?: Completion | null; // go-live: the completion report (T2), read only
 };
 export type KeyPolicy = { policy: "hold" | "keep_last" | "flag"; key_columns: string[]; reason: string };
@@ -837,7 +843,7 @@ export const ITEM_STEPS = ["glossary", "mapping", "transformations", "rules"] as
 // ---- phase 7.20: click a rule, see its rows. A typed answer: the refusals are outcomes, not HTTP errors.
 export type RuleRowsShown = {
   outcome: "rows_shown";
-  rule: { rule_key: string; description: string; sql: string; element_keys: string[] };
+  rule: { rule_key: string; description: string; sql: string; element_keys: string[]; references?: RuleReference[] };
   source: "draft" | "load"; load_id: string | null;
   columns: { key: string; affected: boolean }[];
   rows: { row: number; values: Record<string, unknown>; passes: boolean; waived: boolean }[];
@@ -846,7 +852,8 @@ export type RuleRowsShown = {
   distribution?: { column: string; values: { value: string | null; rows: number }[]; others: number } | null; // 7.30
 };
 export type RuleRowsAnswer = RuleRowsShown | { outcome: "rule_not_found" } | { outcome: "no_file"; reason: string }
-  | { outcome: "sql_refused"; reason: string };
+  | { outcome: "sql_refused"; reason: string }
+  | { outcome: "reference_not_released"; table: string; feed_code: string; element_key: string; reason: string }; // 7.32b
 export const getRuleRows = (ruleId: string, failingOnly: boolean, page: number, devUser: string, column = "") =>
   apiGet<RuleRowsAnswer>(`/api/amaze/rules/${ruleId}/rows?failing_only=${failingOnly}&page=${page}`
     + (column ? `&column=${encodeURIComponent(column)}` : ""), devUser);

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from core.domain.code_version import CodeVersion
 from core.domain.load import Load
 from core.engine.codegen import GeneratedCode, generate_code
-from core.engine.run import LoadPlan, configuration_of
+from core.engine.run import LoadPlan, configuration_of, references_of
 from core.repositories.code_versions import CodeVersionRepository
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feeds import FeedRepository
@@ -34,7 +34,8 @@ def engine_plan_for(session: Session, feed_id: UUID, load: Load) -> LoadPlan:
     """The plan the engine runs for `load` with the feed's current configuration, whatever the load's status."""
     config = configuration_of(session, feed_id)
     return LoadPlan(load=load, configuration_changed=False, columns=config.columns, rules=config.rules,
-                    transformations=config.transformations, key_policy=config.key_policy)
+                    transformations=config.transformations, key_policy=config.key_policy,
+                    references=references_of(session, config.rules))  # 7.32b: as plan_load() reads them
 
 
 def store_code_version(session: Session, *, feed_id: UUID, approved_by: str, test_load_id: UUID) -> CodeVersion:

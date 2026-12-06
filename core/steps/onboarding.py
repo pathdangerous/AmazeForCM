@@ -71,8 +71,9 @@ from core.domain.onboarding import (
     Workspace,
 )
 from core.domain.proposal import Proposal
-from core.domain.rules import ProposedRule, RuleProposalPayload, RuleRecommenderInput
+from core.domain.rules import ProposedRule, RuleProposalPayload, RuleRecommenderInput, RuleReference, RuleTemplateOffer
 from core.domain.transformation import TransformationProposalPayload
+from core.engine.references import read_references
 from core.engine.run import execute_load, plan_load, record_load
 from core.repositories.errors import (
     BackNotAllowed,
@@ -131,6 +132,7 @@ from core.steps.s03_signoff import sign_off
 from core.steps.s04_register import NoOwner, register_feed, revise_visibility
 from core.steps.s05_glossary import builder_input, claim_run, decide_element, fail_run, queue_run, record_run
 from core.steps.s06_map import decide_mapping, mapping_input, record_mappings
+from core.steps.rule_references import check_offered, reference_offers, reference_options
 from core.steps.s09_rules import (
     RuleAwaitsChecker,
     backtest_for,
@@ -1185,17 +1187,32 @@ def _profile_column(session: Session, feed_id: UUID, column: str):
     return found
 
 
-def _rule_from(item: ManualRule, agent_input: RuleRecommenderInput) -> ProposedRule:
-    """A ProposedRule from the template the person picked (its rule key, among the offers), or the person's own."""
+def _rule_from(item: ManualRule, agent_input: RuleRecommenderInput,
+               reference_templates: list[RuleTemplateOffer]) -> tuple[ProposedRule, list[RuleReference]]:
+    """A ProposedRule from the template the person picked (its rule key, among the offers and, 7.32b, the exists_in_feed
+    ones), or the person's own; with the references it declares."""
     if item.template is None:
         return ProposedRule(rule_key=item.rule_key, description=item.description, sql=item.sql,
-                            element_keys=list(item.element_keys), template=None)
-    offers = [o for e in agent_input.elements for o in e.templates] + list(agent_input.feed_templates)
+                            element_keys=list(item.element_keys), template=None), list(item.references)
+    offers = ([o for e in agent_input.elements for o in e.templates] + list(agent_input.feed_templates)
+              + list(reference_templates))
     offer = next((o for o in offers if o.rule_key == item.template), None)
     if offer is None:
         raise ManualItemRefused(f"No template with the rule key {item.template!r} is offered for this feed")
     return ProposedRule(rule_key=offer.rule_key, description=offer.description, sql=offer.sql,
-                        element_keys=list(offer.element_keys), template=offer.template)
+                        element_keys=list(offer.element_keys), template=offer.template), list(offer.references)
+
+
+def _with_references(session: Session, feed_id: UUID, agent_input: RuleRecommenderInput, rule_key: str,
+                     references: list[RuleReference]) -> RuleRecommenderInput:
+    """7.32b: a person's rule may read only the references the feed is offered (ManualItemRefused); their data is read
+    now, so the back-test that follows (no session) loads them as the engine does."""
+    if not references:
+        return agent_input
+    references = list(dict.fromkeys(references))  # one table each, however often it was ticked
+    check_offered(session, feed_id, references)
+    return agent_input.model_copy(update={"declared_references": {rule_key: references},
+                                          "reference_tables": read_references(session, references)})
 
 
 def manual_rule_input(session: Session, *, session_id: UUID, item: ManualRule | None, ctx: OnboardingContext,
@@ -1212,12 +1229,14 @@ def manual_rule_input(session: Session, *, session_id: UUID, item: ManualRule | 
         _checked_payload("rule", edited or {})
         rule = ProposedRule(rule_key=old.payload["rule_key"], description=edited["description"], sql=edited["sql"],
                             element_keys=list(edited["element_keys"]), template=edited.get("template"))
+        references = [RuleReference.model_validate(r) for r in edited.get("references", [])]
+        agent_input = _with_references(session, sess.feed_id, agent_input, rule.rule_key, references)
         return agent_input, rule, old.payload["rule_key"]
-    rule = _rule_from(item, agent_input)
+    rule, references = _rule_from(item, agent_input, reference_offers(session, sess.feed_id))
     if any(p.payload["rule_key"] == rule.rule_key
            for p in ProposalRepository(session).list_for_feed(sess.feed_id, "rule", "pending")):
         raise ItemAlreadyPending(f"Rule {rule.rule_key} already has a pending item: edit or reject it first")
-    return agent_input, rule, None
+    return _with_references(session, sess.feed_id, agent_input, rule.rule_key, references), rule, None
 
 
 def checked_rule_payload(agent_input: RuleRecommenderInput, rule: ProposedRule, own_key: str | None, *,
@@ -1226,8 +1245,9 @@ def checked_rule_payload(agent_input: RuleRecommenderInput, rule: ProposedRule, 
     checked = check_manual_rule(agent_input, rule, own_key=own_key, connector_factory=ctx.connector,
                                 rule_timeout_seconds=ctx.settings.rule_timeout_seconds, blob_store=ctx.blob_store)
     return RuleProposalPayload(rule_key=checked.rule_key, sql=checked.sql, description=checked.description,
-                               element_keys=checked.element_keys, template=checked.template,
-                               backtest=checked.backtest).model_dump(mode="json")
+                               element_keys=checked.element_keys, template=checked.template, backtest=checked.backtest,
+                               references=agent_input.declared_references.get(checked.rule_key, [])
+                               ).model_dump(mode="json")
 
 
 def _manual_payload(session: Session, feed_id: UUID, item, rule_payload: dict[str, Any] | None) -> dict[str, Any]:
@@ -1444,7 +1464,8 @@ def _unused_rule_templates(session: Session, feed_id: UUID, settings: Settings) 
     taken |= set(RuleRepository(session).rejected_keys(feed_id))
     taken |= {p.payload["rule_key"] for p in ProposalRepository(session).list_for_feed(feed_id, "rule")
               if p.status in ("pending", "approved")}
-    offers = [o for e in agent_input.elements for o in e.templates] + list(agent_input.feed_templates)
+    offers = ([o for e in agent_input.elements for o in e.templates] + list(agent_input.feed_templates)
+              + reference_offers(session, feed_id))  # 7.32b: exists_in_feed, for people only
     seen: set[str] = set()
     found = []
     for offer in offers:
@@ -1482,6 +1503,7 @@ def _step_inputs(session: Session, sess: OnboardingSession, step: str, items: li
     if step == "rules":
         _fact(facts, "Rules proposed", len(items))
         found["rule_templates"] = _unused_rule_templates(session, feed_id, settings)
+        found["rule_references"] = [r.model_dump() for r in reference_options(session, feed_id)]
     if step == "go_live":
         _fact(facts, "Approved rules", len(RuleRepository(session).current_for_feed(feed_id)))
         _fact(facts, "Transformations", len(TransformationRepository(session).current_for_feed(feed_id)))

@@ -24,16 +24,35 @@ MAX_KNOWN_KEYS = 20  # the keys of the feed's current and pending rules sent to 
 MAX_SHARE = 0.5  # a rule that flags more than this share of the history is returned (assumption 10)
 
 
+class RuleReference(BaseModel):
+    """Phase 7.32b: a feed's element a rule reads, as the read-only table `ref_<feed_code>_<element_key>` (column `value`: the
+    element's distinct values in that feed's latest released load, read by code before the sandbox is locked)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    feed_code: SnakeName
+    element_key: SnakeName
+
+    @property
+    def table(self) -> str:
+        return f"ref_{self.feed_code}_{self.element_key}"
+
+
+def _empty(value: list) -> bool:
+    return not value
+
+
 class RuleTemplateOffer(BaseModel):
     """One rule a template makes for these elements: the agent may use it as it is or write its own."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    template: str  # present, not_negative, in_whole_lots, not_in_future, one_row_per_key
+    template: str  # present, not_negative, in_whole_lots, not_in_future, one_row_per_key; exists_in_feed (7.32b, people only)
     rule_key: SnakeName
     description: NonBlank
     sql: NonBlank
     element_keys: list[str]
+    references: list[RuleReference] = Field(default_factory=list, exclude_if=_empty)  # 7.32b: left out when none
 
 
 class RuleCandidateElement(BaseModel):
@@ -81,6 +100,10 @@ class RuleRecommenderInput(BaseModel):
     # would load it); the model is not told, so the field is left out of what it is sent and what is stored.
     transformations: list[Transformation] = Field(default_factory=list, exclude=True)
     profile_actions: list[dict[str, Any]] = Field(default_factory=list)  # T1: selected profile actions
+    # Phase 7.32b: for a person's rule only (manual_rule_input fills them): the references each rule key declares and what
+    # they read (core/engine/references.py, by table). Never sent to the model nor stored, as transformations is.
+    declared_references: dict[str, list[RuleReference]] = Field(default_factory=dict, exclude=True)
+    reference_tables: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
 
 class Delivery(BaseModel):
@@ -126,8 +149,9 @@ class RuleRecommenderOutput(BaseModel):
 
 
 class RuleProposalPayload(BaseModel):
-    """The payload of a `rule` proposal. rule_key, sql and description are what trg_rules_b_matches_proposal
-    compares the rules row with."""
+    """The payload of a `rule` proposal. rule_key, sql, description and references (7.32b, migration 0050) are what
+    trg_rules_b_matches_proposal compares the rules row with. `references` is left out when empty, so an agent's payload
+    is what it was."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -137,3 +161,4 @@ class RuleProposalPayload(BaseModel):
     element_keys: list[str]
     template: str | None
     backtest: Backtest
+    references: list[RuleReference] = Field(default_factory=list, exclude_if=_empty)

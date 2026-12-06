@@ -467,6 +467,23 @@ page, Monitoring and the depended-on feed's page show it. A feed others depend o
   story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
   `alembic upgrade head` on dev and on Replit (migration 0049).
 
+## Phase 7.32b — A rule checks a column against another feed's released data
+
+Plan: `docs/plans/phase-7.32b.md`. Branch `phase-7.32b` from `main` `b0efea3`. **No model call.** Migration 0050. T1 a rule
+may declare references (feed code, element key); the sandbox gives each, before it is locked, as the read-only table
+`ref_<feed_code>_<element_key>` (column `value`: the element's distinct values in that feed's latest released load, read by
+code); an undeclared `ref_` table is refused; a feed with no released load is `reference_not_released`. T2 the template
+`exists_in_feed`, offered in Rules → Add only for an element a load dependency (7.32a) has in its released product; "Write the
+SQL myself" ticks references from the same list; every back-test loads the declared references. T3 a scheduled load reads the
+references when it starts; one not released is a rule error (7.33b) and holds the load; a go-live test load fails on it. T4
+the generated program declares each rule's references and takes them in `main(path, refs=...)`.
+
+- Out of scope: references to anything but a feed's latest released load, joins beyond membership, the security master, an
+  agent proposing reference rules.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
+  `alembic upgrade head` on dev and on Replit (migration 0050).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

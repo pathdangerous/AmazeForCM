@@ -17,12 +17,13 @@ from __future__ import annotations
 from uuid import UUID
 
 import duckdb
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from core.domain.load import Load
 from core.domain.pipeline_run import PIPELINE_STAGES, PipelineOutcome, PipelineRun, PipelineStage
-from core.engine.run import Configuration, FailedRolledBack, LoadPlan, configuration_of, execute_load
+from core.engine.references import ReferenceData
+from core.engine.run import Configuration, FailedRolledBack, LoadPlan, configuration_of, execute_load, references_of
 from core.engine.sandbox import RuleRefused, check_rule_sql
 from core.repositories.errors import ConfigurationChangedMeanwhile, FeedNotRegistered
 from core.repositories.feeds import FeedRepository
@@ -44,6 +45,7 @@ class PipelinePlan(BaseModel):
     sha256: str  # its hash: the identity of the code version that will carry it
     configuration: Configuration
     blob_ref: str | None  # the feed's latest fetched file, the one the test load reads
+    references: dict[str, ReferenceData] = Field(default_factory=dict)  # 7.32b: what the rules' references read now
 
 
 class PipelineAttempt(BaseModel):
@@ -67,8 +69,10 @@ def pipeline_plan(session: Session, feed_id: UUID) -> PipelinePlan:
         raise FeedNotRegistered(f"Feed {feed.code!r} is {feed.stage}; only a registered feed has generated code to run")
     code = code_for_feed(session, feed_id)
     fetch = SourceFetchRepository(session).latest_fetched(feed_id)
+    configuration = configuration_of(session, feed_id)
     return PipelinePlan(feed_id=feed_id, feed_code=feed.code, files=code.files, sha256=code.sha256,
-                        configuration=configuration_of(session, feed_id), blob_ref=fetch.blob_ref if fetch else None)
+                        configuration=configuration, blob_ref=fetch.blob_ref if fetch else None,
+                        references=references_of(session, configuration.rules))
 
 
 def run_pipeline(plan: PipelinePlan, *, pipeline: Pipeline, blobs: BlobStore, rule_timeout_seconds: float,
@@ -116,9 +120,10 @@ def _sql_parse(plan: PipelinePlan) -> tuple[bool, list[str]]:
 
 def _rule_check(plan: PipelinePlan) -> tuple[bool, list[str]]:
     passed, failed = [], []
+    declared = {f"rules/{r.rule_key}.sql": [ref.table for ref in r.references] for r in plan.configuration.rules}
     for path in sorted(p for p in plan.files if p.startswith("rules/") and p.endswith(".sql")):
         try:
-            check_rule_sql(plan.files[path])
+            check_rule_sql(plan.files[path], declared.get(path, []))  # 7.32b: the ref_ tables the rule declares
             passed.append(f"{path}: a plain SELECT the sandbox accepts")
         except RuleRefused as exc:
             failed.append(f"{path}: the sandbox refuses it: {exc}")
@@ -132,7 +137,7 @@ def _test_load(plan: PipelinePlan, blobs: BlobStore, rule_timeout_seconds: float
     # the engine reads only the file's reference from the load; nothing here is written (shortcut: not a loads row)
     load_plan = LoadPlan(load=Load.model_construct(file_ref=plan.blob_ref), configuration_changed=False,
                          columns=config.columns, rules=config.rules, transformations=config.transformations,
-                         key_policy=config.key_policy)
+                         key_policy=config.key_policy, references=plan.references)
     outcome = execute_load(load_plan, blob_store=blobs, rule_timeout_seconds=rule_timeout_seconds)
     log = []
     for result in outcome.stages:

@@ -109,12 +109,25 @@ function Panel({ ruleId, devUser }: { ruleId: string; devUser: string }) {
   if (answer.outcome === "rule_not_found") return <Text role="status">This rule was not found.</Text>;
   if (answer.outcome === "no_file") return <Text role="status">{answer.reason}</Text>;
   if (answer.outcome === "sql_refused") return <Text role="status">{`The rule's SQL was refused: ${answer.reason}`}</Text>;
+  if (answer.outcome === "reference_not_released") {
+    return (
+      <Text role="status">
+        {`The rule reads ${answer.element_key} of ${answer.feed_code}, which has no released data: ${answer.reason}`}
+      </Text>
+    );
+  }
 
   const { counts } = answer;
   const pages = Math.max(1, Math.ceil(counts.shown / answer.size));
+  const reads = answer.rule.references ?? [];
   return (
     <div data-testid="rule-rows">
       <Text>{answer.rule.description}</Text>
+      {reads.length > 0 && (
+        <Text size="sm">
+          {`Reads: ${reads.map((r) => `${r.element_key} of ${r.feed_code}`).join(", ")} (its latest released load)`}
+        </Text>
+      )}
       <Text size="sm" mt={4} data-testid="rule-rows-counts">
         <span>{`${counts.failing} of ${counts.rows} rows fail`}</span>
         {counts.waived > 0 && <> · <span>{`${counts.waived} waived`}</span></>}

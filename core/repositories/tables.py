@@ -674,6 +674,7 @@ class RuleRow(Base):
         CheckConstraint("rule_key ~ '^[a-z][a-z0-9_]*$'", name="rule_key_format"),
         CheckConstraint("length(btrim(sql)) > 0 AND length(btrim(description)) > 0", name="text_present"),
         CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("jsonb_typeof(rule_references) = 'array'", name="references_array"),  # 0050
         Index("uq_rules_proposal_id", "proposal_id", unique=True),  # 0018 (G3): one row per proposal
     )
 
@@ -685,6 +686,8 @@ class RuleRow(Base):
     sql: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
     proposal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposals.id"))
+    # 0050 (phase 7.32b): [{feed_code, element_key}], the same as its approved proposal's payload `references` (or [])
+    rule_references: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
 
 
 class TransformationRow(Base):

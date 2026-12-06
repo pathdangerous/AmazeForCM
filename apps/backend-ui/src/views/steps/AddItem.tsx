@@ -1,6 +1,6 @@
 import { Alert, Button, Checkbox, NativeSelect, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
-import type { ManualItemBody, StepName, Workspace } from "../../api";
+import { referenceTable, type ManualItemBody, type RuleReference, type StepName, type Workspace } from "../../api";
 import { TransformationFields } from "./EditForm";
 import type { ItemActions } from "./shared";
 
@@ -162,14 +162,37 @@ function TransformationForm({ ws, submit }: FormProps) {
   );
 }
 
+// 7.32b: the other feeds' data a rule written by hand may read (a load dependency's released product, for an element the
+// feed maps); each ticked one is the table ref_<feed_code>_<element_key> in the SQL.
+function ReadsList({ options, ticked, onChange }: {
+  options: RuleReference[]; ticked: string[]; onChange: (tables: string[]) => void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div role="group" aria-label="Reads other feeds' data" style={{ marginTop: 8 }}>
+      <div style={{ fontSize: 14, fontWeight: 500 }}>Reads other feeds' data</div>
+      {options.map((r) => {
+        const table = referenceTable(r);
+        return (
+          <Checkbox key={table} mt={4} checked={ticked.includes(table)}
+                    label={`${r.element_key} of ${r.feed_code} (table ${table})`}
+                    onChange={(e) => onChange(e.currentTarget.checked ? [...ticked, table] : ticked.filter((t) => t !== table))} />
+        );
+      })}
+    </div>
+  );
+}
+
 function RuleForm({ ws, submit }: FormProps) {
   const templates = ws.inputs?.rule_templates ?? [];
+  const options = ws.inputs?.rule_references ?? [];
   const [own, setOwn] = useState(templates.length === 0);
   const [template, setTemplate] = useState("");
   const [key, setKey] = useState("");
   const [description, setDescription] = useState("");
   const [sql, setSql] = useState("");
   const [elements, setElements] = useState("");
+  const [reads, setReads] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
   const list = elements.split(",").map((e) => e.trim()).filter((e) => e !== "");
   const problems = own
@@ -181,7 +204,9 @@ function RuleForm({ ws, submit }: FormProps) {
   const save = () => {
     setTried(true);
     if (Object.values(problems).some(Boolean)) return;
-    submit(own ? { kind: "rule", rule_key: key, description: description.trim(), sql: sql.trim(), element_keys: list }
+    const references = options.filter((r) => reads.includes(referenceTable(r)));
+    submit(own ? { kind: "rule", rule_key: key, description: description.trim(), sql: sql.trim(), element_keys: list,
+                   ...(references.length > 0 ? { references } : {}) }
                : { kind: "rule", template });
   };
   const shown = <K extends keyof typeof problems>(k: K) => (tried ? problems[k] : undefined);
@@ -206,6 +231,7 @@ function RuleForm({ ws, submit }: FormProps) {
                     onChange={(e) => setSql(e.currentTarget.value)} />
           <TextInput label="Elements it checks" description="Comma-separated element keys the feed maps" value={elements}
                      error={shown("elements")} onChange={(e) => setElements(e.currentTarget.value)} />
+          <ReadsList options={options} ticked={reads} onChange={setReads} />
         </>
       )}
       <Button size="xs" mt="xs" onClick={save}>Add item</Button>

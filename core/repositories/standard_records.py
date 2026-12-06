@@ -72,6 +72,13 @@ class StandardRecordRepository:
             {"k": column, "l": str(load_id), "r": rule_key})
         return [(v, n) for v, n in rows]
 
+    def distinct_values(self, load_id: UUID, key: str) -> list[str]:
+        """Phase 7.32b: every distinct, non-empty value of one element in the load, as text, sorted (a reference table)."""
+        return list(self._session.scalars(text(
+            'SELECT v FROM (SELECT DISTINCT "values" ->> CAST(:k AS text) AS v FROM standard_records '
+            "WHERE load_id = CAST(:l AS uuid)) t WHERE v IS NOT NULL AND v <> '' ORDER BY v"),
+            {"k": key, "l": str(load_id)}))
+
     def low_cardinality_values(self, load_id: UUID | str, keys: Sequence[str], *, max_values: int = 20,
                                max_length: int = 40) -> dict[str, list[str]]:
         """Phase 7.27: for each text column in `keys` that holds at most `max_values` distinct values in the load, every

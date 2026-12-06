@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import tempfile
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal
@@ -23,8 +23,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from core.domain.rules import RuleReference
 from core.engine.curate import curated_rows_sql, curated_sql, match_header, uncast_sql
 from core.engine.passthrough import json_value
+from core.engine.references import ReferenceNotReleased, ReferenceTable, read_references
 from core.engine.sandbox import FileUnreadable, RuleFailed, RuleRefused, Sandbox
 from core.repositories.configuration import MappingRepository, RuleRepository
 from core.repositories.errors import ProposalNotFound
@@ -45,6 +47,7 @@ class RuleInfo(BaseModel):
     description: str
     sql: str
     element_keys: list[str]
+    references: list[RuleReference] = Field(default_factory=list)  # 7.32b: the other feeds' data it reads
 
 
 class ColumnInfo(BaseModel):
@@ -117,7 +120,8 @@ class SqlRefused(StepResult):
     reason: str
 
 
-RuleRowsResult = Annotated[RowsShown | RuleNotFound | NoFile | SqlRefused, Field(discriminator="outcome")]
+RuleRowsResult = Annotated[RowsShown | RuleNotFound | NoFile | SqlRefused | ReferenceNotReleased,
+                           Field(discriminator="outcome")]
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,7 @@ class DraftPlan:
     file_ref: str | None
     columns: tuple  # SimpleNamespace(source_field, element_key, data_type), in mapping order
     steps_of: dict  # source field in lower case -> the approved (or draft) transformation steps
+    references: dict = field(default_factory=dict)  # 7.32b: what the rule's references read, by table
 
 
 @dataclass(frozen=True)
@@ -148,7 +153,8 @@ def rule_rows_plan(session: Session, rule_id: UUID) -> DraftPlan | LoadPlan | Ru
         return RuleNotFound()
     payload = proposal.payload
     rule = RuleInfo(rule_key=payload["rule_key"], description=stored.description if stored else payload["description"],
-                    sql=stored.sql if stored else payload["sql"], element_keys=list(payload.get("element_keys", [])))
+                    sql=stored.sql if stored else payload["sql"], element_keys=list(payload.get("element_keys", [])),
+                    references=payload.get("references", []))
     if stored is not None or proposal.status == "approved":
         return LoadPlan(feed_id=proposal.feed_id, rule=rule)
     glossary = GlossaryRepository(session)  # the draft is the rule; the mappings and transformations are the approved ones
@@ -158,7 +164,8 @@ def rule_rows_plan(session: Session, rule_id: UUID) -> DraftPlan | LoadPlan | Ru
                     for m in MappingRepository(session).current_for_feed(proposal.feed_id))
     return DraftPlan(rule=rule, file_ref=fetch.blob_ref if fetch else None, columns=columns,
                      steps_of={t.source_field.lower(): tuple(t.steps)
-                               for t in TransformationRepository(session).current_for_feed(proposal.feed_id)})
+                               for t in TransformationRepository(session).current_for_feed(proposal.feed_id)},
+                     references=read_references(session, rule.references))
 
 
 def _counted_column(rule: RuleInfo, asked: str | None, keys: list[str]) -> str | None:
@@ -193,8 +200,14 @@ def _shown(rule: RuleInfo, source: Literal["draft", "load"], load_id: UUID | Non
 
 
 def draft_rows(plan: DraftPlan, *, blob_store: BlobStore, rule_timeout_seconds: float, failing_only: bool, page: int,
-               size: int, column: str | None = None) -> RowsShown | NoFile | SqlRefused:
-    """Source (a). No session: the file is read through BlobStore.get() and the rule runs in the locked sandbox."""
+               size: int, column: str | None = None) -> RowsShown | NoFile | SqlRefused | ReferenceNotReleased:
+    """Source (a). No session: the file is read through BlobStore.get() and the rule runs in the locked sandbox, with the
+    references it declares loaded first (7.32b)."""
+    for ref in plan.rule.references:
+        read = plan.references.get(ref.table)
+        if not isinstance(read, ReferenceTable):
+            return read if isinstance(read, ReferenceNotReleased) else ReferenceNotReleased(
+                table=ref.table, feed_code=ref.feed_code, element_key=ref.element_key, reason="It was not read.")
     if plan.file_ref is None:
         return NoFile(reason="The feed has no fetched file yet: there is no file to run the rule on.")
     if not plan.columns:
@@ -226,9 +239,11 @@ def draft_rows(plan: DraftPlan, *, blob_store: BlobStore, rule_timeout_seconds: 
         # shortcut: the whole curated table of one file is held for this request (rows are read before lock());
         # upgrade to a paged read if a file ever outgrows memory.
         curated = box.execute(curated_rows_sql(found))
+        for table in dict.fromkeys(ref.table for ref in plan.rule.references):
+            box.load_reference(plan.references[table])
         box.lock()
         try:
-            flagged = set(box.run_rule(plan.rule.sql))
+            flagged = set(box.run_rule(plan.rule.sql, [ref.table for ref in plan.rule.references]))
         except (RuleRefused, RuleFailed) as exc:
             return SqlRefused(reason=str(exc))
     finally:

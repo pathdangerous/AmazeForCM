@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0049"  # old: "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0050"  # old: "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -1916,3 +1916,32 @@ def test_0049_adds_feed_dependencies_and_downgrade_refuses_while_a_row_exists(sc
                                 "VALUES (:f, 1, '{}', 'p')"), {"f": feed})
     with pytest.raises(DBAPIError, match="migration 0049"):
         command.downgrade(config, "0048")
+
+
+def test_0050_adds_rule_references_and_downgrade_refuses_while_a_rule_declares_one(scratch_schema):
+    """Phase 7.32b: up (the column and the trigger's comparison), down (0018's function back), up again; then a downgrade with a
+    rules row that declares a reference stops, naming 0050."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0050")
+    assert "rule_references" in {c["name"] for c in inspect(engine).get_columns("rules")}
+    assert "rule_references" in _function_text(engine, "amaze_require_rule_matches_proposal")
+    command.downgrade(config, "0049")
+    assert "rule_references" not in {c["name"] for c in inspect(engine).get_columns("rules")}
+    assert "rule_references" not in _function_text(engine, "amaze_require_rule_matches_proposal")
+    command.upgrade(config, "0050")
+    refs = '[{"feed_code": "syn_b", "element_key": "isin"}]'
+    with engine.begin() as connection:
+        log, feed = _a_log_and_a_feed(connection)
+        proposal = connection.execute(text(
+            "INSERT INTO proposals (proposal_log_id, kind, payload, autonomy, required_approver_roles, feed_id) VALUES "
+            "(:l, 'rule', CAST(:p AS jsonb), 'A2', '{data_steward}', :f) RETURNING id"),
+            {"l": log, "f": feed, "p": '{"rule_key": "r", "sql": "SELECT _row FROM curated", "description": "d", '
+                                         f'"references": {refs}}}'}).scalar_one()
+        connection.execute(text("ALTER TABLE rules DISABLE TRIGGER USER"))  # no approval or registered feed here
+        connection.execute(text("INSERT INTO rules (feed_id, rule_key, version, sql, description, proposal_id, rule_references) "
+                                "VALUES (:f, 'r', 1, 'SELECT _row FROM curated', 'd', :p, CAST(:r AS jsonb))"),
+                           {"f": feed, "p": proposal, "r": refs})
+        connection.execute(text("ALTER TABLE rules ENABLE TRIGGER USER"))
+    with pytest.raises(DBAPIError, match="migration 0050"):
+        command.downgrade(config, "0049")

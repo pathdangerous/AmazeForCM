@@ -286,9 +286,9 @@ async def test_no_connection_is_held_while_the_rule_runs_in_the_sandbox(own_sche
         seen["get"].append(own_schema.pool.checkedout())
         return real_get(self, ref)
 
-    def watched_run(self, sql):
+    def watched_run(self, sql, references=()):  # 7.32b: run_rule takes the declared reference tables too
         seen["run_rule"].append(own_schema.pool.checkedout())
-        return real_run(self, sql)
+        return real_run(self, sql, references)
 
     LocalBlobStore.get, sandbox_module.Sandbox.run_rule = watched_get, watched_run
     try:

@@ -11,9 +11,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.domain.common import NonBlank, SnakeName
+from core.domain.rules import RuleReference
 
 
 class MappingDraft(BaseModel):
@@ -41,6 +42,7 @@ class RuleDraft(BaseModel):
     rule_key: SnakeName
     sql: NonBlank
     description: NonBlank
+    references: list[RuleReference] = Field(default_factory=list)  # phase 7.32b
 
 
 class Rule(BaseModel):
@@ -54,3 +56,4 @@ class Rule(BaseModel):
     sql: str
     description: str
     proposal_id: UUID
+    references: list[RuleReference] = Field(default_factory=list, validation_alias="rule_references")  # 7.32b

@@ -19,9 +19,12 @@ from pathlib import Path
 import pytest
 
 from core.domain.load import Load
+from core.domain.rules import RuleReference
 from core.engine.codegen import generate_code, sha256_of
 from core.engine.passthrough import json_value
+from core.engine.references import ReferenceTable
 from core.engine.run import Configuration, LoadPlan, MappedColumn, RuleToRun, execute_load
+from core.engine.sandbox import reference_sql
 from ports.storage.local import LocalBlobStore
 from tests.test_commit_visibility import own_schema  # noqa: F401 (own_schema is a fixture)
 
@@ -48,12 +51,12 @@ def imported(text: str) -> set[str]:
 
 
 def engine_run(config: Configuration, csv: bytes, blobs: LocalBlobStore, *, purpose: str | None = None,
-               rule_timeout_seconds: float = 10):
+               rule_timeout_seconds: float = 10, references: dict | None = None):
     key = f"program-test/{uuid.uuid4().hex}.csv"
     blobs.put(key, csv)
     plan = LoadPlan(load=Load.model_construct(file_ref=key, purpose=purpose), configuration_changed=False,
                     columns=config.columns, rules=config.rules, transformations=config.transformations,
-                    key_policy=config.key_policy)
+                    key_policy=config.key_policy, references=references or {})
     return execute_load(plan, blob_store=blobs, rule_timeout_seconds=rule_timeout_seconds)
 
 
@@ -170,6 +173,80 @@ def test_b_an_unreadable_value_holds_the_file_like_the_engine(tmp_path):
         ("cast_close_price", "Close Price", 1)]
     outcome = engine_run(SMALL, file.read_bytes(), LocalBlobStore(tmp_path / "blob"))
     assert outcome.failed.reason == "values_do_not_cast"
+
+
+# ---------------------------------------------------------------- 7.32b a rule that reads another feed's released data
+
+MASTER = RuleReference(feed_code="syn_master", element_key="ticker")
+KNOWN_TICKER = RuleToRun(rule_id=uuid.uuid4(), rule_key="ticker_known", references=[MASTER],
+                         sql=f'SELECT _row FROM curated WHERE "ticker" IS NOT NULL AND "ticker" NOT IN '
+                             f'(SELECT value FROM "{MASTER.table}")')
+REFERRING = SMALL.model_copy(update={"rules": [SMALL.rules[0], KNOWN_TICKER, SMALL.rules[2]]})
+KNOWN = ["ABC", "GHI", "XYZ"]  # DEF is not in the master: row 2 is flagged
+
+
+def referring_code():
+    return generate_code(feed_code="syn_ref", feed_name="Referring", configuration=REFERRING,
+                         header=["TICKER", "Close Price", "NOTE"])
+
+
+def test_7_32b_the_program_declares_each_rules_references_and_takes_them_in_main(tmp_path):
+    code = referring_code()
+    text = code.files["pipeline/syn_ref.py"]
+    ast.parse(text)
+    assert imported(text) <= STDLIB | {"duckdb"}
+    assert f"RULE_REFERENCES = {{'ticker_known': [{MASTER.table!r}]}}" in text
+    assert "def main(path, refs=None, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):" in text
+    assert repr(reference_sql(MASTER.table, "string")) in text  # code shown = code run: the engine's own statement
+    assert reference_sql(MASTER.table, "string") in code.statements
+    assert f"reads {MASTER.table}" in code.files["README.md"]
+    plain = small_code().files["pipeline/syn_small.py"]  # a feed with no reference rule: no reference text at all
+    assert "refs" not in plain and "REFERENCE" not in plain and "def main(path, rule_timeout_seconds" in plain
+
+
+def test_7_32b_with_the_reference_the_program_and_the_engine_give_the_same_flags(tmp_path):
+    program = load_program(referring_code().files["pipeline/syn_ref.py"], tmp_path)
+    file = tmp_path / "small.csv"
+    file.write_text(SMALL_CSV, encoding="utf-8")
+    summary = program.main(str(file), refs={MASTER.table: KNOWN})
+    read = {MASTER.table: ReferenceTable(table=MASTER.table, feed_code="syn_master", element_key="ticker",
+                                         data_type="string", values=KNOWN)}
+    outcome = engine_run(REFERRING, file.read_bytes(), LocalBlobStore(tmp_path / "blob"), purpose="scheduled",
+                         references=read)
+    assert outcome.failed is None and "rule_errors" not in outcome.stages[2].detail
+    assert summary["held"] is None and summary["exception_log"] == []
+    assert summary["flags"] == outcome.stages[2].detail["rules"] == {"close_present": 1, "ticker_known": 1,
+                                                                    "close_over_100": 1}
+    assert program_records(summary) == engine_records(outcome)
+    from tests.test_codegen import BOOKKEEPING  # code shown = code run, as test_codegen.py checks it
+
+    assert {s for s in outcome.executed_sql if s not in BOOKKEEPING} <= set(referring_code().statements)
+
+
+def test_7_32b_a_missing_reference_gives_the_same_held_reason_and_log_in_the_program_and_the_engine(tmp_path):
+    program = load_program(referring_code().files["pipeline/syn_ref.py"], tmp_path)
+    file = tmp_path / "small.csv"
+    file.write_text(SMALL_CSV, encoding="utf-8")
+    summary = program.main(str(file))  # no refs: syn_master has released nothing
+    outcome = engine_run(REFERRING, file.read_bytes(), LocalBlobStore(tmp_path / "blob"), purpose="scheduled")
+    (logged,) = summary["exception_log"]
+    (error,) = outcome.stages[2].detail["rule_errors"]
+    assert summary["held"] == "rule_error"
+    assert (logged["function"], logged["rule_key"], logged["error"]) == (
+        "rule_ticker_known", "ticker_known", "reference not released: syn_master")
+    assert (error["rule_key"], error["error"]) == ("ticker_known", "reference not released: syn_master")
+    assert summary["flags"] == outcome.stages[2].detail["rules"] == {"close_present": 1, "close_over_100": 1}
+    assert program_records(summary) == engine_records(outcome)
+
+
+def test_7_32b_the_spark_text_declares_and_loads_the_references_too():
+    text = referring_code().files["pipeline/syn_ref_spark.py"]
+    ast.parse(text)
+    assert imported(text) <= STDLIB | {"pyspark"}
+    for name in ("RULE_REFERENCES = ", "def load_references(spark, refs):", "def missing_reference(rule_key, refs):",
+                 "def main(path, refs=None, spark=None, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
+                 f"`{MASTER.table}`"):
+        assert name in text, name
 
 
 def test_t3_the_readme_names_the_program_and_its_functions():

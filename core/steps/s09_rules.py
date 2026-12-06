@@ -43,6 +43,8 @@ from core.domain.rules import (
     RuleRecommenderOutput,
 )
 from core.engine.curate import curated_sql, match_header, uncast_sql
+from core.engine.references import ReferenceTable
+from core.engine.run import unreleased_reference
 from core.engine.sandbox import FileUnreadable, RuleFailed, RuleRefused, Sandbox, check_rule_sql
 from core.repositories.configuration import MappingRepository, RuleRepository
 from core.repositories.errors import (
@@ -226,10 +228,15 @@ def _refusal(agent_input: RuleRecommenderInput, rule: ProposedRule, seen: set[st
     if unknown or not rule.element_keys:
         return f"The rule names an element the feed does not map: {', '.join(unknown) or '(none named)'}."
     try:
-        check_rule_sql(rule.sql)
+        check_rule_sql(rule.sql, _tables(agent_input, rule.rule_key))
     except RuleRefused as exc:
         return str(exc)
     return None
+
+
+def _tables(agent_input: RuleRecommenderInput, rule_key: str) -> list[str]:
+    """7.32b: the ref_ tables the rule declares (only a person's rule declares any)."""
+    return [ref.table for ref in agent_input.declared_references.get(rule_key, [])]
 
 
 def _checked(agent_input: RuleRecommenderInput, output: RuleRecommenderOutput,
@@ -272,7 +279,8 @@ def _run_history(agent_input: RuleRecommenderInput, live: list[tuple[int, Propos
         except missing:
             _exclude(deliveries, live, label, why_missing)
             return
-        ran, why = _one_delivery(content, columns, [(i, r) for i, r in live if i not in failed], timeout, steps_of)
+        ran, why = _one_delivery(content, columns, [(i, r) for i, r in live if i not in failed], timeout, steps_of,
+                                 agent_input)
         if why is not None:
             _exclude(deliveries, live, label, why)
             return
@@ -321,8 +329,11 @@ def _exclude(deliveries: dict[int, list[Delivery]], live, label: str, why: str) 
         deliveries[index].append(Delivery(label=label, rows=0, flagged=0, excluded=why))
 
 
-def _one_delivery(content: bytes, columns, live, timeout: float, steps_of=None):
-    """((rows, {rule index: flagged rows, or the reason the rule failed}), None), or (None, why it is left out)."""
+def _one_delivery(content: bytes, columns, live, timeout: float, steps_of=None,
+                  agent_input: RuleRecommenderInput | None = None):
+    """((rows, {rule index: flagged rows, or the reason the rule failed}), None), or (None, why it is left out). 7.32b: the
+    references the rules declare are loaded as the engine loads them, before the lock; a rule whose reference was not read
+    fails with the engine's words."""
     box = Sandbox(timeout_seconds=timeout)
     try:
         with tempfile.TemporaryDirectory(prefix="amaze-backtest-") as folder:
@@ -343,11 +354,21 @@ def _one_delivery(content: bytes, columns, live, timeout: float, steps_of=None):
         uncast = sum(len(box.execute(uncast_sql(f))) for f in found)
         if uncast:
             return None, f"{uncast} value(s) do not cast to their element's type"
+        declared = agent_input.declared_references if agent_input else {}
+        tables = agent_input.reference_tables if agent_input else {}
+        for table in dict.fromkeys(ref.table for _, rule in live for ref in declared.get(rule.rule_key, [])):
+            if isinstance(tables.get(table), ReferenceTable):
+                box.load_reference(tables[table])
         box.lock()
         results = {}
         for index, rule in live:
+            refs = declared.get(rule.rule_key, [])
+            missing = unreleased_reference(refs, tables)
+            if missing is not None:
+                results[index] = missing
+                continue
             try:
-                results[index] = box.run_rule(rule.sql)
+                results[index] = box.run_rule(rule.sql, [ref.table for ref in refs])
             except (RuleFailed, RuleRefused) as exc:
                 results[index] = str(exc)
         return (rows, results), None
@@ -445,5 +466,5 @@ def decide_rule(session: Session, *, proposal_id: UUID, user: User, decision: Li
         return RuleAwaitsChecker(proposal_id=proposal_id, rule_key=payload["rule_key"])
     rule = RuleRepository(session).add_version(feed_id=proposal.feed_id, rule_key=payload["rule_key"],
                                                sql=payload["sql"], description=payload["description"],
-                                               proposal_id=proposal_id)
+                                               proposal_id=proposal_id, references=payload.get("references", []))
     return RuleStored(rule=rule)

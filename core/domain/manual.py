@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from core.domain.common import NonBlank, SnakeName
 from core.domain.mapping import ElementOption
 from core.domain.profiling import ActionKind
+from core.domain.rules import RuleReference
 from core.domain.transformation import TransformSteps
 
 
@@ -60,13 +61,15 @@ class ManualRule(_Item):
     sql: NonBlank | None = None
     description: NonBlank | None = None
     element_keys: list[str] = Field(default_factory=list)
+    references: list[RuleReference] = Field(default_factory=list)  # 7.32b: the ref_ tables its own SQL reads
 
     @model_validator(mode="after")
     def _a_template_or_the_whole_rule(self) -> ManualRule:
         own = (self.rule_key, self.sql, self.description)
         if self.template is None and not all(own):
             raise ValueError("a rule is a template, or its own rule_key, sql and description")
-        if self.template is not None and any(v is not None for v in own) or (self.template and self.element_keys):
+        if self.template is not None and any(v is not None for v in own) or (
+                self.template and (self.element_keys or self.references)):
             raise ValueError("a template rule takes everything from the template: give nothing else")
         return self
 

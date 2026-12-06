@@ -9,11 +9,13 @@ not_negative   an integer or decimal element is zero or more
 in_whole_lots  the traded volume is a multiple of 100
 not_in_future  a datetime element is not later than now
 one_row_per_key an identifier and the price date together appear once
+exists_in_feed (phase 7.32b) a value of the element is in another feed's released data; offered to people only
+               (core/steps/rule_references.py), never in the agent's input
 """
 
 from __future__ import annotations
 
-from core.domain.rules import MAX_TEMPLATES, RuleTemplateOffer
+from core.domain.rules import MAX_TEMPLATES, RuleReference, RuleTemplateOffer
 from core.engine.curate import quoted
 
 IDENTIFIERS = ("instrument_id", "isin", "cusip", "sedol", "figi", "ticker")
@@ -47,6 +49,17 @@ def element_offers(key: str, data_type: str) -> list[RuleTemplateOffer]:
         offer("not_in_future", "not_in_future", f"{_words(key)} is not in the future.",
               _select(f"{column} > CAST(current_timestamp AS TIMESTAMP)"))
     return offers[:MAX_TEMPLATES]
+
+
+def exists_in_feed_offer(ref: RuleReference) -> RuleTemplateOffer:
+    """"<element> exists in <feed code>": a non-empty value not among the referenced feed's values is flagged (an empty one
+    is the `present` template's)."""
+    column = quoted(ref.element_key)
+    return RuleTemplateOffer(
+        template="exists_in_feed", rule_key=f"{ref.element_key}_exists_in_{ref.feed_code}",
+        description=f"{_words(ref.element_key)} exists in {ref.feed_code}.",
+        sql=_select(f"{column} IS NOT NULL AND {column} NOT IN (SELECT value FROM {quoted(ref.table)})"),
+        element_keys=[ref.element_key], references=[ref])
 
 
 def feed_offers(element_keys: list[str]) -> list[RuleTemplateOffer]:

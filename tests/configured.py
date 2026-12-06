@@ -105,13 +105,16 @@ RULE_SQL = "SELECT _row FROM curated WHERE close_price IS NULL"
 
 def rule_proposal(session, feed_id: UUID, rule_key: str = "close_price_present", *, sql: str = RULE_SQL,
                   description: str = "Price is present.", decision: str | None = None,
-                  note: str | None = None) -> Proposal:
+                  note: str | None = None, references: Sequence[dict] = ()) -> Proposal:
     """A rule proposal of the real shape on a logged call; pending unless decision is given. 'approved' is
-    decided by the steward, then the checker; 'rejected' by the steward."""
+    decided by the steward, then the checker; 'rejected' by the steward. `references` (phase 7.32b): the payload's."""
     registered(session, feed_id)
     repo = ProposalRepository(session)
+    payload = {"rule_key": rule_key, "sql": sql, "description": description}
+    if references:
+        payload["references"] = [dict(r) for r in references]
     proposal = repo.create(proposal_log_id=logged_call(session, "RuleRecommenderAgent", "rule_recommender").id,
-                           kind="rule", payload={"rule_key": rule_key, "sql": sql, "description": description},
+                           kind="rule", payload=payload,
                            autonomy="A2", required_approver_roles=["data_steward", "checker"], feed_id=feed_id)
     if decision == "approved":
         for role in ("data_steward", "checker"):
@@ -123,11 +126,13 @@ def rule_proposal(session, feed_id: UUID, rule_key: str = "close_price_present",
 
 
 def approved_rule(session, feed_id: UUID, rule_key: str = "close_price_present", *, sql: str = RULE_SQL,
-                  description: str = "Price is present.") -> Rule:
+                  description: str = "Price is present.", references: Sequence[dict] = ()) -> Rule:
     """The rule's next version: a proposal of exactly this rule, approved by both steps, written."""
-    proposal = rule_proposal(session, feed_id, rule_key, sql=sql, description=description, decision="approved")
+    proposal = rule_proposal(session, feed_id, rule_key, sql=sql, description=description, decision="approved",
+                             references=references)
+    extra = {"references": [dict(r) for r in references]} if references else {}
     return RuleRepository(session).add_version(feed_id=feed_id, rule_key=rule_key, sql=sql,
-                                               description=description, proposal_id=proposal.id)
+                                               description=description, proposal_id=proposal.id, **extra)
 
 
 # ---------------------------------------------------------------- transformations (phase 7.8, migration 0023)
@@ -194,10 +199,12 @@ def a_load(session, feed_id: UUID, status: str = "received", *, purpose: str = "
 
 def certified_load(session, feed_id: UUID, status: str = "released", *, rows: int = 10,
                    content: bytes | None = None, file_ref: str | None = None, received_at: datetime | None = None,
-                   arrival_detail: dict | None = None) -> Load:
+                   arrival_detail: dict | None = None, values: Sequence[dict] | None = None) -> Load:
     """A scheduled load of the feed, reached the way the database allows (0019): a go-live, an arrival
     (on_time_complete, with `arrival_detail`: phase 7.24, a drift report), `rows` standard records, four completed stages,
-    loaded, a certification, then released (no record flagged: score 100.0) or held (half flagged: score 50.0; threshold 90)."""
+    loaded, a certification, then released (no record flagged: score 100.0) or held (half flagged: score 50.0; threshold 90).
+    `values` (phase 7.32b): each record's values, one per row (rows = their number)."""
+    rows = len(values) if values is not None else rows
     gl = go_live(session, feed_id)
     repo = LoadRepository(session)
     load = repo.create(feed_id=feed_id, file_ref=file_ref or f"local://raw/{feed_id}/scheduled.csv",
@@ -206,7 +213,8 @@ def certified_load(session, feed_id: UUID, status: str = "released", *, rows: in
                         content_sha256=hashlib.sha256(load.id.bytes if content is None else content).hexdigest())
     flagged = 0 if status == "released" else rows // 2
     StandardRecordRepository(session).add_many(load_id=load.id, feed_id=feed_id, records=[
-        StandardRecordDraft(row_number=number, values={}, flags=["synthetic_rule"] if number <= flagged else [])
+        StandardRecordDraft(row_number=number, values=dict(values[number - 1]) if values is not None else {},
+                            flags=["synthetic_rule"] if number <= flagged else [])
         for number in range(1, rows + 1)])
     now = datetime.now(UTC)
     repo.record_stages(load.id, [LoadStageDraft(stage=name, outcome="stage_completed", rows_in=rows, rows_out=rows,

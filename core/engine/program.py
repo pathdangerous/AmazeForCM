@@ -25,7 +25,7 @@ from core.engine.curate import (
     key_columns_found,
     uncast_sql,
 )
-from core.engine.sandbox import HEADER_SQL, raw_load_sql, staging_ddl_sql
+from core.engine.sandbox import HEADER_SQL, raw_load_sql, reference_sql, staging_ddl_sql
 from core.engine.transform import STRPTIME, TYPE_SQL, column_sql, literal
 
 LOG_COLUMNS = ("function", "rule_key", "column_name", "error", "rows_affected", "at")
@@ -35,6 +35,10 @@ RULE_TIMEOUT_SECONDS = 5
 SPARK_DATE = {"%d-%m-%Y": "dd-MM-yyyy", "%m-%d-%Y": "MM-dd-yyyy", "%d/%m/%Y": "dd/MM/yyyy", "%m/%d/%Y": "MM/dd/yyyy",
               "%Y-%m-%d": "yyyy-MM-dd", "%Y%m%d": "yyyyMMdd", "%d.%m.%Y": "dd.MM.yyyy"}
 assert set(SPARK_DATE) == set(STRPTIME.values())
+# 7.32b: Spark's name of each element type (transform.TYPE_SQL holds DuckDB's), for a reference table's cast
+SPARK_TYPE = {"string": "STRING", "integer": "BIGINT", "decimal": "DECIMAL(38,10)", "date": "DATE", "datetime": "TIMESTAMP",
+              "boolean": "BOOLEAN"}
+assert set(SPARK_TYPE) == set(TYPE_SQL)
 
 
 def function_names(prefix: str, items: list[str]) -> list[str]:
@@ -78,6 +82,13 @@ class _Parts:
         self.keep_last = keep_last_sql(keys) if self.policy == "keep_last" else None
         self.curated = curated_sql(found) if found else None
         self.rows = curated_rows_sql(found) if found else None
+        # 7.32b: table -> (feed code, element, element type), from the rules that declare references (none: no text added).
+        # A reference names an element the feed maps (rule_references.py), so its glossary type is the mapped column's.
+        types = {c.element_key: c.data_type for c in configuration.columns}
+        self.references = {ref.table: (ref.feed_code, ref.element_key, types.get(ref.element_key, "string"))
+                           for rule in configuration.rules for ref in rule.references}
+        self.rule_references = {rule.rule_key: [ref.table for ref in rule.references]
+                                for rule in configuration.rules if rule.references}
 
 
 def _head(feed_code: str, feed_name: str, engine: str, run: str) -> list[str]:
@@ -148,8 +159,9 @@ def _column_and_rule_functions(p: _Parts, quote, cursor: str) -> list[str]:
                   '    Fails with the values that are not empty and did not cast."""',
                   f"    _unreadable({cursor}, {quote(uncast_sql(f))!r}, {f.source_field!r}, {f.data_type!r})", ""]
     for name, rule in zip(p.rule_names, p.configuration.rules, strict=True):
+        reads = f" It reads {', '.join(ref.table for ref in rule.references)}." if rule.references else ""
         lines += ["", f"def {name}({cursor}):",
-                  f'    """Rule {_doc(rule.rule_key)}: the `_row` of every row that breaks it (the approved SQL)."""',
+                  f'    """Rule {_doc(rule.rule_key)}: the `_row` of every row that breaks it (the approved SQL).{reads}"""',
                   f"    return _flagged({cursor}, {quote(rule.sql)!r})", ""]
     lines += ["", f"COLUMN_CHECKS = [{', '.join(f'({n!r}, {f.source_field!r}, {n})' for n, f in zip(p.casts, p.found, strict=True))}]",
               f"RULES = [{', '.join(f'({n!r}, {r.rule_key!r}, {n})' for n, r in zip(p.rule_names, p.configuration.rules, strict=True))}]",
@@ -230,6 +242,50 @@ def _parallel(con, functions, timeout=None):
 '''
 
 
+# 7.32b: a feed with a rule that declares references. Its program loads each reference table from `refs` (the values the
+# referenced feed's latest released load holds; the caller reads them) just before the rules, as the engine loads them
+# before the sandbox is locked; a rule whose table is missing from `refs` does not run and is logged with the engine's words.
+_REFERENCE_FUNCTIONS = '''
+
+def missing_reference(rule_key, refs):
+    """The error of a rule whose reference table is not in `refs` (its first, in the rule's order), else None."""
+    for table in RULE_REFERENCES.get(rule_key, []):
+        if table not in (refs or {}):
+            return "reference not released: " + REFERENCES[table][0]
+    return None
+'''
+
+_REFERENCE_RULES_BEFORE = '''    _before_rules(con)
+    flags, counts, broken = {}, {}, False
+    for (function, rule_key, _), (flagged, error) in zip(RULES, _parallel(con, RULES, timeout)):
+'''
+_REFERENCE_RULES_AFTER = '''    load_references(con, refs)
+    _before_rules(con)
+    flags, counts, broken = {}, {}, False
+    runnable = [entry for entry in RULES if missing_reference(entry[1], refs) is None]
+    ran = dict(zip([entry[1] for entry in runnable], _parallel(con, runnable, timeout)))
+    for function, rule_key, _ in RULES:
+        missing = missing_reference(rule_key, refs)
+        flagged, error = (None, (missing, None, True)) if missing else ran[rule_key]
+'''
+
+
+def _main_flow(p: _Parts) -> str:
+    """The shared flow; with references, `_load` takes `refs` and the rules loop leaves out a rule whose table is missing."""
+    if not p.references:
+        return _MAIN_FLOW
+    assert _REFERENCE_RULES_BEFORE in _MAIN_FLOW and "\ndef _load(con, path, timeout):\n" in _MAIN_FLOW
+    return (_MAIN_FLOW.replace("\ndef _load(con, path, timeout):\n", "\ndef _load(con, path, timeout, refs=None):\n")
+            .replace(_REFERENCE_RULES_BEFORE, _REFERENCE_RULES_AFTER))
+
+
+def _reference_constants(p: _Parts) -> list[str]:
+    if not p.references:
+        return []
+    return [f"REFERENCES = {p.references!r}  # table -> (feed code, element, type): its latest released load's values",
+            f"RULE_REFERENCES = {p.rule_references!r}  # the reference tables each rule reads"]
+
+
 def _duplicate_function(p: _Parts, quote, keep_last: str) -> list[str]:
     if p.policy is None:
         return ["", "def duplicate_keys(con):", '    """No key columns in the file: no duplicate check."""',
@@ -254,12 +310,15 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
     p = _Parts(header, found, configuration)
     same = lambda sql: sql  # noqa: E731 (DuckDB runs the engine's text as it is)
     lines = _head(feed_code, feed_name, "DuckDB in memory; the only imports are duckdb and the standard library.",
-                  f"python {feed_code}.py <file.csv>   (prints the summary as JSON)")
+                  f"python {feed_code}.py <file.csv>{' [refs.json]' if p.references else ''}   (prints the summary as JSON)")
     lines += ["import json", "import sys", "import threading", "from concurrent.futures import ThreadPoolExecutor",
               "from datetime import datetime, timezone", "", "import duckdb", ""]
     lines += [f"HEADER_SQL = {HEADER_SQL!r}", f"STAGING_DDL = {staging_ddl_sql(header)!r}",
               f"LOAD_SQL = {raw_load_sql()!r}", f"KEEP_LAST_SQL = {p.keep_last!r}"]
     lines += _constants(p, feed_code, same)
+    if p.references:  # 7.32b: the engine's own statement per reference table
+        sql = {table: reference_sql(table, data_type) for table, (_, _, data_type) in p.references.items()}
+        lines += _reference_constants(p) + [f"REFERENCE_SQL = {sql!r}", ""]
     lines += [
         "EXCEPTION_LOG_DDL = ('CREATE TABLE exception_log (function VARCHAR, rule_key VARCHAR, column_name VARCHAR, '",
         "                     'error VARCHAR, rows_affected BIGINT, \"at\" TIMESTAMP)')", "",
@@ -340,16 +399,29 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
         "def _curated_rows(con):",
         "    return con.execute(CURATED_ROWS_SQL).fetchall()",
     ]
-    lines += _MAIN_FLOW.split("\n")
+    if p.references:
+        lines += [
+            "",
+            "",
+            "def load_references(con, refs):",
+            '    """Each reference table a rule reads, from `refs` ({table: [values]}), built as the engine builds it."""',
+            "    for table, values in (refs or {}).items():",
+            "        if table in REFERENCE_SQL:",
+            '            con.execute(REFERENCE_SQL[table], {"values": [None if v is None else str(v) for v in values]})',
+        ] + _REFERENCE_FUNCTIONS.split("\n")
+    lines += _main_flow(p).split("\n")
+    refs = ", refs=None" if p.references else ""
     lines += [
         "",
-        "def main(path, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
-        '    """Load one file: {"rows", "held" (a reason or None), "flags" (per rule), "records", "exception_log"}."""',
+        f"def main(path{refs}, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
+        '    """Load one file: {"rows", "held" (a reason or None), "flags" (per rule), "records", "exception_log"}.'
+        + ('\n    `refs`: {reference table: [values]}, read from each referenced feed\'s latest released load."""'
+           if refs else '"""'),
         '    con = duckdb.connect(":memory:", config={"autoinstall_known_extensions": False,',
         '                                             "autoload_known_extensions": False})',
         "    try:",
         "        con.execute(EXCEPTION_LOG_DDL)",
-        "        summary = _load(con, str(path), rule_timeout_seconds)",
+        f"        summary = _load(con, str(path), rule_timeout_seconds{', refs' if refs else ''})",
         '        logged = con.execute("SELECT * FROM exception_log ORDER BY rowid").fetchall()',
         '        summary["exception_log"] = [dict(zip(LOG_COLUMNS, row)) for row in logged]',
         "        return summary",
@@ -358,7 +430,8 @@ def duckdb_program(*, feed_code: str, feed_name: str, header: list[str], found: 
         "",
         "",
         'if __name__ == "__main__":',
-        "    result = main(sys.argv[1])",
+        ("    result = main(sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8')) if len(sys.argv) > 2 else None)"
+         if refs else "    result = main(sys.argv[1])"),
         "    print(json.dumps(result, default=str, indent=2))",
         '    sys.exit(1 if result["held"] else 0)',
     ]
@@ -412,12 +485,15 @@ def spark_program(*, feed_code: str, feed_name: str, header: list[str], found: l
     lines = _head(feed_code, feed_name, "PySpark (Spark 3.5 or later): the same functions over a SparkSession, the "
                   "statements in Spark SQL.\nText for deployment only: nothing in Amaze runs it. Rule SQL is DuckDB SQL "
                   "with backtick identifiers; a rule\nthat needs a DuckDB-only function fails in its own function and is "
-                  "logged.", f"spark-submit {feed_code}_spark.py <file.csv>")
+                  "logged.", f"spark-submit {feed_code}_spark.py <file.csv>{' [refs.json]' if p.references else ''}")
     lines += ["import json", "import sys", "import threading", "from concurrent.futures import ThreadPoolExecutor",
               "from datetime import datetime, timezone", "",
               "from pyspark.sql import SparkSession, Window", "from pyspark.sql import functions as F", ""]
     lines += [f"STAGING_DDL = {staging_ddl_sql(header)!r}  # the engine's staging table; Spark reads the CSV as text instead"]
     lines += _constants(p, feed_code, spark_sql)
+    if p.references:
+        types = {table: SPARK_TYPE[data_type] for table, (_, _, data_type) in p.references.items()}
+        lines += _reference_constants(p) + [f"REFERENCE_TYPES = {types!r}", ""]
     lines += [
         "LOG_SCHEMA = ('function STRING, rule_key STRING, column_name STRING, error STRING, rows_affected BIGINT, '",
         "              '`at` TIMESTAMP')",
@@ -497,21 +573,35 @@ def spark_program(*, feed_code: str, feed_name: str, header: list[str], found: l
         "def _curated_rows(spark):",
         "    return [tuple(row) for row in spark.sql(CURATED_ROWS_SQL).collect()]",
     ]
-    lines += re.sub(r"\bcon\b", "spark", _MAIN_FLOW).split("\n")
+    if p.references:  # 7.32b: each reference table a temporary view, cast as the engine casts it
+        lines += [
+            "",
+            "",
+            "def load_references(spark, refs):",
+            '    """Each reference table a rule reads, from `refs` ({table: [values]}), as a temporary view `value`."""',
+            "    for table, values in (refs or {}).items():",
+            "        if table in REFERENCE_TYPES:",
+            '            frame = spark.createDataFrame([(None if v is None else str(v),) for v in values], "v STRING")',
+            '            frame.selectExpr(f"try_cast(v AS {REFERENCE_TYPES[table]}) AS value").where("value IS NOT NULL")'
+            ".distinct().createOrReplaceTempView(table)",
+        ] + _REFERENCE_FUNCTIONS.split("\n")
+    lines += re.sub(r"\bcon\b", "spark", _main_flow(p)).split("\n")
+    refs = ", refs=None" if p.references else ""
     lines += [
         "",
-        "def main(path, spark=None, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
+        f"def main(path{refs}, spark=None, rule_timeout_seconds=RULE_TIMEOUT_SECONDS):",
         '    """Load one file: {"rows", "held" (a reason or None), "flags" (per rule), "records", "exception_log"}."""',
         '    spark = spark or SparkSession.builder.appName(FEED_CODE).getOrCreate()',
         "    _LOGGED.clear()",
         '    spark.createDataFrame([], LOG_SCHEMA).createOrReplaceTempView("exception_log")',
-        "    summary = _load(spark, str(path), rule_timeout_seconds)",
+        f"    summary = _load(spark, str(path), rule_timeout_seconds{', refs' if refs else ''})",
         '    summary["exception_log"] = [dict(zip(LOG_COLUMNS, row)) for row in _LOGGED]',
         "    return summary",
         "",
         "",
         'if __name__ == "__main__":',
-        "    result = main(sys.argv[1])",
+        ("    result = main(sys.argv[1], json.load(open(sys.argv[2], encoding='utf-8')) if len(sys.argv) > 2 else None)"
+         if refs else "    result = main(sys.argv[1])"),
         "    print(json.dumps(result, default=str, indent=2))",
         '    sys.exit(1 if result["held"] else 0)',
     ]

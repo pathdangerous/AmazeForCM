@@ -305,6 +305,23 @@ Order of precedence when they disagree:
   committed, then the job's fetch-and-load. A late breach names the feeds waited on; Monitoring shows amber "Waiting for <codes>".
   `amaze_delete_feed()` (new version) deletes the feed's three kinds of row and refuses (2BP01) a feed another feed's current
   version names; the step answers `has_dependents` (409) naming them. Never work around these checks.
+- Phase 7.32b (`docs/plans/phase-7.32b.md`, migration `0050`): a rule checks a column against another feed's released data.
+  **No model call.** A rule may declare `references` [(feed_code, element_key)]: the rule proposal's payload key `references`
+  (left out when empty, so an agent's payload is unchanged) and `rules.rule_references` (jsonb array); **the one trigger
+  changed**, `amaze_require_rule_matches_proposal()`, also compares them. Each reference is the read-only table
+  `ref_<feed_code>_<element_key>` (column `value`): the element's distinct, non-empty values in that feed's latest released load,
+  read by code (`core/engine/references.py`, `read_references()`), loaded by `Sandbox.load_reference()` (the statement
+  `reference_sql()`, values a bind parameter) **before** `lock()`. `check_rule_sql(sql, references)` refuses any `ref_` table a
+  rule does not declare (`duckdb.get_table_names`; a text scan when it cannot bind), so an agent's rule reads none. A feed with no
+  released load (no such feed, or no value of the element) is the typed `reference_not_released`. `plan_load()`,
+  `engine_plan_for()` and `pipeline_plan()` read the references when the load starts; a rule whose reference is not released does
+  not run and is a rule error (7.33b) "reference not released: <feed code>" (the load is held); any other load fails on it.
+  People only: the template `exists_in_feed` and the "Reads other feeds' data" ticks offer exactly `reference_options()`
+  (`core/steps/rule_references.py`: an element the feed maps that a current load dependency's released product has); anything
+  else is `ManualItemRefused`. The agent's input is unchanged (the back-test's `declared_references`/`reference_tables` are
+  excluded fields). Rule rows add the outcome `reference_not_released`. The generated program gains reference text only for a
+  feed with a reference rule (`main(path, refs=...)`, `RULE_REFERENCES`, a missing table logged and held `rule_error`), so
+  other feeds' code hashes are unchanged. Never work around these checks.
 - Phase 7.30 (`docs/plans/phase-7.30.md`, migration `0046`): **no model call is added.** 0046 adds the onboarding event
   `column_held` to `ck_onboarding_events_event` only; no table and no trigger changed. **Hold:** a cannot-map column held during
   the onboarding (`POST /onboardings/{id}/cannot-map`, action `hold`) is not loaded and blocks neither the mapping step nor
