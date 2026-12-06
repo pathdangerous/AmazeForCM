@@ -238,6 +238,16 @@ export type SlaAnswer =
   | { outcome: "sla_shown"; feed_id: string; current: SlaConfigT; versions: SlaConfigT[]; breaches: SlaBreachT[];
       counts: Record<SlaEvent, number>; arrived_not_loaded: boolean; backend_users: string[] }
   | { outcome: "sla_not_set"; feed_id: string; arrived_not_loaded: boolean; backend_users: string[] };
+
+// ---- phase 7.32a: the feeds a feed depends on, and its open wait (GET/POST /feeds/{id}/load-dependencies)
+export type DependencyFeedT = { feed_id: string; code: string; name: string };
+export type DependencyVersionT = { id: string; feed_id: string; version: number; created_at: string; decided_by: string;
+  depends_on: DependencyFeedT[] };
+export type OpenWaitT = { id: string; feed_id: string; business_date: string; waiting_on: DependencyFeedT[]; at: string };
+export type DependenciesAnswer = { outcome: "dependencies_shown"; feed_id: string; current: DependencyVersionT | null;
+  versions: DependencyVersionT[]; dependents: DependencyFeedT[]; open_wait: OpenWaitT | null; choices: DependencyFeedT[] };
+export type WaitingOnDependencyT = { outcome: "waiting_on_dependency"; feed_id: string; business_date: string;
+  waiting_on: DependencyFeedT[]; since: string | null; message: string };
 export type SlaChecked = { outcome: "sla_checked"; now: string; feeds: number; opened: number; sent: number; closed: number;
                            arrived_not_loaded: number };
 
@@ -305,7 +315,8 @@ export async function getAuditCsv(month: string, feed: string, person: string, d
   return response.text();
 }
 export type RerunResult = { outcome: string; load_id: string; reason?: string; detail?: string | null; status?: string;
-  trust_score?: string; previous_score?: string | null; waived_rows?: number; open_groups?: number };
+  trust_score?: string; previous_score?: string | null; waived_rows?: number; open_groups?: number;
+  message?: string }; // phase 7.32a: waiting_on_dependency's words
 export const decideExceptionGroups = (loadId: string, body: { group_keys: string[]; decision: "approved" | "rejected";
   note?: string }, devUser: string) =>
   apiPost<{ result: { outcome: string; decided?: { group_key: string; state: string }[] }; exceptions: LoadExceptions }>(

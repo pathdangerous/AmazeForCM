@@ -839,6 +839,8 @@ def _job_first_load(env: _Env) -> _Work:
     if env.ctx.load_now is None:
         raise StepNotReady("No loader is configured for the first load")
     result = env.ctx.load_now(env.feed_id)
+    if getattr(result, "outcome", None) == "waiting_on_dependency":  # phase 7.32a: a dependency has not released yet
+        return _Work(failed=f"The first load did not start. {result.message}")
     if result.get("fetch") != "fetched":
         return _Work(failed=f"The first file was not fetched: {result.get('fetch')}.")
     product = env.read(lambda s: ProductRepository(s).for_feed(env.feed_id))

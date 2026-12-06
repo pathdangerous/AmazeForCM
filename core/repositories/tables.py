@@ -1134,6 +1134,55 @@ class BreachClosureRow(Base):
     load_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("loads.id"))
 
 
+class FeedDependencyRow(Base):
+    """Phase 7.32a: one version of the feeds a feed depends on (the whole list; empty is no dependencies). A person's setting.
+    Append-only (migration 0049); the guard checks the version, self, twice, registered and cycles. No foreign key on the named
+    feeds: an old version may name a feed deleted since."""
+
+    __tablename__ = "feed_dependencies"
+    __table_args__ = (UniqueConstraint("feed_id", "version"), CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    depends_on: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class DependencyWaitRow(Base):
+    """Phase 7.32a: a fetch-and-load that did not start because a dependency had not released data for the business date. One
+    open wait per feed (the guard). Append-only (migration 0049)."""
+
+    __tablename__ = "dependency_waits"
+    __table_args__ = (CheckConstraint("cardinality(waiting_on) >= 1", name="waiting_on"),)
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    business_date: Mapped[date] = mapped_column(Date)
+    waiting_on: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DependencyWaitClosureRow(Base):
+    """Phase 7.32a: a wait closed, dependencies_ready or business_date_over. One per wait. Append-only (migration 0049)."""
+
+    __tablename__ = "dependency_wait_closures"
+    __table_args__ = (UniqueConstraint("wait_id"),
+                      CheckConstraint("reason IN ('dependencies_ready', 'business_date_over')", name="reason"),
+                      CheckConstraint("length(btrim(detail)) > 0", name="detail"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    wait_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("dependency_waits.id"))
+    closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text)
+
+
 class ImpactRecordRow(Base):
     """Phase 7.23: the impact of one change on one feed's product, who approved it, and (in `detail`) the items the panel showed
     and the people told. One row per change and feed: change_key is unique, so a change tells each consumer once. Append-only,

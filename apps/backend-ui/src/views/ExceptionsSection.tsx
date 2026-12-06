@@ -44,6 +44,7 @@ export function rerunWords(r: RerunResult): string {
     case "rerun_needs_go_live": return `The rerun needs the data owner's go-live first. ${r.detail ?? ""}`;
     case "nothing_to_rerun": return r.reason === "not_held" ? "Only a held load is rerun." : "Nothing was resolved since the last rerun.";
     case "rerun_in_progress": return "Another load of this feed is running; try again when it has finished.";
+    case "waiting_on_dependency": return r.message ?? "Waiting for a feed it depends on."; // phase 7.32a: no new load
     default: return `The rerun was not loaded (${r.status ?? r.outcome})${r.detail ? `: ${r.detail}` : ""}.`;
   }
 }

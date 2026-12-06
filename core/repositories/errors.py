@@ -90,6 +90,17 @@ class PipelineNotPassed(RepositoryError):
     """Step 11 (phase 7.17): the code of the configuration being approved has no passed pipeline run. The API answers 409."""
 
 
+class HasDependents(RepositoryError):
+    """Phase 7.32a, typed outcome has_dependents: another feed's current dependencies name this feed, so it is not deleted
+    (the message names them; amaze_delete_feed() refuses too). The API answers 409."""
+
+    outcome = "has_dependents"
+
+    def __init__(self, message: str, dependents: list[str]):
+        super().__init__(message)
+        self.dependents = dependents
+
+
 class FeedNotLive(RepositoryError):
     """Only a live (registered) feed is paused (phase 7.9, migration 0027)."""
 

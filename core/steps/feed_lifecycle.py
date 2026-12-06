@@ -23,7 +23,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from core.domain.feed import Feed
-from core.repositories.errors import FeedNotFound, FeedNotLive, FeedNotPaused, LoadInProgress, NotOwnerOrOperations
+from core.repositories.dependencies import DependencyRepository
+from core.repositories.errors import (FeedNotFound, FeedNotLive, FeedNotPaused, HasDependents, LoadInProgress,
+                                      NotOwnerOrOperations)
 from core.repositories.feeds import FeedRepository
 from core.repositories.requirements import RequirementRepository
 from core.repositories.source_choices import SourceChoiceRepository
@@ -165,10 +167,16 @@ def delete_feed(session: Session, *, feed_id: UUID, user: User, reason: str, blo
     """Hard-delete a feed through amaze_delete_feed(): every row of the feed goes, glossary elements and the proposals
     they were made from stay, the deletion is recorded in feed_deletions. Requirements that selected the feed go back
     to no_source_found and their requesters are told, with the product's owner and grantees. Then the blobs go (after
-    the database delete; a blob that cannot go is counted, not undone). LoadInProgress: a load is received."""
+    the database delete; a blob that cannot go is counted, not undone). LoadInProgress: a load is received.
+    HasDependents (phase 7.32a): another feed's current dependencies name this one (the database refuses too)."""
     reason = _reason(reason)
     feed = _locked_for_delete(session, feed_id)
     _may_act(feed, user)
+    dependencies = DependencyRepository(session)
+    dependents = sorted(f.code for f in dependencies.feeds(dependencies.dependents(feed_id)))
+    if dependents:
+        raise HasDependents(f"{feed.code} is not deleted: {', '.join(dependents)} depend on it. Remove it from their "
+                            "dependencies first.", dependents)
     keys, log_ids = _blob_keys(session, feed_id)
     log_keys = _log_keys(session, log_ids) if log_ids else {}
     selecting = SourceChoiceRepository(session).requirements_selecting(feed_id)
@@ -183,6 +191,8 @@ def delete_feed(session: Session, *, feed_id: UUID, user: User, reason: str, blo
             raise LoadInProgress(f"{feed.code} has a load in progress: wait for it to finish") from exc
         if code == "P0002":
             raise FeedNotFound(f"No feed with id {feed_id}") from exc
+        if code == "2BP01":  # a dependency named it since the check above
+            raise HasDependents(f"{feed.code} is not deleted: other feeds depend on it", []) from exc
         raise
 
     requirements = RequirementRepository(session)

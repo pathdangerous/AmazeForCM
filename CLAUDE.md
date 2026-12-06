@@ -290,6 +290,21 @@ Order of precedence when they disagree:
   than 24 hours is not opened. `record_missing_alerts()` skips a feed whose SLA has a late level. Monitoring: an open
   running_long breach is amber "Running long"; each open breach adds "SLA <event> open at level <n>", which colours nothing.
   Every SLA table has a `feed_id`, and `amaze_delete_feed()` (new version) deletes them. Never work around these checks.
+- Phase 7.32a (`docs/plans/phase-7.32a.md`, migration `0049`): a feed waits for the feeds it depends on. **No model call.** A
+  feed's dependencies are a person's setting (`backend_team`), never a proposal: `feed_dependencies` holds one version per change
+  with the whole list (`depends_on uuid[]`, empty is none), append-only (the guard needs the previous version plus 1, refuses the
+  feed itself, a feed twice, a feed not `registered`/`paused` and any cycle, under the advisory lock `amaze_feed_dependencies`;
+  `core/steps/dependencies.py` names them first: `dependency_cycle`, `not_registered`, `self_dependency`, 422).
+  `GET/POST /api/amaze/feeds/{id}/load-dependencies` (`/dependencies` is 7.23's impact read). Before a fetch-and-load (the daily
+  job, Load now, the rerun) each dependency must have a **released** scheduled load received on the feed's business date (the
+  date, in the feed's schedule time zone, of the due instant 7.21's matching gives `now`; one-time or no schedule: the
+  dependency's latest load released); otherwise nothing is fetched or loaded, no load row is made, one open `dependency_waits`
+  row is kept (the guard: one open wait per feed) and the answer is `waiting_on_dependency` ("Waiting for <code> to release data
+  for <date>."). The rerun writes no wait and checks the held load's own date. The SLA check (and "Check SLAs now") re-tries
+  open waits first: feed row locked, the closure (`dependency_wait_closures`, `dependencies_ready` or `business_date_over`)
+  committed, then the job's fetch-and-load. A late breach names the feeds waited on; Monitoring shows amber "Waiting for <codes>".
+  `amaze_delete_feed()` (new version) deletes the feed's three kinds of row and refuses (2BP01) a feed another feed's current
+  version names; the step answers `has_dependents` (409) naming them. Never work around these checks.
 - Phase 7.30 (`docs/plans/phase-7.30.md`, migration `0046`): **no model call is added.** 0046 adds the onboarding event
   `column_held` to `ck_onboarding_events_event` only; no table and no trigger changed. **Hold:** a cannot-map column held during
   the onboarding (`POST /onboardings/{id}/cannot-map`, action `hold`) is not loaded and blocks neither the mapping step nor

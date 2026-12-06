@@ -7,7 +7,7 @@ runs (7.17) and the consumers (7.23). The severity of a row is code, one functio
 
     red     the delivery is missing, or the latest scheduled load is held (a breaking structure change is one such hold)
     amber   (when not red) the delivery is late, or exception groups are open, or the last pipeline run did not pass, or
-            (phase 7.31) an SLA running_long breach is open
+            (phase 7.31) an SLA running_long breach is open, or (phase 7.32a) a dependency wait is open ("Waiting for <codes>")
     green   everything else
 Phase 7.31: every open SLA breach is also a reason line, "SLA <event> open at level <n>", which colours nothing.
 
@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.repositories.dependencies import DependencyRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.products import ProductRepository
@@ -57,7 +58,8 @@ HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they wer
 
 def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held: bool, breaking_drift: bool, open_groups: int,
                 pipeline_failed: bool, running_long: bool = False,
-                sla_open: Sequence[tuple[str, int]] = (), rule_error: bool = False) -> tuple[Severity, list[str]]:
+                sla_open: Sequence[tuple[str, int]] = (), rule_error: bool = False,
+                waiting_for: Sequence[str] = ()) -> tuple[Severity, list[str]]:
     """The one place the colour of a row is decided (assumption 20). The reasons are in words, red ones first. Phase 7.31: an
     open running_long breach is amber ("Running long"); each open SLA breach (event, highest level sent) is a reason line
     after the others, and colours nothing."""
@@ -75,6 +77,8 @@ def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held:
         amber.append(f"{open_groups} open exception group{'' if open_groups == 1 else 's'}")
     if pipeline_failed:
         amber.append("Last pipeline run failed")
+    if waiting_for:  # phase 7.32a: an open dependency wait
+        amber.append(f"Waiting for {', '.join(waiting_for)}")
     sla = [f"SLA {event_words(event)} open at level {level}" for event, level in sla_open]
     return ("red" if red else "amber" if amber else "green"), [*red, *amber, *sla]
 
@@ -249,12 +253,14 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
         .order_by(PipelineRunRow.created_at.desc(), PipelineRunRow.id).limit(1)).first()
     consumers, _roles = consumers_of_feed(session, feed.id, product, str)
     sla = sorted(open_breaches(session, [feed.id], as_of=as_of), key=lambda b: (b.breached_at, b.event))  # phase 7.31
+    wait = DependencyRepository(session).waits_open_at([feed.id], as_of).get(feed.id)  # phase 7.32a
     severity, reasons = severity_of(delivery.status, late_minutes=delivery.late_minutes, latest_held=latest_held,
                                     breaking_drift=breaking, open_groups=open_groups,
                                     pipeline_failed=run is not None and run.outcome != "passed",
                                     running_long=any(b.event == "running_long" for b in sla),
                                     sla_open=[(b.event, b.level) for b in sla],
-                                    rule_error=latest_held and bool(RuleErrorRepository(session).for_load(last[0].id)))
+                                    rule_error=latest_held and bool(RuleErrorRepository(session).for_load(last[0].id)),
+                                    waiting_for=[f.code for f in wait.waiting_on] if wait is not None else ())
     load, cert = last if last is not None else (None, None)
     return MonitoringRow(
         feed_id=feed.id, feed_code=feed.code, feed_name=feed.name, owner_id=registration.owner_id if registration else feed.owner_id,

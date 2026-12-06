@@ -1,7 +1,7 @@
 import { Button, Group, Table, Text } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { StatusChip } from "../../../ui-shared/phase711";
-import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage } from "../api";
+import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage, type WaitingOnDependencyT } from "../api";
 import { formatWhen } from "../theme";
 import FeedSection, { useReportAttention } from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
@@ -69,10 +69,12 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
   async function loadNow() {
     setBusy(true);
     try {
-      const r = await apiPost<{ result: { fetch: string; load: string | null } }>(
+      const r = await apiPost<{ result: { fetch: string; load: string | null } | WaitingOnDependencyT }>(
         `/api/amaze/feeds/${page.feed.id}/loads`, {}, devUser);
       onError(null);
-      onMessage(r.result.load ? `Loaded: ${words(r.result.load)}.` : `Not loaded: the fetch ${words(r.result.fetch)}.`);
+      const res = r.result;
+      onMessage("outcome" in res ? res.message  // phase 7.32a: "Waiting for <code> to release data for <date>."
+        : res.load ? `Loaded: ${words(res.load)}.` : `Not loaded: the fetch ${words(res.fetch)}.`);
       onChange();
     } catch (err: unknown) {
       onError(describeError(err));

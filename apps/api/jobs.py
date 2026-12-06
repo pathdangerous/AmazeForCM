@@ -156,7 +156,9 @@ class DailyFetch:
         results: dict[str, str] = {}
         for feed_id, code in feeds:
             try:
-                results[code] = self._fetch_one(feed_id, today=today, catalogue=catalogue)
+                waits = self._gate(feed_id, by="daily job")  # phase 7.32a: a dependency not released: no fetch, no load
+                results[code] = (waits.outcome if waits is not None
+                                 else self._fetch_one(feed_id, today=today, catalogue=catalogue))
             except Exception as exc:  # one feed must not stop the others
                 log.exception("daily fetch of feed %s failed", code)
                 results[code] = f"error: {exc}"
@@ -197,14 +199,38 @@ class DailyFetch:
                 session.rollback()
                 raise
 
-    def fetch_and_load(self, feed_id: UUID, *, today: date | None = None) -> dict[str, str | None]:
-        """Operations' "Load now" for one feed: NotLive (409) without a go-live; else the fetch and, if it
+    def _now(self) -> datetime:
+        return self.clock() if self.clock is not None else datetime.now(UTC)
+
+    def _gate(self, feed_id: UUID, *, by: str):
+        """Phase 7.32a, T2: for a feed with a go-live, waiting_on_dependency (and one open wait row) when a feed it depends on
+        has not released data for its business date; else None (an open wait is closed). A feed with no go-live: None."""
+        from core.steps.dependencies import gate
+
+        with self.session_factory() as session:
+            try:
+                if GoLiveRepository(session).latest(feed_id) is None:
+                    session.rollback()
+                    return None
+                waits = gate(session, feed_id=feed_id, now=self._now(), by=by)
+                session.commit()
+                return waits
+            except Exception:
+                session.rollback()
+                raise
+
+    def fetch_and_load(self, feed_id: UUID, *, today: date | None = None):
+        """Operations' "Load now" for one feed: NotLive (409) without a go-live; phase 7.32a: waiting_on_dependency (typed,
+        nothing fetched or loaded) while a dependency has not released data for the business date; else the fetch and, if it
         fetched, the load. {"fetch": outcome, "load": the load's status, or why none was made}."""
         with self.session_factory() as session:
             live = GoLiveRepository(session).latest(feed_id)
             session.rollback()
         if live is None:
             raise NotLive("This feed has no go-live: its owner has not approved it for loading")
+        waits = self._gate(feed_id, by="Load now")
+        if waits is not None:
+            return waits
         outcome = self._fetch_one(feed_id, today=today, catalogue=None)
         if outcome != "fetched":
             return {"fetch": outcome, "load": None}
@@ -259,8 +285,15 @@ class DailyFetch:
             start_rerun,
             tell_rerun,
         )
+        from core.steps.dependencies import waiting
         from core.steps.s12_arrival import consumers_of
 
+        with self.session_factory() as session:  # phase 7.32a: checked for the held load's own business date; no wait row
+            held = LoadRepository(session).get(load_id)
+            waits = waiting(session, held.feed_id, at=held.received_at)
+            session.rollback()
+        if waits is not None:
+            return waits
         with self.session_factory() as session:
             try:
                 started = start_rerun(session, load_id=load_id, reason=reason, user=user)
@@ -527,22 +560,29 @@ class SlaCheck:
     session_factory: Callable[[], AbstractContextManager[Session]]
     dropzone_root: Path | None
     settings: Settings | None = None  # selects the notifier; None means in-app
+    # phase 7.32a, T3: the job's fetch-and-load, run for a dependency wait that became ready (None: waits are not re-tried)
+    load_now: Callable[[UUID], object] | None = None
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> SlaCheck:
+    def from_settings(cls, settings: Settings, daily: DailyFetch | None = None) -> SlaCheck:
         def sessions() -> AbstractContextManager[Session]:
             from ports.db import get_sessionmaker  # resolved when the job runs, not at start-up
 
             return get_sessionmaker()()
 
-        return cls(session_factory=sessions, dropzone_root=settings.dropzone_root, settings=settings)
+        return cls(session_factory=sessions, dropzone_root=settings.dropzone_root, settings=settings,
+                   load_now=daily.fetch_and_load if daily is not None else None)
 
     def run(self, now: datetime | None = None):
+        from core.steps.dependencies import retry_waits
         from core.steps.sla_check import check_slas
 
-        return check_slas(self.session_factory, now=now or datetime.now(UTC), dropzone_root=self.dropzone_root,
-                          notifier_for=lambda session: (get_notifier(self.settings, session=session) if self.settings
-                                                        else InAppNotifier(session)))
+        now = now or datetime.now(UTC)
+        retried = retry_waits(self.session_factory, now=now, load=self.load_now)  # first: a loaded feed closes its breach
+        checked = check_slas(self.session_factory, now=now, dropzone_root=self.dropzone_root,
+                             notifier_for=lambda session: (get_notifier(self.settings, session=session) if self.settings
+                                                           else InAppNotifier(session)))
+        return checked.model_copy(update={"waits_resumed": retried.resumed, "waits_expired": retried.expired})
 
 
 def register_sla_check(scheduler: Scheduler, check: SlaCheck, *, minutes: int) -> None:

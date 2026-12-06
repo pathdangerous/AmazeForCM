@@ -32,10 +32,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.domain.sla import SlaConfig, event_words
+from core.repositories.dependencies import DependencyRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.sla import SlaRepository
 from core.repositories.tables import BreachClosureRow, EscalationSendRow, LoadRow, SlaBreachRow
 from core.steps.deliveries import DeliveriesShown, deliveries_for_feed
+from core.steps.dependencies import wait_words
 from core.steps.feed_page import StoredFileCheck, stored_file_check, stored_file_waiting
 from core.steps.result import StepResult
 from ports.notify.base import Notifier
@@ -62,6 +64,8 @@ class SlaChecked(StepResult):
     sent: int
     closed: int
     arrived_not_loaded: int  # feeds whose drop folder holds a file newer than their last fetch
+    waits_resumed: int = 0  # phase 7.32a: dependency waits found ready and loaded (set by the job's run)
+    waits_expired: int = 0  # dependency waits whose business date was over
 
 
 def _when(at: datetime) -> str:
@@ -117,12 +121,14 @@ def _close(session: Session, feed_id: UUID, *, now: datetime, deliveries: dict) 
 def _open(session: Session, feed_id: UUID, sla: SlaConfig, *, now: datetime, deliveries, arrived: bool) -> int:
     found: list[tuple[str, datetime | None, UUID | None, datetime, str]] = []  # event, due_at, load_id, moment, detail
     if sla.late and not arrived:
+        wait = DependencyRepository(session).open_wait(feed_id)  # phase 7.32a: the breach names what the feed waits on
+        waits = f" {wait_words(wait)}" if wait is not None else ""
         for row in deliveries:
             moment = row.due_at + timedelta(minutes=row.grace_minutes)
             if row.load_id is None and moment <= now:
                 found.append(("late", row.due_at, None, moment,
                               f"The delivery expected at {_when(row.due_at)} has not arrived; its {row.grace_minutes} "
-                              f"minutes wait period ended at {_when(moment)}."))
+                              f"minutes wait period ended at {_when(moment)}.{waits}"))
     if sla.failed or sla.running_long:
         loads = session.scalars(select(LoadRow).where(LoadRow.feed_id == feed_id, LoadRow.purpose == "scheduled",
                                                       LoadRow.received_at >= now - LOOKBACK - timedelta(days=1)))

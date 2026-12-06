@@ -68,6 +68,7 @@ from core.steps.errors import ChoiceNotOffered, CodeNotConfirmed
 from core.steps.exceptions import ExceptionFixDecided
 from core.steps.impact_notices import impact_before_decision, judge, latest_status_event, settle_after_decision, settle_impact
 from core.steps.impact_of import FeedDeleted as FeedDeletedChange, FeedPaused as FeedPausedChange
+from core.steps.dependencies import WaitingOnDependency
 from core.steps.feed_lifecycle import FeedDeleted, FeedPaused, FeedResumed, delete_feed, pause_feed, resume_feed
 from core.steps.pipeline import pipeline_plan, record_pipeline_run, run_pipeline
 from core.steps.profile_again import ProfileAgainResult, again_plan, profile_again
@@ -742,7 +743,8 @@ class GoLiveResponse(BaseModel):
 
 
 class LoadNowResponse(BaseModel):
-    result: dict[str, str | None]  # {"fetch": the fetch's outcome, "load": the load's status, or None}
+    # {"fetch": the fetch's outcome, "load": the load's status, or None}; phase 7.32a: or waiting_on_dependency
+    result: WaitingOnDependency | dict[str, str | None]
     feed: FeedPage
 
 

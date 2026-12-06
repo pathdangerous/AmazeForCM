@@ -453,6 +453,20 @@ rerun. T3 the generated program holds with `rule_error` and times each rule out.
   story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
   `alembic upgrade head` on dev and on Replit (migration 0048).
 
+## Phase 7.32a — A feed waits for the feeds it depends on
+
+Plan: `docs/plans/phase-7.32a.md`. Branch `phase-7.32a` from `main` `a25c82b`. **No model call.** Migration 0049. T1 a feed's
+dependencies are a person's versioned, append-only setting (`feed_dependencies`; cycles, self and unregistered feeds refused).
+T2 before a fetch-and-load (daily job, Load now, rerun) each dependency must have released data for the feed's business date;
+otherwise nothing is fetched or loaded, a `dependency_waits` row is written and the answer is `waiting_on_dependency`. T3 the
+SLA check re-tries open waits and loads the feed once they are ready; a wait whose business date is over is closed. T4 the feed
+page, Monitoring and the depended-on feed's page show it. A feed others depend on cannot be deleted (`has_dependents`).
+
+- Out of scope: cross-reference rules (7.32b), an onboarding step for dependencies, dependencies between products.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
+  `alembic upgrade head` on dev and on Replit (migration 0049).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

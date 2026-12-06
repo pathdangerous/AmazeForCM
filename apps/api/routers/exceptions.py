@@ -26,6 +26,7 @@ from apps.api.jobs import DailyFetch
 from apps.api.transactions import in_transaction, read
 from core.domain.proposal import Proposal
 from core.steps.exception_manager import ExceptionsResult, ManagedStatus, list_exceptions
+from core.steps.dependencies import WaitingOnDependency
 from core.steps.exceptions import (
     MAX_PAGE,
     BulkResult,
@@ -119,7 +120,7 @@ class RerunBody(BaseModel):
 
 
 class RerunResponse(BaseModel):
-    result: RerunResult
+    result: RerunResult | WaitingOnDependency  # phase 7.32a: a dependency has not released data for the load's date
 
 
 @router.post("/loads/{load_id}/rerun", response_model=RerunResponse)

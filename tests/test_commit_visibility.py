@@ -1009,3 +1009,19 @@ async def test_check_slas_now_commits_the_breach_the_send_and_the_notice(own_sch
     assert committed(own_schema, "SELECT level, recipients FROM escalation_sends") == [(1, ["dev-exceptions"])]
     assert committed(own_schema, "SELECT recipient, subject FROM notifications WHERE subject LIKE 'SLA %'") == [
         ("dev-exceptions", "SLA failed level 1: syn_commit_sla_check")]
+
+
+@pytest.mark.anyio
+async def test_saving_dependencies_commits_the_version(own_schema):
+    """Phase 7.32a: POST /feeds/{id}/load-dependencies commits the new version."""
+    from tests.test_dependency_waits import feed_a
+
+    with get_sessionmaker(own_schema)() as session:
+        a, b = feed_a(session, "syn_commit_dep_a"), feed_a(session, "syn_commit_dep_b")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/feeds/{b}/load-dependencies", json={"depends_on": [str(a)]},
+                                  headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, depends_on, decided_by FROM feed_dependencies") == [
+        (1, [a], "dev-backend-team")]
