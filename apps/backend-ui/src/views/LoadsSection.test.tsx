@@ -30,6 +30,14 @@ test("a load held by a rule error says so in red and names each rule and its err
   expect(screen.getByTestId("rule-errors").textContent).toContain("broken: Binder Error: no_such_column");
 });
 
+test("a load whose file a pattern took shows its as-of date; one without says nothing (7.35)", () => {
+  const { unmount } = show(scheduledLoad({ as_of_date: "2026-12-02" }));
+  expect(screen.getByTestId("as-of-date").textContent).toBe("As of 2026-12-02");
+  unmount();
+  show();
+  expect(screen.queryByTestId("as-of-date")).toBeNull();
+});
+
 test("a load without waived rows says nothing about waivers", () => {
   show();
   expect(screen.getByTestId("certification").textContent).not.toContain("waived");

@@ -246,6 +246,13 @@ export type DependencyVersionT = { id: string; feed_id: string; version: number;
 export type OpenWaitT = { id: string; feed_id: string; business_date: string; waiting_on: DependencyFeedT[]; at: string };
 export type DependenciesAnswer = { outcome: "dependencies_shown"; feed_id: string; current: DependencyVersionT | null;
   versions: DependencyVersionT[]; dependents: DependencyFeedT[]; open_wait: OpenWaitT | null; choices: DependencyFeedT[] };
+// ---- phase 7.35: a drop-folder feed's file-name pattern (GET/POST /feeds/{id}/file-pattern)
+export type FilePatternVersionT = { id: string; feed_id: string; version: number; created_at: string; decided_by: string;
+  pattern: string | null };
+export type FilePatternAnswer = { outcome: "file_pattern_shown"; feed_id: string; current: FilePatternVersionT | null;
+  versions: FilePatternVersionT[]; not_matching: string[] };
+export type FilePatternSavedT = { outcome: "file_pattern_saved"; version: FilePatternVersionT }
+  | { outcome: "pattern_unchanged"; current: FilePatternVersionT | null };
 export type WaitingOnDependencyT = { outcome: "waiting_on_dependency"; feed_id: string; business_date: string;
   waiting_on: DependencyFeedT[]; since: string | null; message: string };
 export type SlaChecked = { outcome: "sla_checked"; now: string; feeds: number; opened: number; sent: number; closed: number;
@@ -494,6 +501,7 @@ export type LoadOnPage = {
   certification: Certification | null;
   rerun_of_load_id?: string | null; rerun_reason?: string | null;  // 7.14: a rerun of a held load's file, and why
   rule_errors?: { load_id: string; rule_key: string; error: string; at: string }[];  // 7.33b: held by a rule that could not run
+  as_of_date?: string | null;  // 7.35: the date in the file name the feed's pattern took
 };
 export type ReturnedRule = {
   rule_key: string; sql: string; description: string; share: number; flagged_rows: number; total_rows: number;

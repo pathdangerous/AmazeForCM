@@ -1025,3 +1025,20 @@ async def test_saving_dependencies_commits_the_version(own_schema):
         assert saved.status_code == 200, saved.text
     assert committed(own_schema, "SELECT version, depends_on, decided_by FROM feed_dependencies") == [
         (1, [a], "dev-backend-team")]
+
+
+@pytest.mark.anyio
+async def test_saving_a_file_pattern_commits_the_version(own_schema):
+    """Phase 7.35: POST /feeds/{id}/file-pattern commits the new version."""
+    from core.repositories.feeds import FeedRepository
+
+    with get_sessionmaker(own_schema)() as session:
+        feed = FeedRepository(session).create_candidate(code="syn_commit_pattern", name="Commit pattern", connector="dropzone",
+                                                        source_code="syn_commit_pattern", source_ref="dropzone/syn_commit_pattern")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/feeds/{feed.id}/file-pattern", json={"pattern": "BBG_{yyyy}{MM}{dd}.csv"},
+                                  headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, pattern, decided_by FROM feed_file_patterns") == [
+        (1, "BBG_{yyyy}{MM}{dd}.csv", "dev-backend-team")]

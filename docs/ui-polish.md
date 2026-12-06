@@ -149,3 +149,7 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | consumer-ui, My saved queries, API panel (phase 7.34) | The call shows a path only, not the full URL another system needs | Show the API's base URL (from the browser's origin) before the path, with its own Copy button | open |
 | consumer-ui, My saved queries, API panel (phase 7.34) | Revoke happens at once with no confirmation | Ask "Revoke <label>? Systems using it stop working" first, like Archive | open |
 | consumer-ui, My saved queries (phase 7.34) | The list does not show whether a query has an active API key | Add a small "API" chip to the row when it has one | open |
+| backend-ui, feed page, Schedule, File name (phase 7.35) | A typed pattern is not checked until Save; a bad one is a 422 alert | Show, as the person types, which file in the folder the pattern would take and its date | open |
+| backend-ui, feed page, Schedule, File name (phase 7.35) | Earlier pattern versions are not listed (the schedule lists its own) | Add "Earlier versions (n)" as the schedule does | open |
+| backend-ui, feed page, Schedule, File name (phase 7.35) | A long "Not matching the pattern" list is one run-on line | Show the first 10 names and "and n more" | open |
+| backend-ui, feed page, Loads (phase 7.35) | "As of" sits under When, so a load's two dates read as one cell | Give the as-of date its own column when any load on the page has one | open |

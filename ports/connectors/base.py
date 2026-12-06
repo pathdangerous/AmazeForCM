@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import mimetypes
+from datetime import date
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ class FetchedFile(BaseModel):
     filename: str
     content: bytes
     content_type: str | None
+    as_of_date: date | None = None  # phase 7.35: the date in the name of a drop-folder file a pattern took
 
     @property
     def size(self) -> int:

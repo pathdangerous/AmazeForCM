@@ -97,7 +97,8 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
               <Table.Tbody>
                 {page.loads.map((l) => (
                   <Table.Tr key={l.id} data-testid="load-row" data-purpose={l.purpose}>
-                    <Table.Td>{formatWhen(l.received_at)}</Table.Td>
+                    <Table.Td>{formatWhen(l.received_at)}
+                      {l.as_of_date && <div className="muted" data-testid="as-of-date">As of {l.as_of_date}</div>}</Table.Td>
                     <Table.Td>{PURPOSE[l.purpose] ?? words(l.purpose)}
                       {l.rerun_of_load_id && (
                         <div className="muted" data-testid="rerun-of">

@@ -509,6 +509,23 @@ call naming the key by id.
   story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run `alembic upgrade head`
   on dev and on Replit (migration 0051).
 
+## Phase 7.35 — A drop-folder file name with a date in it
+
+Plan: `docs/plans/phase-7.35.md`. Branch `phase-7.35` from `main` `11baf4b`. **No model call.** Migration 0052. Owner feedback
+(Bhupen): "BBG security master 02-12-2026: that is how I will receive the file." T1 per drop-folder feed, a versioned,
+append-only file-name pattern (tokens `{yyyy}` `{MM}` `{dd}`, the rest literal, case-insensitive), set by the backend team in the
+Schedule section (`GET/POST /api/amaze/feeds/{id}/file-pattern`); refused: no date token, a token twice, an unknown token. T2
+with a pattern the drop folder takes the matching file with the latest date in its name (then the newest on disk); others are
+ignored, never moved; the date is stored with the fetch as its as-of date and shown on Loads; every reader of the folder (the
+daily job, Load now, the arrived-but-not-loaded check, 7.32a's waits) uses the same rule. T3 the feed page lists the files that
+do not match.
+
+- Out of scope: patterns for HTTP sources; the as-of date as the business date for SLAs or dependencies (follow-up); renaming
+  or moving files.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story and the
+  demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
+  `alembic upgrade head` on dev and on Replit (migration 0052).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

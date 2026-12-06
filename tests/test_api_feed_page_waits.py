@@ -39,9 +39,9 @@ async def test_the_folder_is_listed_with_no_database_transaction_open(client, db
     feed_id = await confirmed_feed(client)
     real, open_while_listing = DropzoneConnector.stored, []
 
-    def listing(self, source_ref):
+    def listing(self, source_ref, **kw):  # kw: phase 7.35's pattern
         open_while_listing.append(db_session.in_transaction())
-        return real(self, source_ref)
+        return real(self, source_ref, **kw)
 
     monkeypatch.setattr(DropzoneConnector, "stored", listing)
     await waiting(client, feed_id)

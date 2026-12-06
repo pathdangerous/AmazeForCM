@@ -39,6 +39,7 @@ from core.repositories.feed_registrations import FeedRegistrationRepository
 from core.repositories.feed_signoffs import FeedSignoffRepository
 from core.repositories.errors import FeedNotFound
 from core.repositories.feeds import FeedRepository
+from core.repositories.file_patterns import FilePatternRepository
 from core.repositories.glossary import GlossaryRepository
 from core.repositories.glossary_runs import GlossaryRunRepository
 from core.repositories.go_lives import GoLiveRepository
@@ -183,6 +184,7 @@ class StoredFileCheck(BaseModel):
     source_ref: str
     since: datetime | None  # when the feed was last fetched, any outcome; None: never
     upload_only: bool  # the one fetch the feed has is the upload's own: the folder's one file is the upload's copy of it
+    pattern: str | None = None  # phase 7.35: the feed's file-name pattern in force; only matching files count
 
 
 class TodoAction(BaseModel):
@@ -286,6 +288,7 @@ class LoadOnPage(BaseModel):
     rerun_of_load_id: UUID | None = None  # phase 7.14: a rerun of this held load's file, and why
     rerun_reason: str | None = None
     rule_errors: list[RuleError] = []  # phase 7.33b: the rules that raised or timed out (the load is held)
+    as_of_date: date | None = None  # phase 7.35: the date in the file name its fetch took by the feed's pattern
 
 
 LOADS_ON_PAGE = 10
@@ -298,7 +301,8 @@ def load_on_page(session: Session, load: Load) -> LoadOnPage:
                       arrival_outcome=load.arrival_outcome, arrival_detail=load.arrival_detail,
                       certification=LoadCertificationRepository(session).for_load(load.id),
                       rerun_of_load_id=load.rerun_of_load_id, rerun_reason=load.rerun_reason,
-                      rule_errors=RuleErrorRepository(session).for_load(load.id))
+                      rule_errors=RuleErrorRepository(session).for_load(load.id),
+                      as_of_date=SourceFetchRepository(session).as_of_date(load.fetch_id) if load.fetch_id else None)
 
 
 def parked_columns(session: Session, feed_id: UUID) -> list[str]:
@@ -391,8 +395,10 @@ def stored_file_check(session: Session, feed: Feed) -> StoredFileCheck | None:
     if feed.connector != "dropzone" or not feed.source_ref:
         return None
     fetches = SourceFetchRepository(session).list_for_feed(feed.id)  # newest first
+    pattern = FilePatternRepository(session).current(feed.id)
     return StoredFileCheck(source_ref=feed.source_ref, since=fetches[0].created_at if fetches else None,
-                           upload_only=len(fetches) == 1 and fetches[0].outcome == "fetched")
+                           upload_only=len(fetches) == 1 and fetches[0].outcome == "fetched",
+                           pattern=pattern.pattern if pattern is not None else None)
 
 
 def stored_file_waiting(root: Path, check: StoredFileCheck | None) -> bool:
@@ -401,7 +407,7 @@ def stored_file_waiting(root: Path, check: StoredFileCheck | None) -> bool:
     does not wait. The folder is read by the drop-folder connector, the one reader of it."""
     if check is None:
         return False
-    stored = DropzoneConnector(root).stored(check.source_ref)
+    stored = DropzoneConnector(root).stored(check.source_ref, pattern=check.pattern)
     if stored.newest is None or (check.upload_only and stored.files == 1):
         return False
     return check.since is None or stored.newest > check.since

@@ -7,7 +7,7 @@ raw/<feed>/<date>/<fetch id>/<file> can be built before the row is written.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -37,6 +37,10 @@ class SourceFetchRepository:
         """Newest first."""
         query = select(Row).where(Row.feed_id == feed_id).order_by(Row.created_at.desc(), Row.id)
         return [SourceFetch.model_validate(r) for r in self._session.scalars(query)]
+
+    def as_of_date(self, fetch_id: UUID) -> date | None:
+        """Phase 7.35: the date in the name of the file this fetch took by a pattern (None: no pattern, or no such fetch)."""
+        return self._session.scalar(select(Row.as_of_date).where(Row.id == fetch_id))
 
     def latest(self, feed_id: UUID) -> SourceFetch | None:
         return self._first(select(Row).where(Row.feed_id == feed_id))

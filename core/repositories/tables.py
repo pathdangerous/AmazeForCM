@@ -496,6 +496,7 @@ class SourceFetchRow(Base):
             "AND blob_ref IS NULL AND size_bytes IS NULL)",
             name="down_has_a_reason",
         ),
+        CheckConstraint("as_of_date IS NULL OR outcome = 'fetched'", name="as_of_only_fetched"),  # phase 7.35 (0052)
         Index("ix_source_fetches_feed_id", "feed_id"),
     )
 
@@ -506,6 +507,7 @@ class SourceFetchRow(Base):
     blob_ref: Mapped[str | None] = mapped_column(Text)
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     detail: Mapped[str | None] = mapped_column(Text)
+    as_of_date: Mapped[date | None] = mapped_column(Date)  # phase 7.35: the date in a file name a pattern took
 
 
 class FeedProfileRow(Base):
@@ -1184,6 +1186,23 @@ class DependencyWaitClosureRow(Base):
     closed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text)
     detail: Mapped[str] = mapped_column(Text)
+
+
+class FeedFilePatternRow(Base):
+    """Phase 7.35: one version of a drop-folder feed's file-name pattern (NULL: no pattern). A person's setting. Append-only
+    (migration 0052); the guard checks the version and that the feed reads a drop folder."""
+
+    __tablename__ = "feed_file_patterns"
+    __table_args__ = (UniqueConstraint("feed_id", "version"), CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("pattern IS NULL OR length(btrim(pattern)) BETWEEN 1 AND 200", name="pattern"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    pattern: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(Text)
 
 
 class ImpactRecordRow(Base):

@@ -7,7 +7,7 @@ source_down). Phase 3b adds the requester's pick, the scope and the agents' mode
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -240,6 +240,7 @@ class SourceFetchDraft(BaseModel):
     blob_ref: NonBlank | None = None
     size_bytes: int | None = Field(default=None, gt=0)
     detail: NonBlank | None = None
+    as_of_date: date | None = None  # phase 7.35: the date in the name of a file a pattern took (a fetched row only)
 
     @model_validator(mode="after")
     def _consistent(self) -> SourceFetchDraft:
@@ -261,3 +262,4 @@ class SourceFetch(BaseModel):
     blob_ref: str | None
     size_bytes: int | None
     detail: str | None
+    as_of_date: date | None = None  # phase 7.35

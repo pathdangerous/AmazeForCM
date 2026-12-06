@@ -406,6 +406,20 @@ Order of precedence when they disagree:
   (`ck_query_runs_api_key`: only a json, csv or txt delivery of a saved query). Last used is read from `query_runs`. The key is
   never logged, stored, echoed or put in a URL (`tests/test_api_keys.py` scans every table and log record). Downgrade stops while
   a key or a json, txt or API run exists. Never work around these checks.
+- Phase 7.35 (`docs/plans/phase-7.35.md`, migration `0052`): a drop-folder file name with a date in it. **No model call.** A
+  drop-folder feed's file-name pattern is a person's setting (`backend_team`), never a proposal: `feed_file_patterns`, versioned
+  and append-only (the guard needs the previous version plus 1 and a `dropzone` feed; `pattern` NULL is a version with no
+  pattern, today's behaviour). Tokens `{yyyy}` `{MM}` `{dd}`, each exactly once, the rest literal; the whole name matches,
+  case-insensitively; an impossible date does not match; a file Amaze stored itself (`<stamp>_<safe name>`) is matched after
+  the stamp with `_` for what the safe name replaced (`ports/connectors/file_pattern.py`). `GET/POST
+  /api/amaze/feeds/{id}/file-pattern` (`core/steps/file_pattern.py`): `file_pattern_shown` (with `not_matching`, the folder
+  listed after the read), `file_pattern_saved`, `pattern_unchanged`; 422 `no_date_token`, `token_twice`, `unknown_token`,
+  `path_in_pattern`, `not_a_drop_folder`. With a pattern the drop folder takes the matching file with the latest date, then
+  the newest on disk, then the name last; others are ignored, never moved. `DropzoneConnector.fetch()` and `stored()` take the
+  pattern, so the fetch (daily job, Load now, 7.32a's retried waits through `fetch_plan()`) and the arrived-but-not-loaded
+  check (feed page "!", 7.31 SLA) agree. The date is `source_fetches.as_of_date` (a fetched row only; no load trigger changed)
+  and shows on Loads through `loads.fetch_id`. Follow-up, not done: the as-of date as the business date for SLAs and 7.32a.
+  `amaze_delete_feed()` (new version) deletes the feed's patterns. Never work around these checks.
 - Phase 7.26 (`docs/plans/phase-7.26.md`, migration `0043`): three personas, **no model call added**. The role `exception_manager` and
   the dev user `dev-exceptions` (Eden Exceptions: `exception_manager`, `operations`); `dev-operator` (Olive) keeps the onboarding roles
   and no longer holds `operations`. Propose fixes, a fix by hand, a rerun, the first step of an `exception_fix` (and of an

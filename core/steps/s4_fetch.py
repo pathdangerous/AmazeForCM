@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from core.repositories.errors import FeedHasNoSource
 from core.repositories.feeds import FeedRepository
+from core.repositories.file_patterns import FilePatternRepository
 from core.repositories.requirements import RequirementRepository
 from core.repositories.source_choices import SourceChoiceRepository
 from core.repositories.source_fetches import SourceFetchRepository
@@ -116,6 +117,7 @@ class FetchPlan(BaseModel):
     day: date
     # A dropzone feed: how the operator confirmed its files be read (sheet, header_row), from its upload source.
     intake_options: dict | None = None
+    file_pattern: str | None = None  # phase 7.35: a dropzone feed's file-name pattern in force; None takes the newest file
 
 
 class FetchAttempt(BaseModel):
@@ -127,6 +129,7 @@ class FetchAttempt(BaseModel):
     blob_ref: str | None = None
     size_bytes: int | None = None
     detail: str | None = None
+    as_of_date: date | None = None  # phase 7.35: the date in the name of the file a pattern took
 
 
 def fetch_plan(session: Session, *, feed_id: UUID, today: date | None = None) -> FetchPlan:
@@ -135,12 +138,15 @@ def fetch_plan(session: Session, *, feed_id: UUID, today: date | None = None) ->
     feed = FeedRepository(session).get(feed_id)
     if feed.connector is None or feed.source_ref is None:
         raise FeedHasNoSource(f"Feed {feed.code!r} has no connector; there is nothing to fetch")
-    options = None
+    options = pattern = None
     if feed.connector == "dropzone":  # task 4.4: its files are read as the first one was confirmed
         source = UploadSourceRepository(session).get_by_feed(feed.id)
         options = dict(source.intake_options) if source is not None else {}
+        current = FilePatternRepository(session).current(feed.id)
+        pattern = current.pattern if current is not None else None
     return FetchPlan(feed_id=feed.id, feed_code=feed.code, connector=feed.connector, source_ref=feed.source_ref,
-                     fetch_id=uuid.uuid4(), day=today or datetime.now(UTC).date(), intake_options=options)
+                     fetch_id=uuid.uuid4(), day=today or datetime.now(UTC).date(), intake_options=options,
+                     file_pattern=pattern)
 
 
 def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConnector],
@@ -148,7 +154,8 @@ def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConn
     """No database: the connector call, then the file stored under its key."""
     with connector_factory(plan.connector) as connector:
         try:
-            file = connector.fetch(plan.source_ref)
+            file = (connector.fetch(plan.source_ref) if plan.file_pattern is None
+                    else connector.fetch(plan.source_ref, pattern=plan.file_pattern))
         except SourceUnavailable as exc:
             return FetchAttempt(plan=plan, detail=str(exc))
     if file.size == 0:
@@ -170,7 +177,7 @@ def fetch_file(plan: FetchPlan, *, connector_factory: Callable[[str], SourceConn
             filename = f"{safe_name(filename).rsplit('.', 1)[0] or 'upload'}.csv"
     key = blob_key(plan.feed_code, plan.day, plan.fetch_id, filename, not_a_table=not_a_table)
     blob_store.put(key, content)
-    return FetchAttempt(plan=plan, blob_ref=key, size_bytes=len(content))
+    return FetchAttempt(plan=plan, blob_ref=key, size_bytes=len(content), as_of_date=file.as_of_date)
 
 
 def record_fetch(session: Session, attempt: FetchAttempt, *, notifier: Notifier, backend_team: Sequence[str],
@@ -205,7 +212,7 @@ def record_fetch(session: Session, attempt: FetchAttempt, *, notifier: Notifier,
         return SourceDown(feed_code=feed.code, fetch_id=plan.fetch_id, detail=attempt.detail, released=released)
 
     fetches.record(feed_id=feed.id, fetch_id=plan.fetch_id, outcome="fetched", blob_ref=attempt.blob_ref,
-                   size_bytes=attempt.size_bytes)
+                   size_bytes=attempt.size_bytes, as_of_date=attempt.as_of_date)
     requirements = RequirementRepository(session)
     moved = []
     for requirement_id in sorted(SourceChoiceRepository(session).requirements_selecting(feed.id)):  # id order
