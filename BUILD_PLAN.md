@@ -484,6 +484,16 @@ the generated program declares each rule's references and takes them in `main(pa
   story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
   `alembic upgrade head` on dev and on Replit (migration 0050).
 
+## Phase 7.32c — The cross-reference rule can be shown live
+
+Plan: `docs/plans/phase-7.32c.md`. Branch `phase-7.32c` from `main` `5cc097c`. **No model call, no migration, no product
+code change.** T1 `scripts/make_demo_data.py`: all but 6 of 120 `SYN_EOD_Prices` rows carry an ISIN of `SYN_Bond_Reference`
+v1. T2 `tests/test_demo_reference_rule.py` adds the `isin` rule by hand and scores a prices load. T3 a short section after
+Part 7 in the local demo script, and the local demo-data zip rebuilt.
+
+- **Done when:** `pytest -q -n 6` and the demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do
+  not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

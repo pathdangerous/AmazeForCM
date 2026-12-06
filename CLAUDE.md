@@ -321,7 +321,11 @@ Order of precedence when they disagree:
   else is `ManualItemRefused`. The agent's input is unchanged (the back-test's `declared_references`/`reference_tables` are
   excluded fields). Rule rows add the outcome `reference_not_released`. The generated program gains reference text only for a
   feed with a reference rule (`main(path, refs=...)`, `RULE_REFERENCES`, a missing table logged and held `rule_error`), so
-  other feeds' code hashes are unchanged. Never work around these checks.
+  other feeds' code hashes are unchanged. Never work around these checks. **7.32c** (`docs/plans/phase-7.32c.md`, demo data and a
+  test only): in the demo prices the first 80 rows carry the ISIN of the bond with the same number (every ISIN stays unique:
+  a repeated ISIN is flagged by the one-row-per-key rule and moves the pinned scores), the other 40 carry none a bond has; with
+  the bonds a load dependency the isin rule flags 40 of 120, the first load is held at 65.8 and the second at 56.9
+  (`tests/test_demo_reference_rule.py`); the four pinned scores are unchanged.
 - Phase 7.30 (`docs/plans/phase-7.30.md`, migration `0046`): **no model call is added.** 0046 adds the onboarding event
   `column_held` to `ck_onboarding_events_event` only; no table and no trigger changed. **Hold:** a cannot-map column held during
   the onboarding (`POST /onboardings/{id}/cannot-map`, action `hold`) is not loaded and blocks neither the mapping step nor

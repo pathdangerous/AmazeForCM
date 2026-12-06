@@ -133,7 +133,14 @@ def equities() -> list[dict]:
     for i in range(N_EQUITIES):
         mic, ccy, country = MARKETS[i % len(MARKETS)]
         base = rng.uniform(500, 9000) if ccy == "JPY" else rng.uniform(8, 450)
-        out.append({"key": f"SYN-EQ-{i + 1:05d}", "isin": isin(country, 100000 + i), "ticker": ticker(i),
+        # Phase 7.32c: the first 80 equities carry the ISIN of the bond with the same number in SYN_Bond_Reference; the other
+        # 40 keep an ISIN of their own that no bond has. Every ISIN stays unique (one row per key), and the cross-reference
+        # rule "isin exists in syn_bond_reference" flags those 40 rows. No random number is used here.
+        bond = i
+        own = i >= N_BONDS
+        out.append({"key": f"SYN-EQ-{i + 1:05d}",
+                    "isin": isin(country, 100000 + i) if own else isin(COUNTRIES[bond % len(COUNTRIES)][0], 500000 + bond),
+                    "ticker": ticker(i),
                     "mic": mic, "ccy": ccy, "base": base})
     return out
 
