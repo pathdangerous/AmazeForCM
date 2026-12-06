@@ -112,6 +112,42 @@ async def test_running_a_saved_query_commits_a_run_that_names_it(released):
     assert committed(released.engine, "SELECT saved_query_version, rows_matched FROM query_runs") == [(1, 3)]
 
 
+async def test_a_json_download_commits_its_run(released):  # phase 7.34, T1
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        assert (await client.get(f"{BASE}/products/syn_loadable/download.json", headers=RILEY)).status_code == 200
+    assert committed(released.engine, "SELECT kind, rows_returned FROM query_runs") == [("json", 150)]
+
+
+async def _saved_with_key(client) -> tuple[str, dict]:
+    saved = (await client.post(f"{BASE}/saved-queries", headers=RILEY,
+                               json={"product_code": "syn_loadable", "name": "High volume", "spec": SPEC})).json()
+    made = await client.post(f"{BASE}/saved-queries/{saved['id']}/api-keys", headers=RILEY, json={"label": "Risk"})
+    assert made.status_code == 200, made.text
+    return saved["id"], made.json()
+
+
+async def test_creating_an_api_key_commits_the_key_and_its_created_event(released):  # phase 7.34, T2
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        await _saved_with_key(client)
+    assert committed(released.engine, "SELECT owner_id, label FROM api_keys") == [("dev-requester", "Risk")]
+    assert committed(released.engine, "SELECT event FROM api_key_events") == [("created",)]
+
+
+async def test_revoking_an_api_key_commits_the_event(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        _, made = await _saved_with_key(client)
+        assert (await client.post(f"{BASE}/api-keys/{made['id']}/revoke", headers=RILEY)).status_code == 200
+    assert committed(released.engine, "SELECT revoked FROM api_key_current") == [(True,)]
+
+
+async def test_an_api_call_commits_its_run_naming_the_key(released):
+    async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
+        q, made = await _saved_with_key(client)
+        response = await client.get(f"/api/market/v1/saved-queries/{q}/data", headers={"X-Api-Key": made["key"]})
+        assert response.status_code == 200, response.text
+    assert committed(released.engine, "SELECT kind, rows_returned, api_key_id::text FROM query_runs") == [("json", 3, made["id"])]
+
+
 async def test_starting_over_commits_the_rejection(released):
     async with running_app(engine=released.engine, settings=Settings(_env_file=None)) as client:
         proposal = (await client.post(f"{BASE}/products/syn_loadable/query/propose", headers=RILEY,

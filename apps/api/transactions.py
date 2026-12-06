@@ -141,6 +141,10 @@ from core.repositories.errors import QueryRunNotFound, SavedQueryArchived, Saved
 
 NOT_FOUND = NOT_FOUND + (QueryRunNotFound, SavedQueryNotFound)
 CONFLICTS = CONFLICTS + (SavedQueryArchived,)
+# phase 7.34: an API key that is not the caller's is not found
+from core.repositories.errors import ApiKeyNotFound  # noqa: E402
+
+NOT_FOUND = NOT_FOUND + (ApiKeyNotFound,)
 # phase 7.32a: a feed other feeds depend on is not deleted (typed has_dependents; the message names them)
 from core.repositories.errors import HasDependents  # noqa: E402
 

@@ -24,6 +24,10 @@ class SavedQueryArchived(RepositoryError):
     """The saved query is archived: it cannot be run, edited or archived again (phase 7.27; archive is final)."""
 
 
+class ApiKeyNotFound(RepositoryError, LookupError):
+    """No API key of this person has this id (another person's is not found too; phase 7.34). The message names the id only."""
+
+
 class ProposalLogEntryNotFound(RepositoryError, LookupError):
     """A proposal must point at a logged model call, and none has this id."""
 

@@ -6,11 +6,12 @@ not entitled is 403 with the route, an unknown product or nothing released is 40
 from __future__ import annotations
 
 import csv
+import json
 import tempfile
 from collections.abc import Callable, Iterator
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -28,6 +29,8 @@ from apps.api.transactions import in_transaction as _in_transaction
 from apps.api.transactions import read as _read
 from core.domain.query import (BadOperatorForType, BadSpec, BadValue, NoReleasedData, NotYourQuery, QueryNotEntitled,
                                QueryProductNotFound, QuerySpec, TimedOut, TooManyRows, UnknownColumn)
+from core.steps.api_keys import (AlreadyRevoked, ApiKeyCreated, ApiKeyRevoked, ApiKeysListed, create_key, list_keys,
+                                 revoke_key)
 from core.steps.query_propose import (REQUEST_LENGTH, QueryForm, QueryNotAllowed, QueryProposed, QueryRejected, propose_input,
                                       query_form, record_proposal, reject_proposal)
 from core.steps.query_run import (Delivered, QueryResult, ResultPageOut, Writer, deliver_run, deliver_whole, run_page, run_query)
@@ -198,11 +201,64 @@ def _xlsx_writer(out, title: str) -> Writer:
     return write
 
 
-def _file(session: Session, kind: str, title: str, deliver: Callable[[Writer], Delivered | object]) -> StreamingResponse:
+def _json_value(value: Any, data_type: str) -> str:
+    """One value as JSON, typed as in the product (phase 7.34, assumption 2): a number's digits are written as they are, never
+    through a float; a value that does not parse as its type is written as it is."""
+    if value is None:
+        return "null"
+    if data_type == "boolean" and isinstance(value, str) and value.lower() in ("true", "false"):
+        value = value.lower() == "true"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if data_type in ("integer", "decimal") and not isinstance(value, bool):
+        try:
+            number = Decimal(str(value).strip())
+        except ArithmeticError:
+            number = None
+        if number is not None and number.is_finite() and (data_type == "decimal" or number == number.to_integral_value()):
+            return str(number) if data_type == "decimal" else str(int(number))
+    return json.dumps(value if isinstance(value, (str, int, float)) else str(value), ensure_ascii=False)
+
+
+def json_writer(out) -> Writer:
+    """An array of objects, the column labels as keys (the CSV header), one object per line."""
+    def write(columns: list[str], data_types: list[str], rows: Iterator[list[Any]]) -> None:
+        keys = [json.dumps(c, ensure_ascii=False) for c in columns]
+        out.write("[")
+        for n, row in enumerate(rows):
+            fields = ", ".join(f"{k}: {_json_value(v, t)}" for k, v, t in zip(keys, row, data_types, strict=True))
+            out.write(("\n" if n == 0 else ",\n") + "{" + fields + "}")
+        out.write("\n]\n")
+
+    return write
+
+
+TEXT_ESCAPES = str.maketrans({"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r"})
+
+
+def text_writer(out) -> Writer:
+    """Tab-separated, a header row, `\\n` line ends; a backslash, tab, newline or return in a value is escaped (assumption 3)."""
+    def line(values) -> str:
+        return "\t".join("" if v is None else str(v).translate(TEXT_ESCAPES) for v in values) + "\n"
+
+    def write(columns: list[str], data_types: list[str], rows: Iterator[list[Any]]) -> None:
+        out.write(line(columns))
+        for row in rows:
+            out.write(line(row))
+
+    return write
+
+
+TEXT_FORMATS = {"csv": (_csv_writer, "text/csv; charset=utf-8"), "json": (json_writer, "application/json"),
+                "txt": (text_writer, "text/plain; charset=utf-8")}
+
+
+def file_response(session: Session, kind: str, title: str, deliver: Callable[[Writer], Delivered | object]) -> StreamingResponse:
     """One file, written inside the request: the run is recorded and committed only when the file was written whole."""
-    if kind == "csv":
+    if kind in TEXT_FORMATS:
         out = tempfile.SpooledTemporaryFile(max_size=SPOOL, mode="w+", encoding="utf-8", newline="")
-        writer, media = _csv_writer(out), "text/csv; charset=utf-8"
+        make, media = TEXT_FORMATS[kind]
+        writer = make(out)
     else:
         out = tempfile.SpooledTemporaryFile(max_size=SPOOL)
         writer, media = _xlsx_writer(out, title), XLSX
@@ -215,16 +271,19 @@ def _file(session: Session, kind: str, title: str, deliver: Callable[[Writer], D
     return _download(out, media, f"{result.product_code}{'' if title == result.product_code else '-query'}.{kind}")
 
 
-@router.get("/query/runs/{run_id}/download.csv")
-def run_csv(run_id: UUID, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
-    return _file(session, "csv", "Query result", lambda w: deliver_run(
-        session, run_id=run_id, kind="csv", user=user, identity=identity, settings=settings, write=w))
+FileKind = Literal["csv", "xlsx", "json", "txt"]
 
 
-@router.get("/query/runs/{run_id}/download.xlsx")
-def run_xlsx(run_id: UUID, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
-    return _file(session, "xlsx", "Query result", lambda w: deliver_run(
-        session, run_id=run_id, kind="xlsx", user=user, identity=identity, settings=settings, write=w))
+def _run_file(kind: FileKind):
+    def endpoint(run_id: UUID, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
+        return file_response(session, kind, "Query result", lambda w: deliver_run(
+            session, run_id=run_id, kind=kind, user=user, identity=identity, settings=settings, write=w))
+
+    return endpoint
+
+
+for _kind in ("csv", "xlsx", "json", "txt"):  # json and txt: phase 7.34
+    router.add_api_route(f"/query/runs/{{run_id}}/download.{_kind}", _run_file(_kind), methods=["GET"], name=f"run_{_kind}")
 
 
 # ---- my saved queries (T4)
@@ -289,13 +348,40 @@ def run_saved_query(saved_id: UUID, body: RunSavedBody, session: DbSession, user
     return result
 
 
-@router.get("/products/{code}/download.csv")
-def download_csv(code: str, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
-    return _file(session, "csv", code, lambda w: deliver_whole(
-        session, code=code, kind="csv", user=user, identity=identity, settings=settings, write=w))
+# ---- API keys of a saved query (phase 7.34, T2). The key is in the create answer only.
 
 
-@router.get("/products/{code}/download.xlsx")
-def download_xlsx(code: str, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
-    return _file(session, "xlsx", code, lambda w: deliver_whole(
-        session, code=code, kind="xlsx", user=user, identity=identity, settings=settings, write=w))
+class KeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+@router.post("/saved-queries/{saved_id}/api-keys", response_model=ApiKeyCreated)
+def create_api_key(saved_id: UUID, body: KeyBody, session: DbSession, user: AnyUser) -> ApiKeyCreated:
+    return _in_transaction(session, lambda: create_key(session, user=user, saved_id=saved_id, label=body.label))
+
+
+@router.get("/saved-queries/{saved_id}/api-keys", response_model=ApiKeysListed)
+def my_api_keys(saved_id: UUID, session: DbSession, user: AnyUser) -> ApiKeysListed:
+    return _read(session, lambda: list_keys(session, user=user, saved_id=saved_id))
+
+
+@router.post("/api-keys/{key_id}/revoke", response_model=ApiKeyRevoked)
+def revoke_api_key(key_id: UUID, session: DbSession, user: AnyUser) -> ApiKeyRevoked:
+    result = _in_transaction(session, lambda: revoke_key(session, user=user, key_id=key_id))
+    if isinstance(result, AlreadyRevoked):
+        raise HTTPException(status_code=409, detail=result.model_dump(mode="json"))
+    return result
+
+
+def _whole_file(kind: FileKind):
+    def endpoint(code: str, session: DbSession, user: AnyUser, identity: IdentityPort, settings: AppSettings) -> StreamingResponse:
+        return file_response(session, kind, code, lambda w: deliver_whole(
+            session, code=code, kind=kind, user=user, identity=identity, settings=settings, write=w))
+
+    return endpoint
+
+
+for _kind in ("csv", "xlsx", "json", "txt"):  # json and txt: phase 7.34
+    router.add_api_route(f"/products/{{code}}/download.{_kind}", _whole_file(_kind), methods=["GET"], name=f"download_{_kind}")

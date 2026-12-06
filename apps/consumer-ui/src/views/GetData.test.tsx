@@ -60,6 +60,18 @@ test("the whole table downloads as CSV and as Excel, from the product's own URLs
   expect(stub.mock.calls.map(([u]) => String(u))).toEqual([`${CODE}/download.csv`, `${CODE}/download.xlsx`]);
 });
 
+test("the whole table also downloads as JSON and as text (phase 7.34)", async () => {
+  const click = files();
+  const stub = stubFetch({});
+  stub.mockImplementation(async () => new Response("[]", { status: 200 }));
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Download text" }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
+  expect(stub.mock.calls.map(([u]) => String(u))).toEqual([`${CODE}/download.json`, `${CODE}/download.txt`]);
+});
+
 test("a table over the download limit says so and offers the part instead, which switches over", async () => {
   stubFetch({
     [`GET ${CODE}/download.csv`]: reply(413, { detail: { outcome: "too_many_rows", matches: 1204331, limit: 200000 } }),

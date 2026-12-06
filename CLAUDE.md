@@ -188,6 +188,8 @@ Implement these as typed results in `core/steps/`. Names in `snake_case`.
 - **17 Discover**: `found`, `not_entitled_visible` (shown, with the route to access)
 - **Get this data (phase 7.27)**: the compiler's `unknown_column`, `bad_operator_for_type`, `bad_value`, `bad_spec`; a run's `product_not_found`,
   `not_entitled`, `no_released_data`, `too_many_rows`, `timed_out`; a saved query's `columns_removed`, `nothing_left`, `not_your_query`
+- **Save as API (phase 7.34)**: `api_key_created`, `api_keys_listed`, `api_key_revoked`, `already_revoked`; a call's `key_invalid`,
+  `not_your_query`, `query_archived` (then the run's outcomes above)
 - **Routing checks**: `reuse`, `compose` (stub for PoC), `create_product`, `raise_requirement`
 - **01 Define requirement**: `defined`, `element_not_in_glossary`
 - **Known source?**: `known_source` → 02, `no_known_source` → S1
@@ -389,6 +391,21 @@ Order of precedence when they disagree:
   a version, Archive is an event and is final); a column that left the product is `columns_removed` and nothing runs until the user
   sends `drop`. Reports have a `usage` block and the audit a row per download. The preview endpoint and page are gone: the CSV and
   Excel downloads are the whole table through the same compiler. Never work around these checks.
+- Phase 7.34 (`docs/plans/phase-7.34.md`, migration `0051`): **no model call.** T1: a product's whole table and a query run also
+  download as JSON (an array of objects keyed by the column labels; integer and decimal as numbers with their exact digits, boolean
+  as true/false, dates as ISO strings, null) and as text (tab-separated, header row, UTF-8; `\\`, `\t`, `\n`, `\r` escaped), through
+  `file_response()` in `apps/api/routers/consumer_queries.py`: same compiler, `QUERY_MAX_ROWS`, entitlement, one `query_runs` row
+  (kinds `json`, `txt`); the audit and the reports count every kind but `view`. T2: the owner of a saved query creates API keys
+  for it (`core/steps/api_keys.py`): `secrets.token_urlsafe(32)`, returned once in `api_key_created` and never again; only its
+  SHA-256 is stored. `api_keys` and `api_key_events` (`created`, at most one `revoked`) are append-only, the view
+  `api_key_current` gives the state; guards: a key is its saved query owner's, none on an archived one, only the owner writes
+  events, `revoked` needs `created`. `GET /api/market/v1/saved-queries/{id}/data?format=json|csv|txt` with `X-Api-Key` (no dev
+  identity read): the key is found by its hash and compared with `hmac.compare_digest`; unknown, revoked, missing or a gone user
+  is one 401 `key_invalid`; another query's key 403 `not_your_query`; archived 409 `query_archived`; then `runnable()` (shared
+  with Run: entitlement asked now as the key's user, `columns_removed` with no `drop`) and one `query_runs` row with `api_key_id`
+  (`ck_query_runs_api_key`: only a json, csv or txt delivery of a saved query). Last used is read from `query_runs`. The key is
+  never logged, stored, echoed or put in a URL (`tests/test_api_keys.py` scans every table and log record). Downgrade stops while
+  a key or a json, txt or API run exists. Never work around these checks.
 - Phase 7.26 (`docs/plans/phase-7.26.md`, migration `0043`): three personas, **no model call added**. The role `exception_manager` and
   the dev user `dev-exceptions` (Eden Exceptions: `exception_manager`, `operations`); `dev-operator` (Olive) keeps the onboarding roles
   and no longer holds `operations`. Propose fixes, a fix by hand, a rerun, the first step of an `exception_fix` (and of an

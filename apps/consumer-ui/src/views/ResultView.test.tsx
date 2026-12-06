@@ -91,6 +91,18 @@ test("CSV and Excel are the whole result, fetched from the run", async () => {
   expect(stub.mock.calls.map(([u]) => String(u))).toEqual([`${RUN}/download.csv`, `${RUN}/download.xlsx`]);
 });
 
+test("the result also downloads as JSON and as text, fetched from the run (phase 7.34)", async () => {
+  const click = files();
+  const stub = stubFetch({});
+  stub.mockImplementation(async () => new Response("[]", { status: 200 }));
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Download text" }));
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
+  expect(stub.mock.calls.map(([u]) => String(u))).toEqual([`${RUN}/download.json`, `${RUN}/download.txt`]);
+});
+
 test("a download over the limit is said in words, with the way out", async () => {
   stubFetch({ [`GET ${RUN}/download.csv`]: reply(413, { detail: { outcome: "too_many_rows", matches: 1204331, limit: 200000 } }) });
   show();

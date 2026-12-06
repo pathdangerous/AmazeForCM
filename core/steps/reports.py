@@ -133,7 +133,7 @@ def _feed_numbers(session: Session, feed_id: UUID, code: str, period: Period, pa
 def usage_numbers(session: Session, *, feed_ids: list[UUID], start: datetime, end: datetime) -> UsageNumbers:
     """Phase 7.27: the runs of a consumer's query on the products of these feeds, from query_runs, in code."""
     found = session.execute(text(
-        "SELECT r.product_code, count(*) FILTER (WHERE r.kind = 'view'), count(*) FILTER (WHERE r.kind IN ('csv', 'xlsx')), "
+        "SELECT r.product_code, count(*) FILTER (WHERE r.kind = 'view'), count(*) FILTER (WHERE r.kind <> 'view'), "
         "count(DISTINCT r.user_id), COALESCE(sum(r.rows_returned), 0) FROM query_runs r JOIN products p ON p.code = r.product_code "
         "WHERE p.feed_id = ANY(:ids) AND r.created_at >= :s AND r.created_at < :e GROUP BY r.product_code ORDER BY r.product_code"),
         {"ids": feed_ids, "s": start, "e": end}).all()

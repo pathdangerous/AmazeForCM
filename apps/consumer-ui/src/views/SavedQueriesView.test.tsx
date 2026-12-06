@@ -116,3 +116,74 @@ test("Archive asks first, then hides the query and says so; Cancel keeps it", as
   expect(stub.mock.calls.map(([u, i]) => `${(i as RequestInit | undefined)?.method ?? "GET"} ${String(u)}`)).toContain(
     `POST /api/consumer/saved-queries/${SAVED.id}/archive`);
 });
+
+// ---- Save as API (phase 7.34, T2)
+
+const KEYS = `GET /api/consumer/saved-queries/${SAVED.id}/api-keys`;
+const CREATE = `POST /api/consumer/saved-queries/${SAVED.id}/api-keys`;
+const SECRET = "k_7Qm3xVvB8sZr2LpN0aYtUe5WcHdFgJiKoPq1Rs9Tu4";
+const KEY = { id: "00000000-0000-4000-8000-0000000000e1", label: "Risk system", created_at: "2026-12-01T09:00:00Z",
+              last_used_at: "2026-12-02T10:15:00Z", revoked: false, revoked_at: null };
+
+async function openApi() {
+  await screen.findByTestId("saved-list");
+  fireEvent.click(row().getByRole("button", { name: "API" }));
+  return screen.findByTestId("api-keys");
+}
+
+test("Create API key shows the key once, with a copy button, and never again", async () => {
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const created = { outcome: "api_key_created", id: KEY.id, label: "Risk system", created_at: KEY.created_at, key: SECRET };
+  const lists = [{ outcome: "api_keys_listed", saved_query_id: SAVED.id, keys: [] },
+                 { outcome: "api_keys_listed", saved_query_id: SAVED.id, keys: [{ ...KEY, last_used_at: null }] }];
+  const stub = stubFetch({ [LIST]: [SAVED], [KEYS]: () => lists.shift() ?? lists[0], [CREATE]: created });
+  show();
+  const panel = within(await openApi());
+  expect(panel.getByText(`GET /api/market/v1/saved-queries/${SAVED.id}/data?format=json`)).toBeTruthy();
+  fireEvent.change(panel.getByLabelText("Key label"), { target: { value: "Risk system" } });
+  fireEvent.click(panel.getByRole("button", { name: "Create API key" }));
+  const shown = await screen.findByTestId("api-key-new");
+  expect(within(shown).getByText(SECRET)).toBeTruthy();
+  expect(shown.textContent).toContain("This key is shown once. Copy it now.");
+  fireEvent.click(within(shown).getByRole("button", { name: "Copy" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(SECRET));
+  expect(JSON.parse(String((stub.mock.calls.find(([u, i]) => String(u).endsWith("/api-keys") && (i as RequestInit)?.method === "POST")![1] as RequestInit).body)))
+    .toEqual({ label: "Risk system" });
+  fireEvent.click(within(shown).getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByTestId("api-key-new")).toBeNull());
+  expect(screen.queryByText(SECRET)).toBeNull();
+  fireEvent.click(row().getByRole("button", { name: "API" })); // closed, then opened again: the key is not there
+  fireEvent.click(row().getByRole("button", { name: "API" }));
+  await screen.findByTestId("api-keys");
+  expect(screen.queryByText(SECRET)).toBeNull();
+});
+
+test("the keys are listed with their label, created and last used, never the key", async () => {
+  stubFetch({ [LIST]: [SAVED], [KEYS]: { outcome: "api_keys_listed", saved_query_id: SAVED.id,
+    keys: [KEY, { ...KEY, id: "e2", label: "Old feed", last_used_at: null, revoked: true, revoked_at: "2026-12-03T08:00:00Z" }] } });
+  show();
+  await openApi();
+  const one = within(await screen.findByTestId(`api-key-${KEY.id}`));
+  expect(one.getByText("Risk system")).toBeTruthy();
+  expect(one.getByText("2026-12-01 09:00 UTC")).toBeTruthy();
+  expect(one.getByText("2026-12-02 10:15 UTC")).toBeTruthy();
+  expect(one.getByText("Active")).toBeTruthy();
+  const two = within(screen.getByTestId("api-key-e2"));
+  expect(two.getByText("Never")).toBeTruthy();
+  expect(two.getByText("Revoked")).toBeTruthy();
+  expect(two.queryByRole("button", { name: "Revoke" })).toBeNull();
+});
+
+test("Revoke revokes one key and the list says Revoked", async () => {
+  const lists = [{ outcome: "api_keys_listed", saved_query_id: SAVED.id, keys: [KEY] },
+                 { outcome: "api_keys_listed", saved_query_id: SAVED.id, keys: [{ ...KEY, revoked: true, revoked_at: "2026-12-03T08:00:00Z" }] }];
+  const stub = stubFetch({ [LIST]: [SAVED], [KEYS]: () => lists.shift() ?? lists[0],
+                           [`POST /api/consumer/api-keys/${KEY.id}/revoke`]: { outcome: "api_key_revoked", id: KEY.id } });
+  show();
+  await openApi();
+  fireEvent.click(within(await screen.findByTestId(`api-key-${KEY.id}`)).getByRole("button", { name: "Revoke" }));
+  await waitFor(() => expect(within(screen.getByTestId(`api-key-${KEY.id}`)).getByText("Revoked")).toBeTruthy());
+  expect(stub.mock.calls.map(([u, i]) => `${(i as RequestInit | undefined)?.method ?? "GET"} ${String(u)}`)).toContain(
+    `POST /api/consumer/api-keys/${KEY.id}/revoke`);
+});

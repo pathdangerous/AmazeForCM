@@ -494,6 +494,21 @@ Part 7 in the local demo script, and the local demo-data zip rebuilt.
 - **Done when:** `pytest -q -n 6` and the demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do
   not merge or push.
 
+## Phase 7.34 — JSON and text downloads; a saved query as an API
+
+Plan: `docs/plans/phase-7.34.md`. Branch `phase-7.34` from `main` `2613941`. **No model call.** Migration 0051. Owner
+feedback (Bhupen): "Option to create a JSON file, text file, or API." T1 beside CSV and Excel, a product's whole table and a
+query run download as JSON (an array of objects, typed values) and as text (tab-separated, header row, UTF-8), through the
+same compiler, limits, entitlement check and audit row. T2 the owner of a saved query creates an API key for it (shown once,
+only its SHA-256 stored), lists and revokes their keys; `GET /api/market/v1/saved-queries/{id}/data?format=json|csv|txt`
+with `X-Api-Key` runs the saved query's latest version as the key's user, entitlement asked on every call, one audit row per
+call naming the key by id.
+
+- Out of scope: rate limits, expiry dates, OAuth, keys for anything other than a saved query, the backend app.
+- **Done when:** `pytest -q -n 6`, both UI suites, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story and the demo
+  story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run `alembic upgrade head`
+  on dev and on Replit (migration 0051).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

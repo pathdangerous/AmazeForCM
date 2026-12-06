@@ -7,6 +7,7 @@ import {
   type QueryResult, type QuerySpec, type RemovedColumn, type SavedQuery,
 } from "../api";
 import { formatUtc } from "../format";
+import ApiKeysPanel from "./ApiKeysPanel";
 import ResultView from "./ResultView";
 
 // What a saved query that ran without a removed column would be saved as, if the user saves it as a new query.
@@ -31,6 +32,7 @@ export default function SavedQueriesView({ devUser }: { devUser: string }) {
   const [confirm, setConfirm] = useState<SavedQuery | null>(null);
   const [archived, setArchived] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [apiFor, setApiFor] = useState<SavedQuery | null>(null); // Save as API (phase 7.34)
 
   useEffect(() => {
     if (!devUser) return;
@@ -58,6 +60,7 @@ export default function SavedQueriesView({ devUser }: { devUser: string }) {
       await archiveSaved(row.id, devUser);
       setRows((all) => (all ?? []).filter((r) => r.id !== row.id));
       if (shown?.row.id === row.id) setShown(null);
+      if (apiFor?.id === row.id) setApiFor(null);
       setArchived(row.name);
     } catch (err) {
       setMessage(err instanceof Refused ? describeRefusal(err.detail) : describeError(err));
@@ -92,6 +95,8 @@ export default function SavedQueriesView({ devUser }: { devUser: string }) {
                 Run on latest data</Button>
               {!BLOCKED.has(r.status) && <a className="query-link" data-testid="saved-edit"
                 href={`#/product/${r.product_code}/edit/${r.id}`}>Edit</a>}
+              <Button size="xs" variant="default" data-testid="saved-api" aria-expanded={apiFor?.id === r.id}
+                onClick={() => setApiFor(apiFor?.id === r.id ? null : r)}>API</Button>
               <Button size="xs" variant="default" data-testid="saved-archive" onClick={() => setConfirm(r)}>Archive</Button>
             </div> },
         ]} emptyMessage="" />}
@@ -106,6 +111,8 @@ export default function SavedQueriesView({ devUser }: { devUser: string }) {
           <Button size="xs" variant="default" onClick={() => setRemoved(null)}>Cancel</Button>
         </div>
       </Alert>}
+
+      {apiFor && <ApiKeysPanel key={apiFor.id} row={apiFor} devUser={devUser} />}
 
       {shown && <ResultView key={shown.result.run_id} code={shown.row.product_code} devUser={devUser} result={shown.result}
         spec={without(shown.row.spec, shown.result.dropped)} proposalId={null} stale={false}

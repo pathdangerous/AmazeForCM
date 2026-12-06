@@ -3,7 +3,7 @@ import { useState } from "react";
 import DataGrid from "../../../ui-shared/DataGrid";
 import {
   describeError, describeRefusal, downloadRun, Refused, resultPage, saveQuery,
-  type QueryResult, type QuerySpec, type ResultPage,
+  type FileKind, type QueryResult, type QuerySpec, type ResultPage,
 } from "../api";
 import { formatUtc } from "../format";
 
@@ -46,7 +46,7 @@ export default function ResultView({ code, devUser, result, spec, proposalId, st
     }
   }
 
-  async function download(kind: "csv" | "xlsx") {
+  async function download(kind: FileKind) {
     setFileBusy(true);
     setFileError(null);
     try { await downloadRun(result.run_id, code, kind, devUser); }
@@ -87,6 +87,8 @@ export default function ResultView({ code, devUser, result, spec, proposalId, st
       <div className="query-actions">
         <Button data-testid="result-csv" variant="default" disabled={empty || fileBusy} onClick={() => void download("csv")}>Download CSV</Button>
         <Button data-testid="result-xlsx" variant="default" disabled={empty || fileBusy} onClick={() => void download("xlsx")}>Download Excel</Button>
+        <Button data-testid="result-json" variant="default" disabled={empty || fileBusy} onClick={() => void download("json")}>Download JSON</Button>
+        <Button data-testid="result-txt" variant="default" disabled={empty || fileBusy} onClick={() => void download("txt")}>Download text</Button>
         <Button data-testid="result-save" variant="default" onClick={() => setSaving(true)} disabled={saving}>
           {saved ? "Save as new query" : "Save query"}</Button>
       </div>

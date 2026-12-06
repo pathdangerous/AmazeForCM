@@ -1353,7 +1353,7 @@ class QueryRunRow(Base):
 
     __tablename__ = "query_runs"
     __table_args__ = (
-        CheckConstraint("kind IN ('view', 'csv', 'xlsx')", name="kind"),
+        CheckConstraint("kind IN ('view', 'csv', 'xlsx', 'json', 'txt')", name="kind"),  # 0051 (7.34): json, txt
         CheckConstraint("length(btrim(user_id)) > 0", name="user_id"),
         CheckConstraint("jsonb_typeof(spec) = 'object'", name="spec"),
         CheckConstraint("spec_hash ~ '^[0-9a-f]{64}$'", name="spec_hash"),
@@ -1364,6 +1364,9 @@ class QueryRunRow(Base):
         CheckConstraint("ms >= 0", name="ms"),
         Index("ix_query_runs_product_code", "product_code", "created_at"),
         Index("ix_query_runs_saved_query_id", "saved_query_id", postgresql_where=text("saved_query_id IS NOT NULL")),
+        # 0051 (7.34): a run that names an API key is a json, csv or txt delivery of a saved query
+        CheckConstraint("api_key_id IS NULL OR (saved_query_id IS NOT NULL AND kind IN ('json', 'csv', 'txt'))", name="api_key"),
+        Index("ix_query_runs_api_key_id", "api_key_id", postgresql_where=text("api_key_id IS NOT NULL")),
     )
 
     id: Mapped[uuid.UUID] = _id()
@@ -1384,6 +1387,7 @@ class QueryRunRow(Base):
     rows_matched: Mapped[int] = mapped_column(Integer)
     rows_returned: Mapped[int] = mapped_column(Integer)
     ms: Mapped[int] = mapped_column(Integer)
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)  # 0051 (7.34): the key of an API call, by id; never the key
 
 
 class ProductRow(Base):

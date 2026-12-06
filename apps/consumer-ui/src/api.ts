@@ -262,6 +262,17 @@ export const archiveSaved = (id: string, devUser: string) =>
 export const runSaved = (id: string, drop: string[], devUser: string) =>
   send<QueryResult>(`/api/consumer/saved-queries/${id}/run`, devUser, { drop });
 
+// A saved query as an API (phase 7.34). The key is in the create answer only.
+export type ApiKeyInfo = { id: string; label: string; created_at: string; last_used_at: string | null; revoked: boolean; revoked_at: string | null };
+export type ApiKeysListed = { outcome: "api_keys_listed"; saved_query_id: string; keys: ApiKeyInfo[] };
+export type ApiKeyCreated = { outcome: "api_key_created"; id: string; label: string; created_at: string; key: string };
+export const apiDataPath = (savedId: string) => `/api/market/v1/saved-queries/${savedId}/data?format=json`;
+export const listApiKeys = (id: string, devUser: string) => productGet<ApiKeysListed>(`/api/consumer/saved-queries/${id}/api-keys`, devUser);
+export const createApiKey = (id: string, label: string, devUser: string) =>
+  send<ApiKeyCreated>(`/api/consumer/saved-queries/${id}/api-keys`, devUser, { label });
+export const revokeApiKey = (keyId: string, devUser: string) =>
+  send<{ outcome: "api_key_revoked"; id: string }>(`/api/consumer/api-keys/${keyId}/revoke`, devUser);
+
 // A download needs the dev-user header, which a plain link cannot send: fetch, then save the Blob.
 async function saveFile(path: string, filename: string, devUser: string): Promise<void> {
   const blob = await (await call(path, devUser)).blob();
@@ -274,9 +285,10 @@ async function saveFile(path: string, filename: string, devUser: string): Promis
   link.remove();
   URL.revokeObjectURL(url);
 }
-export const downloadWhole = (code: string, kind: "csv" | "xlsx", devUser: string) =>
+export type FileKind = "csv" | "xlsx" | "json" | "txt"; // json and txt: phase 7.34
+export const downloadWhole = (code: string, kind: FileKind, devUser: string) =>
   saveFile(productPath(code, `/download.${kind}`), `${code}.${kind}`, devUser);
-export const downloadRun = (runId: string, code: string, kind: "csv" | "xlsx", devUser: string) =>
+export const downloadRun = (runId: string, code: string, kind: FileKind, devUser: string) =>
   saveFile(`/api/consumer/query/runs/${runId}/download.${kind}`, `${code}-query.${kind}`, devUser);
 
 // What a refusal says to the person, in a sentence. Anything this does not know is shown as its outcome.

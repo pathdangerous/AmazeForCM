@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoadingSkeleton, SectionCard } from "../../../ui-shared/phase711";
 import {
   describeError, describeRefusal, downloadWhole, newVersion, queryForm, Refused, runQuery,
-  type ProductPage, type QueryForm, type QueryResult, type QuerySpec, type SavedQuery,
+  type FileKind, type ProductPage, type QueryForm, type QueryResult, type QuerySpec, type SavedQuery,
 } from "../api";
 import { formatUtc } from "../format";
 import QueryBuilder from "./QueryBuilder";
@@ -61,7 +61,7 @@ export default function GetData({ page, devUser, edit = null }: Props) {
     finally { setBusy(false); }
   }
 
-  async function download(kind: "csv" | "xlsx") {
+  async function download(kind: FileKind) {
     setBusy(true);
     setMessage(null);
     try { await downloadWhole(page.code, kind, devUser); }
@@ -97,6 +97,8 @@ export default function GetData({ page, devUser, edit = null }: Props) {
             <Button data-testid="whole-show" disabled={busy} onClick={() => void showTable()}>Show table</Button>
             <Button data-testid="whole-csv" variant="default" disabled={busy} onClick={() => void download("csv")}>Download CSV</Button>
             <Button data-testid="whole-xlsx" variant="default" disabled={busy} onClick={() => void download("xlsx")}>Download Excel</Button>
+            <Button data-testid="whole-json" variant="default" disabled={busy} onClick={() => void download("json")}>Download JSON</Button>
+            <Button data-testid="whole-txt" variant="default" disabled={busy} onClick={() => void download("txt")}>Download text</Button>
           </div>
         </div>}
 

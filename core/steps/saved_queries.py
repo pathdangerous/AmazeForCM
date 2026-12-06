@@ -212,7 +212,19 @@ def run_saved(session: Session, *, user: User, identity: IdentityLike | None, se
     current = _own(session, saved_id, user)
     if current.archived:
         raise SavedQueryArchived(f"Saved query {saved_id} is archived")
-    status, removed, _, context = _state(session, current, user, identity)
+    checked = runnable(session, current, user=user, identity=identity, drop=drop)
+    if not isinstance(checked, tuple):
+        return checked
+    _, spec, removed = checked
+    return run_query(session, code=current.product_code, spec=spec, user=user, identity=identity, settings=settings,
+                     saved=(current.id, current.version), dropped=tuple(removed))
+
+
+def runnable(session: Session, current: SavedCurrent, *, user: User, identity: IdentityLike | None, drop: list[str]
+             ) -> tuple[ProductContext, QuerySpec, list[str]] | ColumnsRemoved | NothingLeft | Refusal:
+    """The latest version's spec as it can run now, as this user (entitlement asked now), with the removed columns: or why not.
+    Shared by Run (in the app) and the API (phase 7.34), so both refuse alike."""
+    _, removed, _, context = _state(session, current, user, identity)
     if not isinstance(context, ProductContext):
         return context
     spec = QuerySpec.model_validate(current.spec)
@@ -224,5 +236,4 @@ def run_saved(session: Session, *, user: User, identity: IdentityLike | None, se
         spec = without(spec, removed)
         if not spec.columns:
             return NothingLeft()
-    return run_query(session, code=current.product_code, spec=spec, user=user, identity=identity, settings=settings,
-                     saved=(current.id, current.version), dropped=tuple(removed))
+    return context, spec, removed

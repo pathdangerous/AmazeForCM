@@ -38,7 +38,7 @@ from ports.config import Settings
 from ports.identity.base import User
 
 DEFAULT_PAGE = 50
-Kind = Literal["view", "csv", "xlsx"]
+Kind = Literal["view", "csv", "xlsx", "json", "txt"]  # json and txt: phase 7.34
 SpecRefusal = UnknownColumn | BadOperatorForType | BadValue | BadSpec
 Refused = Refusal | SpecRefusal | TimedOut | TooManyRows
 
@@ -250,7 +250,7 @@ Writer = Callable[[list[str], list[str], Iterator[list[Any]]], None]
 
 
 def _deliver(session: Session, context: ProductContext, compiled: Compiled, *, kind: Kind, user: User, settings: Settings,
-             write: Writer, saved: tuple[UUID | None, int | None]) -> Delivered | Refused:
+             write: Writer, saved: tuple[UUID | None, int | None], api_key_id: UUID | None = None) -> Delivered | Refused:
     started = time.perf_counter()
     try:
         _, matched = execute_compiled(session, compiled, limit=0, offset=0, timeout_ms=settings.query_timeout_seconds * 1000)
@@ -271,8 +271,18 @@ def _deliver(session: Session, context: ProductContext, compiled: Compiled, *, k
         user_id=user.id, product_id=context.product.id, product_code=context.product.code, load_id=compiled.params["load_id"],
         kind=kind, spec=compiled.spec.model_dump(mode="json"), spec_hash=compiled.spec_hash, proposed_spec_hash=None,
         proposal_id=None, saved_query_id=saved[0], saved_query_version=saved[1], dropped=[], edited=False,
-        rows_matched=matched, rows_returned=written[0], ms=round((time.perf_counter() - started) * 1000))
+        rows_matched=matched, rows_returned=written[0], ms=round((time.perf_counter() - started) * 1000), api_key_id=api_key_id)
     return Delivered(run_id=run.id, rows=written[0], product_code=context.product.code)
+
+
+def deliver_spec(session: Session, context: ProductContext, spec: QuerySpec, *, kind: Kind, user: User, settings: Settings,
+                 write: Writer, saved: tuple[UUID, int], api_key_id: UUID) -> Delivered | Refused:
+    """Phase 7.34: a saved query's spec, already checked by the caller against an entitled context, as a file for an API call."""
+    compiled = compile_query(spec, context.columns, load_id=context.load.id)
+    if not isinstance(compiled, Compiled):
+        return compiled
+    return _deliver(session, context, compiled, kind=kind, user=user, settings=settings, write=write, saved=saved,
+                    api_key_id=api_key_id)
 
 
 def deliver_whole(session: Session, *, code: str, kind: Kind, user: User, identity: IdentityLike | None, settings: Settings,

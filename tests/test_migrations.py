@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0050"  # old: "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0051"  # old: "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -294,6 +294,9 @@ REVIEWED_NULLABLE_CHECKS = {
     # 0045 (phase 7.27, T3). Their NULL cases are in tests/test_db_query_runs.py.
     "query_runs.ck_query_runs_proposed_spec_hash": "proposed_spec_hash IS NULL OR COALESCE(..., false): never NULL",
     "query_runs.ck_query_runs_saved_query_pair": "(saved_query_id IS NULL) = (saved_query_version IS NULL): never NULL",
+    # 0051 (phase 7.34). Its NULL cases are in tests/test_db_api_keys.py.
+    "query_runs.ck_query_runs_api_key":
+        "api_key_id IS NULL OR (saved_query_id IS NOT NULL AND kind IN (...)): IS [NOT] NULL tests and a NOT NULL kind, never NULL",
     # 0047 (phase 7.31). Their NULL cases are in tests/test_db_sla.py.
     "sla_breaches.ck_sla_breaches_due_or_load": "event is NOT NULL; due_at and load_id only in IS (NOT) NULL tests: never NULL",
     "sla_configs.ck_sla_configs_running_long_minutes": "running_long_minutes IS NULL OR ...: never NULL",
@@ -1945,3 +1948,42 @@ def test_0050_adds_rule_references_and_downgrade_refuses_while_a_rule_declares_o
         connection.execute(text("ALTER TABLE rules ENABLE TRIGGER USER"))
     with pytest.raises(DBAPIError, match="migration 0050"):
         command.downgrade(config, "0049")
+
+
+API_KEY_OBJECTS = {"api_keys", "api_key_events"}
+
+
+def _query_run_kinds(engine) -> str:
+    with engine.connect() as connection:
+        return connection.execute(text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_query_runs_kind' "
+            "AND connamespace = current_schema()::regnamespace")).scalar_one()
+
+
+@pytest.mark.parametrize("blocker", ["key", "json_run"])
+def test_0051_adds_api_keys_and_the_new_run_kinds_and_downgrade_refuses_while_either_is_used(scratch_schema, blocker):
+    """Phase 7.34: up (the two tables, the view, the run kinds and api_key_id), down (0050's shape), up again; then a downgrade
+    with an api key, or with a json run, stops naming 0051."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0051")
+    assert API_KEY_OBJECTS <= set(inspect(engine).get_table_names()) and "api_key_current" in inspect(engine).get_view_names()
+    assert "'json'" in _query_run_kinds(engine) and "api_key_id" in {c["name"] for c in inspect(engine).get_columns("query_runs")}
+    command.downgrade(config, "0050")
+    assert not API_KEY_OBJECTS & set(inspect(engine).get_table_names())
+    assert "'json'" not in _query_run_kinds(engine)
+    assert "api_key_id" not in {c["name"] for c in inspect(engine).get_columns("query_runs")}
+    command.upgrade(config, "0051")
+    with engine.begin() as connection:
+        q = connection.execute(text("INSERT INTO saved_queries (owner_id, product_id, product_code) "
+                                    "VALUES ('u', gen_random_uuid(), 'syn_x') RETURNING id")).scalar_one()
+        if blocker == "key":
+            connection.execute(text("INSERT INTO api_keys (owner_id, saved_query_id, label, key_hash) VALUES ('u', :q, 'k', :h)"),
+                               {"q": q, "h": "a" * 64})
+        else:
+            connection.execute(text(
+                "INSERT INTO query_runs (user_id, product_id, product_code, load_id, kind, spec, spec_hash, rows_matched, "
+                "rows_returned, ms) VALUES ('u', gen_random_uuid(), 'syn_x', gen_random_uuid(), 'json', '{}', :h, 0, 0, 0)"),
+                {"h": "a" * 64})
+    with pytest.raises(DBAPIError, match="migration 0051"):
+        command.downgrade(config, "0050")

@@ -7,6 +7,8 @@
 .query-builder, .query-proposal, .query-result, .saved-page { display: grid; gap: 12px; min-width: 0; }
 .query-group { display: grid; gap: 8px; }
 .query-actions { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.api-keys code, .api-key-secret { overflow-wrap: anywhere; } /* phase 7.34: the key and the call wrap on a phone */
+.api-key-secret { display: block; margin: 8px 0; }
 .query-editor { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--amz-line); border-radius: 8px; background: var(--amz-subtle); max-width: 480px; }
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .query-chip { gap: 6px; }
