@@ -27,6 +27,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.clock import utc_today
 from core.engine.run import execute_load, plan_load
 from core.repositories.errors import LoadInProgress, NotLive, RunSuperseded
 from core.repositories.feed_registrations import FeedRegistrationRepository
@@ -245,7 +246,7 @@ class DailyFetch:
         status, or `not_live`, `no_file`, `load_in_progress` (another load runs: the job logs it, phase 6 plan,
         assumption 33, R3). Read and create, end the transaction, execute with no session, then the locked write
         and the reports. A process that dies in between leaves the load received (plan risk 4)."""
-        today = today or date.today()
+        today = today or utc_today()
         with self.session_factory() as session:
             live = GoLiveRepository(session).latest(feed_id)
             fetch = SourceFetchRepository(session).latest_fetched(feed_id)
@@ -305,7 +306,7 @@ class DailyFetch:
                 raise
         if not isinstance(started, RerunStarted):
             return started
-        status = self._run_received(started.load_id, live, today or date.today())
+        status = self._run_received(started.load_id, live, today or utc_today())
         with self.session_factory() as session:
             try:
                 new = LoadRepository(session).get(started.load_id)

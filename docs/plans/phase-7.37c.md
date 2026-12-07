@@ -184,7 +184,8 @@ gold row or a hierarchy version after 1 exists.
 - **Found by the full run, not caused by 7.37c, not fixed:** `tests/test_demo_reference_rule.py` fails on this branch and
   on `main` 71d6c36 alike when the laptop's local date (2026-12-08) is ahead of UTC (2026-12-07 19:00): no prices load is
   made (`scored == []`). It passed on this branch earlier the same day. Likely the 7.32a business-date check comparing a
-  local date with a UTC one; root cause not confirmed.
+  local date with a UTC one; root cause not confirmed. **That guess was wrong:** see `phase-7.37d.md` (the test read the wall
+  clock; 7.32a's business date moves to the next day at 18:30 UTC).
 - Changed existing tests, each for a reason in this plan: `test_glossary_seed.py`, `test_demo_seed.py`, `test_api_amaze.py`
   (94 elements), `test_master_source.py` (refinitiv is now a known provider: the "unknown provider" case uses `factset`),
   `test_feed_delete.py` (two new feed tables), `test_migrations.py` (head 0057, a reviewed nullable check, the 0057 test; the

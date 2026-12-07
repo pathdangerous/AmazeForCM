@@ -23,6 +23,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from apps.api.jobs import DailyFetch
+from core.clock import utc_today  # 7.37d: the one clock; "today" here is the UTC day
 from core.repositories.configuration import RuleRepository
 from core.repositories.errors import FeedNotFound
 from core.repositories.feeds import FeedRepository
@@ -111,12 +112,6 @@ class _SourceDown:
 
     def __exit__(self, *exc_info: object) -> None:
         pass
-
-
-def utc_today() -> date:
-    """The UTC day: loads are received, scheduled and judged in UTC, so "today" is not the machine's local date (at 01:19 IST
-    on 1 December it is still 30 November, and a load received now is on 30 November)."""
-    return datetime.now(UTC).date()
 
 
 def demo_spec(today: date | None = None) -> HistorySpec:

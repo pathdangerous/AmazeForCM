@@ -15,13 +15,14 @@ from __future__ import annotations
 import hashlib
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
 
+from core.clock import utc_today
 from core.domain.configuration import Mapping, Rule
 from core.domain.glossary import GlossaryElement, GlossaryElementDraft
 from core.domain.go_live import GoLive
@@ -278,7 +279,7 @@ def go_live(session, feed_id: UUID, *, owner: str = "dev-data-owner", hypercare_
     return GoLiveRepository(session).add_version(
         feed_id=feed_id, proposal_id=proposal.id, approved_by=owner, mapping_ids=mappings, rule_ids=rules,
         code_version_id=code.id,
-        test_load_id=test_load.id, hypercare_until=date.today() + timedelta(days=hypercare_days),
+        test_load_id=test_load.id, hypercare_until=utc_today() + timedelta(days=hypercare_days),  # 7.37d: as the product
         transformation_ids=transformations)
 
 

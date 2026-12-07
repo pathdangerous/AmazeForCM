@@ -20,6 +20,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
+from core.clock import utc_today
 from core.domain.configuration import Mapping
 from core.domain.defect import OPEN_STATUSES
 from core.domain.feed import Feed, FeedRegistration
@@ -546,7 +547,7 @@ def feed_page(session: Session, feed: Feed, catalogue: SourceCatalogue) -> FeedP
         summary=summary, summary_status=proposal.status if proposal else None, signoffs=signoffs,
         registration=FeedRegistrationRepository(session).current(feed.id), next_action=next_action,
         glossary_run=GlossaryRunRepository(session).latest(feed.id), columns=mapping_table(session, feed, latest),
-        rules=_rules_on_page(session, feed), go_live=_go_live_on_page(session, feed, date.today()),
+        rules=_rules_on_page(session, feed), go_live=_go_live_on_page(session, feed, utc_today()),
         loads=[load_on_page(session, load) for load in LoadRepository(session).list_for_feed(feed.id)[:LOADS_ON_PAGE]],
         product=ProductRepository(session).for_feed(feed.id), parked_columns=parked_columns(session, feed.id),
         not_loaded=(not_loaded := columns_not_loaded(session, feed.id)), pending_holds=not_loaded.on_hold,

@@ -4,18 +4,31 @@ stays unique). With the bonds released and set as a load dependency of the price
 syn_bond_reference" is back-tested (40 of 120 rows, under the "more than half" limit), added, approved, and a prices load is
 scored with it: held, because 40 prices name no known instrument. tests/test_demo_data_scores.py is unchanged.
 (Phase 7.32b's version showed the rule refused with 100% of the rows flagged: the demo feeds shared no value.)
+
+Phase 7.37d: the clock is fixed, as 7.36e did for the SLA tests. 7.32a's business date follows 7.21's delivery matching, so
+for the prices' daily 06:30 UTC schedule it moves to the next day at 18:30 UTC; on the wall clock the test failed every
+evening (00:00 to 05:30 IST). The second case pins that designed behaviour.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, timedelta
+from itertools import count
+
 import pytest
 
+from core.steps.dependencies import WaitingOnDependency
+from tests.configured import certified_load
 from tests.schedules import ONE_TIME, SCHEDULE
 from tests.test_api_onboarding import OCTET, OP, Real, advance_to, run_the_pipeline
 from tests.test_commit_visibility import committed, own_schema  # noqa: F401 (own_schema is a fixture)
 from tests.test_demo_data_scores import generate
+from tests.test_dependency_waits import job, scheduled_loads, sources, waits, world  # noqa: F401 (fixtures)
 
 pytestmark = pytest.mark.anyio
+
+NOON = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)  # before 18:30 UTC: the business date of a 06:30 feed is the 7th
+EVENING = datetime(2026, 12, 7, 19, 0, tzinfo=UTC)  # after it: the delivery nearest is the 8th's
 
 BONDS = ("syn_bond_reference", "SYN_Bond_Reference_v1.xlsx", ONE_TIME)
 PRICES = ("syn_eod_prices", "SYN_EOD_Prices_v1_2026-11-30.xlsx", SCHEDULE)
@@ -38,6 +51,8 @@ async def start(r, folder, feed):
 async def test_the_isin_rule_between_the_demo_feeds_flags_the_unmatched_rows_and_scores_the_load(own_schema, tmp_path):  # noqa: F811
     folder = generate(tmp_path / "demo")
     async with Real(own_schema, tmp_path).app() as r:
+        ticks = count()  # a second apart, so the loads keep their order
+        r.ctx.load_now.__self__.clock = lambda: NOON + timedelta(seconds=next(ticks))  # 7.37d: no wall clock
         bonds_oid, bonds = await start(r, folder, BONDS)  # the bonds first: onboarded and released
         await advance_to(r, bonds_oid, "go_live")
         await run_the_pipeline(r.client, bonds)
@@ -89,3 +104,14 @@ async def test_the_isin_rule_between_the_demo_feeds_flags_the_unmatched_rows_and
                                       f"AND l.purpose = 'scheduled' AND '{RULE}' = ANY(s.flags) "
                                       "GROUP BY l.received_at ORDER BY l.received_at")
         assert by_rule == [(UNMATCHED,), (UNMATCHED + 1,)]  # the second file repeats rows 31, 61, 91: only row 91 is of the 40
+
+
+def test_at_19_00_utc_the_dependency_check_waits_for_the_next_day(db_session, job, world):  # noqa: F811
+    """7.32a as designed (7.37d): a feed released at 12:00 on the 7th is not data for the 06:30 delivery of the 8th."""
+    a, b = world  # b: daily 06:30 UTC, depends on a
+    certified_load(db_session, a, "released", received_at=NOON)
+    db_session.commit()
+    job.clock = lambda: EVENING
+    answer = job.fetch_and_load(b)
+    assert isinstance(answer, WaitingOnDependency) and answer.business_date == date(2026, 12, 8)
+    assert scheduled_loads(db_session, b) == [] and waits(db_session, b) == 1

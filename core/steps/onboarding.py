@@ -38,13 +38,14 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from core.clock import utc_today
 from core.domain.manual import (
     ManualGlossary,
     ManualMapping,
@@ -1098,7 +1099,7 @@ def _approve(session: Session, sess: OnboardingSession, step: str, items: list[O
             revise_visibility(session, feed_id=sess.feed_id, user=user, visibility=options.visibility)
         for item in pending:
             decide_go_live(session, proposal_id=item.proposal_id, user=user, decision="approved", note=None,
-                           back_to_step=None, today=date.today(), hypercare_days=ctx.settings.hypercare_days,
+                           back_to_step=None, today=utc_today(), hypercare_days=ctx.settings.hypercare_days,
                            daily_run_utc=ctx.daily_run_utc, notifier=notifier,
                            backend_team=_with_role(ctx, "backend_team"), operations=_with_role(ctx, "operations"),
                            role_holders=lambda role: _with_role(ctx, role))

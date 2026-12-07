@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+import core.clock
 from apps.api import demo_history
 from apps.api.demo_history import HistoryRefused, HistorySeeded, HistorySpec, seed_demo_history
 from apps.api.jobs import DailyFetch
@@ -228,12 +229,7 @@ def test_today_is_the_utc_day_not_the_machines_local_one(monkeypatch):
         def today(cls):
             return cls(2026, 12, 1)  # what date.today() says on the machine
 
-    class UtcClock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 11, 30, 19, 49, tzinfo=UTC).astimezone(tz)
-
     monkeypatch.setattr(demo_history, "date", LocalDate)
-    monkeypatch.setattr(demo_history, "datetime", UtcClock)
+    monkeypatch.setattr(core.clock, "now", lambda: datetime(2026, 11, 30, 19, 49, tzinfo=UTC))  # 7.37d: the one clock
     assert demo_history.utc_today() == date(2026, 11, 30)
     assert demo_history.demo_spec() == demo_history.demo_spec(date(2026, 11, 30))

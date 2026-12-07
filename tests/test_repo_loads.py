@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from core.clock import utc_today
 from core.domain.load import STAGES, LoadStageDraft, StandardRecordDraft
 from core.repositories.errors import (
     FeedNotFound,
@@ -292,7 +293,7 @@ def test_a_go_live_pins_the_current_configuration_and_the_test_load(db_session, 
     rule = approved_rule(db_session, registered.id)
     live = go_live(db_session, registered.id)
     assert (live.version, live.approved_by, live.rule_ids, live.mapping_ids) == (1, "dev-data-owner", [rule.id], [])
-    assert live.hypercare_until == date.today() + timedelta(days=10)
+    assert live.hypercare_until == utc_today() + timedelta(days=10)  # 7.37d: the UTC day, never the laptop's
     assert GoLiveRepository(db_session).latest(registered.id) == live
     assert LoadRepository(db_session).get(live.test_load_id).purpose == "go_live_test"
 

@@ -10,7 +10,7 @@ with no connection held, then writes; the summary reads, ends the transaction, c
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -50,6 +50,7 @@ from apps.api.deps import (
 from apps.api.jobs import DAILY_FETCH_HOUR, DailyFetch
 from apps.api.routers.impact import names_from
 from apps.api.transactions import in_transaction, read
+from core.clock import utc_today
 from core.domain.common import NonBlank
 from core.domain.feed import Feed, FeedDeletion, FeedStage
 from core.domain.glossary import GlossaryElement
@@ -705,7 +706,7 @@ def _decide_by_kind(session: Session, *, proposal_id: UUID, body: DecisionBody, 
     if kind == "review_summary":  # phase 6: the feed's owner
         return decide_go_live(
             session, proposal_id=proposal_id, user=user, decision=body.decision, note=body.note,
-            back_to_step=body.back_to_step, today=date.today(), hypercare_days=settings.hypercare_days,
+            back_to_step=body.back_to_step, today=utc_today(), hypercare_days=settings.hypercare_days,
             daily_run_utc=f"{DAILY_FETCH_HOUR:02d}:00", notifier=notifier, backend_team=_backend_team(identity),
             operations=_users_with(identity, "operations"), role_holders=lambda role: _users_with(identity, role))
     if kind == "profile_action":  # phase 7.12, T1: the backend team selects or rejects an action
