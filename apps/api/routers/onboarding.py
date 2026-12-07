@@ -63,6 +63,7 @@ from core.repositories.onboarding import OnboardingRepository
 from core.repositories.proposals import ProposalRepository
 from core.steps.onboarding import (
     OnboardingContext,
+    accept_summary,
     add_item,
     approve_and_next,
     back,
@@ -224,6 +225,12 @@ def go_back(session_id: UUID, body: BackBody, session: DbSession, user: Operator
 @router.post("/{session_id}/items/{proposal_id}/decision", response_model=ItemDecided)
 def decide_item(session_id: UUID, proposal_id: UUID, body: DecisionBody, session: DbSession, user: Operator,
                 identity: IdentityPort, notifier: RequestNotifier, settings: AppSettings) -> ItemDecided:
+    # 7.36c: a profile summary is accepted, not decided here (sign-off decides it); the step takes its own locks
+    if read(session, lambda: ProposalRepository(session).get(proposal_id).kind) == "profile_summary":
+        accepted = in_transaction(session, lambda: accept_summary(
+            session, session_id=session_id, proposal_id=proposal_id, user=user, decision=body.decision, note=body.note))
+        return ItemDecided(result=accepted, workspace=_view(session, session_id, settings))
+
     def work():
         sessions = OnboardingRepository(session)
         sess = sessions.lock(session_id)  # OnboardingNotFound: 404

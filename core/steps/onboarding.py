@@ -39,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -90,7 +90,9 @@ from core.repositories.errors import (
     NothingToMap,
     NothingToTransform,
     OwnerNotADataOwner,
+    ProposalAlreadyDecided,
     ProposalEditRefused,
+    ProposalNotFound,
     RunSuperseded,
     SameApproverTwice,
     SourceFieldNotMapped,
@@ -126,6 +128,7 @@ from core.repositories.tables import ProposalLogEntry  # not core.proposal_log: 
 from core.repositories.upload_sources import UploadSourceRepository
 from core.steps.candidates import candidate_list
 from core.steps.cannot_map import cannot_map_of
+from core.steps.result import StepResult
 from core.steps.s02_profile import (
     decide_profile_action,
     profile_plan,
@@ -1155,6 +1158,38 @@ def edit_item(session: Session, *, session_id: UUID, proposal_id: UUID, payload:
     if state in ("ready", "needs_decision"):
         sessions.set_step_state(session_id, step, _settled_state(_step_items(session, sessions.get(session_id), step)))
     return new
+
+
+class SummaryAccepted(StepResult):
+    outcome: Literal["summary_accepted"] = "summary_accepted"
+    proposal_id: UUID
+    recommended_outcome: str
+
+
+def accept_summary(session: Session, *, session_id: UUID, proposal_id: UUID, user: User, decision: str,
+                   note: str | None = None) -> SummaryAccepted:
+    """Phase 7.36c: Accept on a profile summary that needs a decision: the person's `pre_accepted` event, which is what
+    _step_items() counts. The summary stays pending, because sign_off() decides it (Approve & next). Rejecting it, and
+    accepting a recommendation to reject, are refused (StepNotEnterable): an onboarding has no end for a rejected
+    profile yet (docs/plans/phase-7.36c.md). ProposalNotFound, ProposalAlreadyDecided, NotAnApprover."""
+    sess = _locked(session, session_id)
+    proposal = ProposalRepository(session).get(proposal_id)
+    if proposal.feed_id != sess.feed_id:
+        raise ProposalNotFound(f"Proposal {proposal_id} is not an item of onboarding {session_id}")
+    step = _item_step(session, sess, proposal)
+    if proposal.status != "pending":
+        raise ProposalAlreadyDecided(f"The profile summary is already {proposal.status}")
+    if not set(proposal.required_approver_roles) & set(user.roles):
+        raise NotAnApprover(f"A profile summary is decided by {proposal.required_approver_roles}; "
+                            f"{user.id} has {user.roles}")
+    recommended = proposal.payload["recommended_outcome"]
+    if decision == "rejected" or recommended == "rejected":
+        raise StepNotEnterable("An onboarding cannot end on a rejected profile yet: nothing was decided")
+    sessions = OnboardingRepository(session)
+    sessions.add_event(session_id, step=step, event="pre_accepted", actor=user.id, proposal_id=proposal_id,
+                       detail={"reason": "accepted by the person who will approve it", **({"note": note} if note else {})})
+    sessions.set_step_state(session_id, step, _settled_state(_step_items(session, sessions.get(session_id), step)))
+    return SummaryAccepted(proposal_id=proposal_id, recommended_outcome=recommended)
 
 
 def _item_step(session: Session, sess: OnboardingSession, proposal: Proposal) -> str:
