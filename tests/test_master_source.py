@@ -69,7 +69,7 @@ def test_a_second_bloomberg_security_master_source_is_refused_by_name(db_session
 
 @pytest.mark.parametrize("body", [{"kind": "security_master", "provider": None}, {"kind": None, "provider": "bloomberg"},
                                   {"kind": "fund_master", "provider": "bloomberg"},
-                                  {"kind": "security_master", "provider": "refinitiv"}])
+                                  {"kind": "security_master", "provider": "factset"}])  # 7.37c: refinitiv is known
 def test_kind_and_provider_are_both_known_or_both_empty(body):
     with pytest.raises(ValidationError):
         MasterSourceInput(**body)

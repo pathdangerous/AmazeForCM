@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 
 MasterKind = Literal["security_master"]
-MasterProvider = Literal["bloomberg"]
+MasterProvider = Literal["bloomberg", "refinitiv"]  # 7.37c (migration 0057): a second provider
 
 
 class MasterSourceInput(BaseModel):

@@ -18,6 +18,12 @@ twice in one load fails the mastering. Every row of a released load is mastered,
 master_load() is called by the job after the transaction that released the load, in a transaction of its own, so a mastering
 failure never un-releases the load. Locks: the feed row, then the advisory lock 'amaze_security_master'; what was mastered is
 read after both. Typed results: mastered, mastering_failed, already_mastered, not_released, not_a_master_source.
+
+Phase 7.37c (plan docs/plans/phase-7.37c.md, 7 to 12): a second provider, Refinitiv. The same matching, with the provider's
+own id as step 1 (PERM_ID; a Refinitiv record has no FIGI); the index of known identifiers holds both providers'. Each
+provider keeps its own copy: Bloomberg's is the 7.37a tables above; Refinitiv's is security_source_values (one version of an
+element when its value changes; none for a first blank, a null version when a value becomes blank). Refinitiv writes no
+security_events. A new Refinitiv security is a securities row of provider refinitiv (the one register of internal IDs).
 """
 
 from __future__ import annotations
@@ -35,8 +41,9 @@ from core.repositories.loads import LoadRepository
 from core.repositories.master_sources import MasterSourceRepository
 from core.repositories.masters import SECTION_ROWS, MasterRepository
 from core.repositories.standard_records import StandardRecordRepository
+from core.steps.gold_copy import recompute_gold
 from core.steps.identifiers import problem
-from core.steps.master_sections import load_sections, table_fields
+from core.steps.master_sections import PROVIDER, PROVIDER_IDS, load_sections, table_fields
 from core.steps.result import StepResult
 from ports.notify.base import Notifier
 
@@ -50,6 +57,8 @@ class Mastered(StepResult):
     gone: int
     skipped_rows: int
     conflicts: int = 0  # 7.37b: records held as match conflicts, not mastered
+    matched_by: dict[str, int] = {}  # 7.37c: records per first step that found them ('new': a new internal ID)
+    gold: int = 0  # 7.37c: gold copy rows written
 
 
 class MasteringFailed(StepResult):
@@ -99,14 +108,14 @@ def master_load(session: Session, *, load_id: UUID, notifier: Notifier, backend_
     try:
         with session.begin_nested():  # all of it or nothing: a failure leaves only its run row
             counts = _master(session, repo, provider=source.provider, feed_id=feed_id, load_id=load_id)
-            conflicts = counts.pop("conflicts")  # held in match_conflicts, not a count of the run (plan A10)
+            kept = {k: counts.pop(k) for k in ("conflicts", "matched_by", "gold")}  # not counts of the run (7.37b A10)
             repo.add_run(load_id=load_id, feed_id=feed_id, outcome="mastered", **counts)
     except MasteringError as exc:
         return _failed(repo, notifier, backend_team, feed_code=feed.code, feed_id=feed_id, load_id=load_id, error=str(exc))
     except DBAPIError as exc:  # a guard refused a row: named, never a half-written master
         return _failed(repo, notifier, backend_team, feed_code=feed.code, feed_id=feed_id, load_id=load_id,
                        error=str(exc.orig).splitlines()[0])
-    return Mastered(load_id=load_id, conflicts=conflicts, **counts)
+    return Mastered(load_id=load_id, **kept, **counts)
 
 
 def record_mastering_failure(session: Session, *, load_id: UUID, error: str, notifier: Notifier,
@@ -147,9 +156,20 @@ def _text(value: Any) -> str | None:
     return shown or None
 
 
-def _master(session: Session, repo: MasterRepository, *, provider: str, feed_id: UUID, load_id: UUID) -> dict[str, int]:
-    sections = load_sections()
-    id_element = sections["elements"][sections["provider_id"]]
+def known_ids(repo: MasterRepository, provider: str) -> dict[str, str]:
+    """Step 1: the provider's own id -> internal ID. The securities it first made, and (7.37c) for a provider kept in
+    security_source_values, every security whose current copy holds that id."""
+    known = repo.ids_of(provider)
+    if provider != PROVIDER:
+        element = PROVIDER_IDS[provider][0]
+        for (internal_id, _), row in repo.current_source_values(provider, elements=[element]).items():
+            if (value := _text(row.value)) is not None:
+                known.setdefault(value, internal_id)
+    return known
+
+
+def _master(session: Session, repo: MasterRepository, *, provider: str, feed_id: UUID, load_id: UUID) -> dict[str, Any]:
+    id_element, id_label = PROVIDER_IDS[provider]
 
     rows: dict[str, tuple[int, dict[str, Any]]] = {}
     skipped, twice = 0, None
@@ -158,19 +178,19 @@ def _master(session: Session, repo: MasterRepository, *, provider: str, feed_id:
         if provider_id is None:
             skipped += 1
         elif provider_id in rows:
-            twice = twice or (f"{sections['provider_id']} {provider_id} appears more than once in the load "
+            twice = twice or (f"{id_label} {provider_id} appears more than once in the load "
                               f"(rows {rows[provider_id][0]} and {record.row_number}).")
         else:
             rows[provider_id] = (record.row_number, record.values)
     if twice:
         raise MasteringError(twice)
 
-    known = repo.ids_of(provider)
-    everyone = set(known.values())
-    index = Index(repo, known)
+    everyone = set(repo.ids_of(provider).values())
+    index = Index(repo, known_ids(repo, provider), id_label=id_label)
     present: dict[str, dict[str, Any]] = {}
     doubted: set[str] = set()  # securities a conflict names: in doubt, never marked gone by this load
     new = conflicts = 0
+    matched_by: dict[str, int] = {}
     for provider_id, (row_number, values) in rows.items():  # in row order
         found = index.resolve(provider_id, values)
         if found.conflict or (found.internal_id is not None and found.internal_id in present):
@@ -186,24 +206,60 @@ def _master(session: Session, repo: MasterRepository, *, provider: str, feed_id:
             internal_id = repo.new_security(provider=provider, provider_id=provider_id, feed_id=feed_id, load_id=load_id)
             new += 1
             index.by_provider[provider_id] = internal_id
+        step = found.first or "new"
+        matched_by[step] = matched_by.get(step, 0) + 1
         present[internal_id] = values
         index.add(internal_id, values)  # a later record of this load naming it is a conflict
     versions = write_records(repo, provider=provider, feed_id=feed_id, load_id=load_id, present=present)
+    gold = recompute_gold(session, present)  # 7.37c: the gold copy of what this run mastered
 
-    base = {"load_id": load_id, "feed_id": feed_id}
-    gone = repo.gone()
-    left = sorted(everyone - gone - set(present) - doubted)  # in the latest load before, not in this one
-    back = sorted(set(present) & gone)
-    repo.add_events([{**base, "internal_id": i, "event": "not_in_latest_load"} for i in left] +
-                    [{**base, "internal_id": i, "event": "in_latest_load"} for i in back])
+    left: list[str] = []
+    if provider == PROVIDER:  # presence events are Bloomberg's (7.37c plan, 11)
+        base = {"load_id": load_id, "feed_id": feed_id}
+        gone = repo.gone()
+        left = sorted(everyone - gone - set(present) - doubted)  # in the latest load before, not in this one
+        back = sorted(set(present) & gone)
+        repo.add_events([{**base, "internal_id": i, "event": "not_in_latest_load"} for i in left] +
+                        [{**base, "internal_id": i, "event": "in_latest_load"} for i in back])
     return {"securities": len(present), "new_securities": new, "versions": versions, "gone": len(left),
-            "skipped_rows": skipped, "conflicts": conflicts}
+            "skipped_rows": skipped, "conflicts": conflicts, "matched_by": matched_by, "gold": gold}
+
+
+# Phase 7.37c: the elements that are checked identifiers, by the mnemonic their check is named by (core/steps/identifiers.py)
+CHECKED = {"isin": "ID_ISIN", "cusip": "ID_CUSIP", "sedol": "ID_SEDOL1", "issuer_lei": "ID_LEI", "figi": "ID_BB_GLOBAL"}
+
+
+def _blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def write_source_values(repo: MasterRepository, *, provider: str, feed_id: UUID, load_id: UUID,
+                        present: dict[str, dict[str, Any]]) -> int:
+    """A provider's own copy (7.37c plan, 9): for each security and element of its record, a version when the value
+    differs from the current one (a first blank: none; a value that became blank: a null version). Returns the rows."""
+    current = repo.current_source_values(provider, internal_ids=present)
+    rows = []
+    for internal_id, values in present.items():
+        for element, value in values.items():
+            now = None if _blank(value) else value
+            before = current.get((internal_id, element))
+            if (before is None and now is None) or (before is not None and before.value == now):
+                continue
+            mark = problem(CHECKED[element], _text(now)) if element in CHECKED and now is not None else None
+            rows.append({"internal_id": internal_id, "provider": provider, "element_key": element, "value": now,
+                         "version": 1 if before is None else before.version + 1, "invalid_reason": mark,
+                         "load_id": load_id, "feed_id": feed_id})
+    repo.add_source_values(rows)
+    return len(rows)
 
 
 def write_records(repo: MasterRepository, *, provider: str, feed_id: UUID, load_id: UUID,
                   present: dict[str, dict[str, Any]]) -> int:
     """The cross-reference (each section A value new or changed, with its check's verdict) and a version of each section
-    table whose values changed, for each internal ID and its record. Returns the versions written."""
+    table whose values changed, for each internal ID and its record. Returns the versions written. 7.37c: a provider other
+    than Bloomberg writes its own copy instead (write_source_values)."""
+    if provider != PROVIDER:
+        return write_source_values(repo, provider=provider, feed_id=feed_id, load_id=load_id, present=present)
     sections = load_sections()
     elements = sections["elements"]
     xref_fields = [f["mnemonic"] for s in sections["sections"] if s["table"] == "security_xref" for f in s["fields"]]
@@ -241,13 +297,16 @@ class Found:
     named: set[str]  # every internal ID any step found
     conflict: bool
     pointed: list[dict[str, Any]]
+    first: str | None = None  # 7.37c: the first step that found it (how it was recognised)
 
 
 class Index:
-    """What the master knows before the load (and what this load has mastered so far), by identifier."""
+    """What the master knows before the load (and what this load has mastered so far), by identifier. 7.37c: both
+    providers' copies (Bloomberg's xref and COUNTRY; Refinitiv's current values of the same elements)."""
 
-    def __init__(self, repo: MasterRepository, known: dict[str, str]):
+    def __init__(self, repo: MasterRepository, known: dict[str, str], *, id_label: str = "ID_BB_GLOBAL"):
         self.elements = load_sections()["elements"]
+        self.id_label = id_label
         self.by_provider = dict(known)  # step 1: the provider's own id (7.37a), as delivered
         self.keys: dict[str, dict[tuple[str, ...], set[str]]] = {step: {} for step in STEPS}
         stored: dict[str, dict[str, str]] = {}
@@ -258,6 +317,14 @@ class Index:
                 stored.setdefault(internal_id, {})["COUNTRY"] = _text(fields["COUNTRY"])
         for internal_id, ids in stored.items():
             self._add(internal_id, ids)
+        used = {self.elements[m]: m for step in STEPS.values() for m in step}  # element -> mnemonic
+        for provider in set(PROVIDER_IDS) - {PROVIDER}:  # each provider's identifiers are indexed apart
+            copy: dict[str, dict[str, str]] = {}
+            for (internal_id, element), row in repo.current_source_values(provider, elements=used).items():
+                if (value := _text(row.value)) is not None:
+                    copy.setdefault(internal_id, {})[used[element]] = value
+            for internal_id, ids in copy.items():
+                self._add(internal_id, ids)
 
     def _ids(self, values: dict[str, Any]) -> dict[str, str]:
         mnemonics = {m for used in STEPS.values() for m in used}
@@ -273,15 +340,16 @@ class Index:
     def resolve(self, provider_id: str, values: dict[str, Any]) -> Found:
         ids = self._ids(values)
         known = self.by_provider.get(provider_id)
-        pointed = [{"step": "provider_id", "identifiers": {"ID_BB_GLOBAL": provider_id},
+        pointed = [{"step": "provider_id", "identifiers": {self.id_label: provider_id},
                     "internal_ids": [known] if known else []}]
         for step, key in _keys(ids):
             pointed.append({"step": step, "identifiers": dict(zip(STEPS[step], key, strict=True)),
                             "internal_ids": sorted(self.keys[step].get(key, set()))})
         named = {i for p in pointed for i in p["internal_ids"]}
         conflict = len(named) > 1 or any(len(p["internal_ids"]) > 1 for p in pointed)
+        first = next((p["step"] for p in pointed if p["internal_ids"]), None)
         return Found(internal_id=None if conflict or not named else next(iter(named)), named=named, conflict=conflict,
-                     pointed=pointed)
+                     pointed=pointed, first=first)
 
 
 def _keys(ids: dict[str, str]):

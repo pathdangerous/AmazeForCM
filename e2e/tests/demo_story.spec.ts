@@ -519,8 +519,9 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   await page.getByTestId("approve-selected").click();
   await expect(page.getByTestId("glossary-import-result")).toContainText("Approved 2 · Rejected 0 · Refused 0", { timeout: 30_000 });
   await expect(page.locator('[data-testid="glossary-upload-row"][data-label="new"]')).toContainText("Approved by");
-  await page.getByTestId("glossary-search").fill("dividend_yield");
-  await expect(page.getByTestId("glossary-table")).toContainText("dividend_yield", { timeout: 30_000 });
+  // 7.37c: the sample's new row is payout_ratio (dividend_yield is now an alias of eqy_dvd_yld_ind)
+  await page.getByTestId("glossary-search").fill("payout_ratio");
+  await expect(page.getByTestId("glossary-table")).toContainText("payout_ratio", { timeout: 30_000 });
   // "Add element" is the same path with one row
   await page.getByRole("button", { name: "Add element" }).click();
   const add = page.getByTestId("add-element-form");

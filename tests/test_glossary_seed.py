@@ -10,6 +10,9 @@ new element would tie). issuer_name gave its alias `issuer` to the new element `
 ISSUER column now maps to it).
 Phase 7.37b, T0 (owner's decision): eight more mnemonics are read by the seed element of the same concept, through an alias
 (the mnemonic in lower case), and their 7.37a elements are gone: 56 Bloomberg elements, 89 in all.
+Phase 7.37c, T1 (plan docs/plans/phase-7.37c.md, 1 to 3): the Refinitiv file's columns read the Bloomberg file's element of
+the same concept; nine of them through a new alias on a Bloomberg element (the column in lower case; the only aliases a
+Bloomberg element has), and five Refinitiv-only fields have elements of their own: 94 in all.
 """
 
 import json
@@ -34,6 +37,12 @@ PRICING = {
 }
 ORIGINAL = SECURITY_MASTER | PRICING
 BLOOMBERG = set(load_sections()["elements"].values()) - ORIGINAL
+# 7.37c, T1: the Refinitiv column each Bloomberg element also reads (an alias), and the Refinitiv-only elements
+RFT_ALIASES = {"cntry_of_incorporation": "country_of_inc", "gics_sector_name": "gics_sector", "eqy_sh_out": "shares_outstanding",
+               "eqy_free_float_pct": "free_float_pct", "eqy_dvd_yld_ind": "dividend_yield", "eqy_beta": "beta",
+               "name": "common_name", "long_comp_name": "org_name", "country": "exchange_country"}
+REFINITIV = {"ric": "string", "perm_id": "integer", "issuer_perm_id": "integer", "trbc_economic_sector": "string",
+             "trbc_industry": "string"}
 # 7.37b, T0: the seed element each of these mnemonics is read by, through the mnemonic as an alias
 ALIASED = {"ID_BB_GLOBAL": "figi", "ID_SEDOL1": "sedol", "ID_LEI": "issuer_lei", "ID_MIC_PRIM_EXCH": "exchange_mic",
            "SECURITY_TYP": "instrument_type", "MARKET_SECTOR_DES": "asset_class", "CRNCY": "currency",
@@ -51,15 +60,17 @@ NOT_STRING = {
 
 def test_the_33_original_elements_plus_one_per_new_bloomberg_mnemonic():
     elements = load_seed_elements()
-    assert (len(ORIGINAL), len(BLOOMBERG), len(elements)) == (33, 56, 89)
+    assert (len(ORIGINAL), len(BLOOMBERG), len(REFINITIV), len(elements)) == (33, 56, 5, 94)
     assert {"isin", "cusip", "ticker", "country_of_risk", "issuer_name", *ALIASED.values()} == set(
         load_sections()["elements"].values()) & ORIGINAL
     assert not {m.lower() for m in ALIASED} & {e["key"] for e in elements}  # their 7.37a elements are gone
     by_domain = {}
     for e in elements:
         by_domain.setdefault(e["domain"], set()).add(e["key"])
-    assert by_domain == {"security_master": SECURITY_MASTER | BLOOMBERG, "pricing": PRICING}
+    assert by_domain == {"security_master": SECURITY_MASTER | BLOOMBERG | set(REFINITIV), "pricing": PRICING}
     assert [e["key"] for e in elements[:33]] == [e["key"] for e in elements if e["key"] in ORIGINAL]
+    assert [e["key"] for e in elements[-5:]] == list(REFINITIV)  # 7.37c: last
+    assert {e["key"]: e["data_type"] for e in elements[-5:]} == REFINITIV
 
 
 def test_every_element_is_a_valid_draft_with_aliases():
@@ -71,8 +82,8 @@ def test_every_element_is_a_valid_draft_with_aliases():
             mnemonic = [m.lower() for m, key in ALIASED.items() if key == draft.key]  # 7.37b: last, after the original
             assert draft.aliases[len(draft.aliases) - len(mnemonic):] == mnemonic, draft.key
             assert 2 <= len(draft.aliases) - len(mnemonic) <= 3, draft.key
-        else:
-            assert draft.aliases == [], draft.key  # an alias could tie another feed's column
+        else:  # an alias could tie another feed's column: only the Refinitiv column of the same concept (7.37c)
+            assert draft.aliases == ([RFT_ALIASES[draft.key]] if draft.key in RFT_ALIASES else []), draft.key
 
 
 def test_each_bloomberg_element_is_its_mnemonic_with_the_skeletons_description_and_a_type():
@@ -175,9 +186,9 @@ def test_no_domain_phrase_is_an_element_phrase():
 # ---- 4. seeding
 
 
-def test_seeding_twice_inserts_89_then_0(db_session):
-    assert seed_glossary(db_session) == (89, 0)
-    assert seed_glossary(db_session) == (0, 89)
+def test_seeding_twice_inserts_94_then_0(db_session):
+    assert seed_glossary(db_session) == (94, 0)
+    assert seed_glossary(db_session) == (0, 94)
     repo = GlossaryRepository(db_session)
-    assert repo.domains() == [("pricing", 14), ("security_master", 75)]
+    assert repo.domains() == [("pricing", 14), ("security_master", 80)]
     assert all(e.version == 1 and e.created_by == "seed" for e in repo.list_current())

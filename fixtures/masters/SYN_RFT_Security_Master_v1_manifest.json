@@ -1,0 +1,884 @@
+{
+  "seed": 20261207,
+  "source": "SYN_BBG_Security_Master_v1.csv",
+  "rows": [
+    {
+      "kind": "matched",
+      "bbg_row": 1,
+      "bbg_figi": "BBG0000082W0",
+      "isin": "USY000001021",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 2,
+      "bbg_figi": "BBG00003S270",
+      "isin": "USY000011004",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 3,
+      "bbg_figi": "BBG0000791L8",
+      "isin": "GBSB00000020",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 4,
+      "bbg_figi": "BBG0000BT0Y5",
+      "isin": "DESB00000038",
+      "notes": [
+        "shares_outstanding_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 5,
+      "bbg_figi": "BBG0000GB091",
+      "isin": "FRSB00000049",
+      "notes": [
+        "shares_outstanding_differs",
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 6,
+      "bbg_figi": "BBG0000KTZN0",
+      "isin": "JPSB00000054",
+      "notes": [
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 7,
+      "bbg_figi": "BBG0000PBZ03",
+      "isin": "USY000061090",
+      "notes": [
+        "shares_outstanding_differs",
+        "dividend_yield_differs",
+        "country_of_inc_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 8,
+      "bbg_figi": "BBG0000SVYC5",
+      "isin": "USY000071073",
+      "notes": [
+        "free_float_differs",
+        "gics_sector_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 9,
+      "bbg_figi": "BBG0000XCXQ2",
+      "isin": "GBSB00000087",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 11,
+      "bbg_figi": "BBG00014DWF8",
+      "isin": "FRSB00000106",
+      "notes": [
+        "shares_outstanding_differs",
+        "gics_sector_differs",
+        "country_of_inc_differs",
+        "org_name_punctuation"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 12,
+      "bbg_figi": "BBG00017XVS7",
+      "isin": "JPSB00000112",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 13,
+      "bbg_figi": "BBG0001CFV42",
+      "isin": "USY000121076",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 14,
+      "bbg_figi": "BBG0001GYTH3",
+      "isin": "USY000131059",
+      "notes": [
+        "org_name_punctuation",
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 15,
+      "bbg_figi": "BBG0001LGSV8",
+      "isin": "GBSB00000145",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 16,
+      "bbg_figi": "BBG0001PZS66",
+      "isin": "DESB00000152",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 17,
+      "bbg_figi": "BBG0001THRK4",
+      "isin": "FRSB00000163",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 18,
+      "bbg_figi": "BBG0001Y0QX9",
+      "isin": "JPSB00000179",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 19,
+      "bbg_figi": "BBG00021JQ88",
+      "isin": "USY000181047",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 20,
+      "bbg_figi": "BBG000251PM4",
+      "isin": "USY000191020",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 21,
+      "bbg_figi": "BBG00028KNZ8",
+      "isin": "GBSB00000202",
+      "notes": [
+        "shares_outstanding_differs",
+        "country_of_inc_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 22,
+      "bbg_figi": "BBG0002D2NB3",
+      "isin": "DESB00000210",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 24,
+      "bbg_figi": "BBG0002M3M15",
+      "isin": "JPSB00000237",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 25,
+      "bbg_figi": "BBG0002QMLD4",
+      "isin": "USY000241023",
+      "notes": [
+        "shares_outstanding_differs",
+        "free_float_differs",
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 26,
+      "bbg_figi": "BBG0002V4KR0",
+      "isin": "USY000251097",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 27,
+      "bbg_figi": "BBG0002YNK39",
+      "isin": "GBSB00000269",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 28,
+      "bbg_figi": "BBG000325JG7",
+      "isin": "DESB00000277",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 29,
+      "bbg_figi": "BBG00035PHT8",
+      "isin": "FRSB00000288",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 30,
+      "bbg_figi": "BBG000396H57",
+      "isin": "JPSB00000294",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 31,
+      "bbg_figi": "BBG0003DQGJ3",
+      "isin": "USY000301090",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 32,
+      "bbg_figi": "BBG0003J7FW8",
+      "isin": "USY000311073",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 33,
+      "bbg_figi": "BBG0003MRF77",
+      "isin": "GBSB00000327",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 34,
+      "bbg_figi": "BBG0003R8DL6",
+      "isin": "DESB00000335",
+      "notes": [
+        "free_float_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 36,
+      "bbg_figi": "BBG0003Z9C93",
+      "isin": "JPSB00000351",
+      "notes": [
+        "free_float_differs",
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 37,
+      "bbg_figi": "BBG00042TBN9",
+      "isin": "USY000361060",
+      "notes": [
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 38,
+      "bbg_figi": "BBG00046BB04",
+      "isin": "USY000371044",
+      "notes": [
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 39,
+      "bbg_figi": "BBG00049V9C8",
+      "isin": "GBSB00000384",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 40,
+      "bbg_figi": "BBG0004FC8Q2",
+      "isin": "DESB00000392",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 41,
+      "bbg_figi": "BBG0004JW828",
+      "isin": "FRSB00000403",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 42,
+      "bbg_figi": "BBG0004ND7F8",
+      "isin": "JPSB00000419",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 43,
+      "bbg_figi": "BBG0004RX6S5",
+      "isin": "USY000421047",
+      "notes": [
+        "gics_sector_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 45,
+      "bbg_figi": "BBG0004ZY5H0",
+      "isin": "GBSB00000442",
+      "notes": [
+        "org_name_punctuation",
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 46,
+      "bbg_figi": "BBG00053G4V7",
+      "isin": "DESB00000459",
+      "notes": [
+        "shares_outstanding_differs",
+        "gics_sector_differs",
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 47,
+      "bbg_figi": "BBG00056Z467",
+      "isin": "FRSB00000460",
+      "notes": [
+        "shares_outstanding_differs",
+        "free_float_differs",
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 48,
+      "bbg_figi": "BBG0005BH3K2",
+      "isin": "JPSB00000476",
+      "notes": [
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 49,
+      "bbg_figi": "BBG0005G02X7",
+      "isin": "USY000481017",
+      "notes": [
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 51,
+      "bbg_figi": "BBG0005P11M0",
+      "isin": "GBSB00000509",
+      "notes": [
+        "shares_outstanding_differs",
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 52,
+      "bbg_figi": "BBG0005SK0Z1",
+      "isin": "DESB00000517",
+      "notes": [
+        "shares_outstanding_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 53,
+      "bbg_figi": "BBG0005X20B6",
+      "isin": "FRSB00000528",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 54,
+      "bbg_figi": "BBG00060KZP5",
+      "isin": "JPSB00000534",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 55,
+      "bbg_figi": "BBG000642Z13",
+      "isin": "USY000541091",
+      "notes": [
+        "free_float_differs",
+        "gics_sector_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 56,
+      "bbg_figi": "BBG00067LYD5",
+      "isin": "USY000551066",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 57,
+      "bbg_figi": "BBG0006C3XR1",
+      "isin": "GBSB00000566",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 58,
+      "bbg_figi": "BBG0006GMX37",
+      "isin": "DESB00000574",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 59,
+      "bbg_figi": "BBG0006L4WG4",
+      "isin": "FRSB00000585",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 60,
+      "bbg_figi": "BBG0006PNVT2",
+      "isin": "JPSB00000591",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 61,
+      "bbg_figi": "BBG0006T5V50",
+      "isin": "USY000601069",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 63,
+      "bbg_figi": "BBG000716SW6",
+      "isin": "GBSB00000624",
+      "notes": [
+        "org_name_punctuation"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 64,
+      "bbg_figi": "BBG00074QS76",
+      "isin": "DESB00000632",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 69,
+      "bbg_figi": "BBG0007Q9P09",
+      "isin": "GBSB00000681",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 70,
+      "bbg_figi": "BBG0007TTNC3",
+      "isin": "DESB00000699",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 71,
+      "bbg_figi": "BBG0007YBMQ8",
+      "isin": "FRSB00000700",
+      "notes": [
+        "free_float_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 72,
+      "bbg_figi": "BBG00081VM23",
+      "isin": "JPSB00000716",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 73,
+      "bbg_figi": "BBG00085CLF3",
+      "isin": "USY000721016",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 74,
+      "bbg_figi": "BBG00088WKS3",
+      "isin": "USY000731098",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 75,
+      "bbg_figi": "BBG0008DDK49",
+      "isin": "GBSB00000749",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 76,
+      "bbg_figi": "BBG0008HXJH7",
+      "isin": "DESB00000756",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 77,
+      "bbg_figi": "BBG0008MFHV4",
+      "isin": "FRSB00000767",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 78,
+      "bbg_figi": "BBG0008QYH62",
+      "isin": "JPSB00000773",
+      "notes": [
+        "free_float_differs",
+        "dividend_yield_blank"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 79,
+      "bbg_figi": "BBG0008VGGK7",
+      "isin": "USY000781085",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 80,
+      "bbg_figi": "BBG0008YZFX8",
+      "isin": "USY000791068",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 82,
+      "bbg_figi": "BBG000960DM3",
+      "isin": "DESB00000814",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 83,
+      "bbg_figi": "BBG00099JCZ5",
+      "isin": "FRSB00000825",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 84,
+      "bbg_figi": "BBG0009F1CB6",
+      "isin": "JPSB00000831",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 85,
+      "bbg_figi": "BBG0009JKBP4",
+      "isin": "USY000841061",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 86,
+      "bbg_figi": "BBG0009N2B11",
+      "isin": "USY000851037",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 87,
+      "bbg_figi": "BBG0009RL9D3",
+      "isin": "GBSB00000863",
+      "notes": [
+        "shares_outstanding_differs",
+        "free_float_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 88,
+      "bbg_figi": "BBG0009W38R9",
+      "isin": "DESB00000871",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 89,
+      "bbg_figi": "BBG0009ZM837",
+      "isin": "FRSB00000882",
+      "notes": [
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 90,
+      "bbg_figi": "BBG000B347G3",
+      "isin": "JPSB00000898",
+      "notes": [
+        "shares_outstanding_differs",
+        "dividend_yield_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 91,
+      "bbg_figi": "BBG000B6N6T3",
+      "isin": "USY000901030",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 93,
+      "bbg_figi": "BBG000BFP5J4",
+      "isin": "GBSB00000921",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 94,
+      "bbg_figi": "BBG000BK64W2",
+      "isin": "DESB00000939",
+      "notes": [
+        "free_float_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 95,
+      "bbg_figi": "BBG000BNQ472",
+      "isin": "FRSB00000940",
+      "notes": [
+        "shares_outstanding_differs",
+        "org_name_punctuation"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 96,
+      "bbg_figi": "BBG000BS73L8",
+      "isin": "JPSB00000955",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 97,
+      "bbg_figi": "BBG000BWR2Y5",
+      "isin": "USY000961000",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 98,
+      "bbg_figi": "BBG000C08293",
+      "isin": "USY000971082",
+      "notes": [
+        "shares_outstanding_differs"
+      ]
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 99,
+      "bbg_figi": "BBG000C3S1N1",
+      "isin": "GBSB00000988",
+      "notes": []
+    },
+    {
+      "kind": "matched",
+      "bbg_row": 100,
+      "bbg_figi": "BBG000C79108",
+      "isin": "DESB00000996",
+      "notes": [
+        "free_float_differs",
+        "beta_blank"
+      ]
+    },
+    {
+      "kind": "invalid_isin_matches_by_sedol",
+      "bbg_row": 44,
+      "bbg_figi": "BBG0004WF640",
+      "isin": "USY000431021",
+      "notes": [],
+      "valid_isin": "USY000431020"
+    },
+    {
+      "kind": "conflict_isin_vs_sedol",
+      "bbg_row": 65,
+      "bbg_figi": "BBG000787RL4",
+      "isin": "FRSB00000643",
+      "notes": [],
+      "sedol_points_to_bbg_row": 16,
+      "sedol_points_to_figi": "BBG0001PZS66"
+    },
+    {
+      "kind": "rft_only",
+      "isin": "USR009001018",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "GBRF00009010",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "DERF00009028",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "JPRF00009037",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "USR009041030",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "USR009051005",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "GBRF00009069",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "DERF00009077",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "JPRF00009086",
+      "notes": []
+    },
+    {
+      "kind": "rft_only",
+      "isin": "USR009091027",
+      "notes": []
+    }
+  ],
+  "absent_bbg_rows": [
+    10,
+    23,
+    35,
+    50,
+    62,
+    66,
+    67,
+    68,
+    81,
+    92
+  ],
+  "absent_bbg_figis": [
+    "BBG00010WX27",
+    "BBG0002HLMP0",
+    "BBG0003VSCY3",
+    "BBG0005KJ286",
+    "BBG0006XPTJ9",
+    "BBG0007CRQY1",
+    "BBG0007H8Q99",
+    "BBG0007LSPN4",
+    "BBG00092HF85",
+    "BBG000BB5658"
+  ],
+  "counts": {
+    "rows": 100,
+    "matched": 88,
+    "invalid_isin_matches_by_sedol": 1,
+    "conflict_isin_vs_sedol": 1,
+    "rft_only": 10,
+    "bbg_only": 10,
+    "shares_outstanding_differs": 30,
+    "free_float_differs": 20,
+    "dividend_yield_differs": 15,
+    "dividend_yield_blank": 6,
+    "beta_blank": 8,
+    "gics_sector_differs": 5,
+    "country_of_inc_differs": 3,
+    "org_name_punctuation": 5
+  }
+}

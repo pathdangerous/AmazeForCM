@@ -27,9 +27,11 @@ from core.repositories.dependencies import DependencyRepository
 from core.repositories.errors import (FeedNotFound, FeedNotLive, FeedNotPaused, HasDependents, LoadInProgress,
                                       NotOwnerOrOperations)
 from core.repositories.feeds import FeedRepository
+from core.repositories.masters import MasterRepository
 from core.repositories.requirements import RequirementRepository
 from core.repositories.source_choices import SourceChoiceRepository
 from core.steps.errors import ReasonNeeded
+from core.steps.gold_copy import recompute_gold
 from core.steps.known_source import lock_source
 from ports.connectors.dropzone import remove_dropzone
 from ports.identity.base import User
@@ -177,6 +179,12 @@ def delete_feed(session: Session, *, feed_id: UUID, user: User, reason: str, blo
     if dependents:
         raise HasDependents(f"{feed.code} is not deleted: {', '.join(dependents)} depend on it. Remove it from their "
                             "dependencies first.", dependents)
+    masters = MasterRepository(session)
+    named_by = masters.feeds_naming_securities_of(feed_id)  # 7.37c (migration 0057 refuses too)
+    if named_by:
+        raise HasDependents(f"{feed.code} is not deleted: the security master copies of {', '.join(named_by)} name "
+                            "securities it first made. Delete those feeds first.", named_by)
+    gold_touched = masters.gold_securities_of_feed(feed_id)  # 7.37c: recomputed once this feed's values are gone
     keys, log_ids = _blob_keys(session, feed_id)
     log_keys = _log_keys(session, log_ids) if log_ids else {}
     selecting = SourceChoiceRepository(session).requirements_selecting(feed_id)
@@ -194,6 +202,9 @@ def delete_feed(session: Session, *, feed_id: UUID, user: User, reason: str, blo
         if code == "2BP01":  # a dependency named it since the check above
             raise HasDependents(f"{feed.code} is not deleted: other feeds depend on it", []) from exc
         raise
+    left = gold_touched & set(masters.all_ids())  # the other feeds' securities this feed's values were gold for
+    if left:
+        recompute_gold(session, left)
 
     requirements = RequirementRepository(session)
     reset = 0

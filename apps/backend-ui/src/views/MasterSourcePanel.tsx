@@ -5,7 +5,10 @@ import { apiGet, apiPost, describeError, type MasterSourceAnswer, type MasterSou
 // Phase 7.37a, T2 (plan docs/plans/phase-7.37a.md, A16): a feed marked as the Bloomberg security master source, in the feed
 // page's Schedule section and the onboarding's Schedule & SLA step. A person's setting, by the backend team; a released load of
 // the source is mastered. Only one feed can be the source: the server refuses a second (409, in words).
+// Phase 7.37c: a second provider, Refinitiv; each provider has one source feed, kept as its own copy.
 const BBG = { kind: "security_master", provider: "bloomberg" } as const;
+const RFT = { kind: "security_master", provider: "refinitiv" } as const;
+const NAMES: Record<string, string> = { bloomberg: "Bloomberg", refinitiv: "Refinitiv" };
 
 export default function MasterSourcePanel({ feedId, me, devUser, onSaved }: {
   feedId: string; me: User | null; devUser: string; onSaved?: () => void;
@@ -28,7 +31,7 @@ export default function MasterSourcePanel({ feedId, me, devUser, onSaved }: {
   const current = answer?.current ?? null;
   const isSource = current?.kind === "security_master";
 
-  const save = async (body: typeof BBG | { kind: null; provider: null }) => {
+  const save = async (body: typeof BBG | typeof RFT | { kind: null; provider: null }) => {
     setBusy(true);
     setError(null);
     setNote(null);
@@ -49,7 +52,7 @@ export default function MasterSourcePanel({ feedId, me, devUser, onSaved }: {
       <h3 style={{ margin: "8px 0 4px" }}>Master source</h3>
       {answer && (
         <Text size="sm" data-testid="master-source-current">
-          {isSource ? `Master source: the Bloomberg security master source (version ${current!.version}).`
+          {isSource ? `Master source: the ${NAMES[current!.provider ?? ""] ?? current!.provider} security master source (version ${current!.version}).`
                     : "Master source: not a master source."}
         </Text>
       )}
@@ -60,6 +63,12 @@ export default function MasterSourcePanel({ feedId, me, devUser, onSaved }: {
       {maySet && answer && !isSource && (
         <Button variant="default" size="xs" mt="xs" data-testid="master-source-mark" disabled={busy} onClick={() => save(BBG)}>
           Mark as the Bloomberg security master source
+        </Button>
+      )}
+      {maySet && answer && !isSource && (
+        <Button variant="default" size="xs" mt="xs" ml="xs" data-testid="master-source-mark-refinitiv" disabled={busy}
+                onClick={() => save(RFT)}>
+          Mark as the Refinitiv security master source
         </Button>
       )}
       {maySet && answer && isSource && (

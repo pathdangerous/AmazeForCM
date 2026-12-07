@@ -10,13 +10,15 @@ const STEP_LABEL: Record<string, string> = {
   provider_id: "The provider's own id (FIGI)", figi: "FIGI", isin_mic: "ISIN and primary MIC", sedol1: "SEDOL1",
   cusip_country: "CUSIP and country",
 };
+// Phase 7.37c: a Refinitiv record's own id is its PERM_ID.
+const idName = (c: ConflictT) => (c.provider === "refinitiv" ? "PERM_ID" : "FIGI");
 
 function Pointed({ conflict }: { conflict: ConflictT }) {
   return (
     <ul data-testid="conflict-pointed" style={{ margin: "4px 0", paddingLeft: 18 }}>
       {conflict.pointed.map((p) => (
         <li key={p.step}>
-          {STEP_LABEL[p.step] ?? p.step} ({Object.values(p.identifiers).join(", ")}):{" "}
+          {p.step === "provider_id" ? `The provider's own id (${idName(conflict)})` : STEP_LABEL[p.step] ?? p.step} ({Object.values(p.identifiers).join(", ")}):{" "}
           {p.internal_ids.length === 0 ? "no security" : p.internal_ids.map((id, i) => (
             <span key={id}>{i > 0 && ", "}<a href={`#/masters/${id}`}>{id}</a></span>
           ))}
@@ -78,7 +80,7 @@ export default function ConflictsView({ devUser, me, people }: { devUser: string
       {answer && answer.conflicts.length === 0 && <Text mt="xs">No {status} conflict.</Text>}
       {answer?.conflicts.map((c) => (
         <section key={c.id} data-testid={`conflict-${c.id}`} style={{ borderTop: "1px solid var(--mantine-color-default-border)", marginTop: 12, paddingTop: 8 }}>
-          <Text fw={600}>Row {c.row_number}: {String(c.record.NAME ?? "")} · FIGI {c.provider_id}</Text>
+          <Text fw={600}>Row {c.row_number}: {String(c.record.NAME ?? "")} · {idName(c)} {c.provider_id}</Text>
           <Text size="xs" className="muted">Held from the load of {formatWhen(c.created_at)}</Text>
           <Pointed conflict={c} />
           {c.decision && (

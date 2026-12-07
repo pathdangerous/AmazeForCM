@@ -21,12 +21,18 @@ own, so their values are unchanged.
   SYN_BBG_Security_Master_v3.csv   7.37b, from v2: 2 new FIGIs with the same ISIN and MIC (kept IDs), the same ISIN on
                                    another MIC (a new ID), and a record whose ISIN and SEDOL1 name two securities (103 rows)
 
+Second provider (phase 7.37c): a synthetic Refinitiv-style security master, built from Bloomberg v1 with a seed of its own
+(make_rft(); fixtures/masters/ holds the committed reference, which tests/test_demo_rft_file.py compares byte for byte).
+  SYN_RFT_Security_Master_v1.csv            100 rows: 88 matched, 1 invalid ISIN, 1 conflict, 10 Refinitiv-only
+  SYN_RFT_Security_Master_v1_manifest.json  what each row is meant to test
+
 Run: python make_demo_data.py [output folder]. Deterministic (fixed seed).
 """
 
 from __future__ import annotations
 
 import csv
+import json
 import random
 import sys
 from datetime import date, timedelta
@@ -458,6 +464,184 @@ def make_bbg() -> dict:
     return {"v1_rows": len(v1), "v2_rows": len(v2), "v3_rows": len(v3)}
 
 
+# ---------- second provider (phase 7.37c): a Refinitiv-style equity security master, built from Bloomberg v1 ----------
+# What each row tests (the owner's generator, folded in; fixtures/masters/ holds the reference file and its manifest):
+#   88 matched     same ISIN and exchange MIC as a Bloomberg security (7.37b step 3), plus the same CUSIP, SEDOL1 and LEI.
+#    1 invalid     a Bloomberg security whose ISIN has a wrong check digit; its SEDOL1 is valid and matches (step 4).
+#    1 conflict    ISIN and MIC of one Bloomberg security, SEDOL1 of another (a conflict for a person).
+#   10 rft_only    securities Bloomberg doesn't have: new valid identifiers, so each gets a new internal ID.
+#   10 Bloomberg securities are not in this file (they stay Bloomberg-only in the gold copy).
+# Field differences on the 88 matched rows, for the gold copy's per-field hierarchy: COMMON_NAME title case (format only);
+# ORG_NAME 5 rows punctuated differently; SHARES_OUTSTANDING 30 rows differ by 0.3% to 2%; FREE_FLOAT_PCT 20 rows by 0.5 to
+# 4 points; MARKET_CAP follows the shares; DIVIDEND_YIELD 15 differ, 6 blank; BETA every row differs, 8 blank; GICS_SECTOR 5
+# rows name another sector; COUNTRY_OF_INC 3 differ. Refinitiv-only: RIC, PERM_ID, ISSUER_PERM_ID, TRBC_ECONOMIC_SECTOR,
+# TRBC_INDUSTRY.
+
+RFT_SEED = 20261207
+RFT_COLUMNS = ["RIC", "PERM_ID", "ISSUER_PERM_ID", "ISIN", "CUSIP", "SEDOL", "MIC", "TICKER", "COMMON_NAME", "ORG_NAME",
+               "LEI", "CURRENCY", "EXCHANGE_COUNTRY", "COUNTRY_OF_INC", "INSTRUMENT_TYPE", "ASSET_CATEGORY", "GICS_SECTOR",
+               "TRBC_ECONOMIC_SECTOR", "TRBC_INDUSTRY", "SHARES_OUTSTANDING", "FREE_FLOAT_PCT", "MARKET_CAP",
+               "DIVIDEND_YIELD", "BETA", "AS_OF_DATE"]
+RFT_AS_OF = "2026-12-01"
+RIC_SUFFIX = {"XNYS": "N", "XNAS": "O", "XLON": "L", "XPAR": "PA", "XETR": "DE", "XTKS": "T", "XHKG": "HK",
+              "XTSE": "TO", "XASX": "AX", "XSWX": "S", "XAMS": "AS", "XMIL": "MI"}
+TRBC = {"Information Technology": ("Technology", "Software & IT Services"), "Financials": ("Financials", "Banking Services"),
+        "Health Care": ("Healthcare", "Pharmaceuticals"), "Energy": ("Energy", "Oil & Gas"),
+        "Industrials": ("Industrials", "Machinery, Tools, Heavy Vehicles"),
+        "Consumer Discretionary": ("Consumer Cyclicals", "Specialty Retailers"),
+        "Consumer Staples": ("Consumer Non-Cyclicals", "Food & Drug Retailing"),
+        "Materials": ("Basic Materials", "Chemicals"), "Utilities": ("Utilities", "Electric Utilities"),
+        "Communication Services": ("Technology", "Telecommunications Services"),
+        "Real Estate": ("Real Estate", "Real Estate Operations")}
+GICS = sorted(TRBC)
+
+
+def _lei_check(body18: str) -> str:
+    """ISO 17442: the two check digits of 18 characters (computed over them followed by "00")."""
+    return f"{98 - int(''.join(str(int(c, 36)) for c in body18 + '00')) % 97:02d}"
+
+
+def _title(s: str) -> str:
+    return " ".join(w.capitalize() for w in s.split())
+
+
+def make_rft() -> dict:
+    g = random.Random(RFT_SEED)                                  # its own: every file above keeps its values
+    with (OUT / "SYN_BBG_Security_Master_v1.csv").open(newline="", encoding="utf-8") as f:
+        bbg = list(csv.DictReader(f))
+    assert len(bbg) == N_BBG, "expects the 100-row Bloomberg v1"
+
+    order = list(range(N_BBG))
+    g.shuffle(order)
+    absent = sorted(order[:10])                                  # Bloomberg-only
+    invalid_i, conflict_i, conflict_sedol_from = order[10], order[11], order[12]
+    matched = sorted(order[12:])                                 # 88 clean matches (order[12] also lends its SEDOL)
+
+    def pick(pool: list[int], k: int) -> set[int]:
+        return set(g.sample(pool, k))
+
+    shares_diff, ff_diff = pick(matched, 30), pick(matched, 20)
+    dvd_diff, dvd_blank = pick(matched, 15), pick(matched, 6)
+    beta_blank, gics_diff = pick(matched, 8), pick(matched, 5)
+    inc_diff, org_diff = pick(matched, 3), pick(matched, 5)
+
+    rows: list[dict] = []
+    manifest: dict = {"seed": RFT_SEED, "source": "SYN_BBG_Security_Master_v1.csv", "rows": []}
+
+    def from_bbg(i: int, kind: str) -> dict:
+        b = bbg[i]
+        shares = float(b["EQY_SH_OUT"])
+        price = float(b["MARKET_CAP"]) / shares
+        ff = float(b["EQY_FREE_FLOAT_PCT"])
+        dvd = float(b["EQY_DVD_YLD_IND"])
+        notes = []
+        if i in shares_diff:
+            shares = round(shares * (1 + g.choice([-1, 1]) * g.uniform(0.003, 0.02)), 3)
+            notes.append("shares_outstanding_differs")
+        if i in ff_diff:
+            ff = round(min(99.9, max(1.0, ff + g.choice([-1, 1]) * g.uniform(0.5, 4))), 2)
+            notes.append("free_float_differs")
+        if i in dvd_diff:
+            dvd = round(dvd * g.uniform(0.8, 1.2), 3)
+            notes.append("dividend_yield_differs")
+        gics = b["GICS_SECTOR_NAME"]
+        if i in gics_diff:
+            gics = g.choice([s for s in GICS if s != gics])
+            notes.append("gics_sector_differs")
+        inc = b["CNTRY_OF_INCORPORATION"]
+        if i in inc_diff:
+            inc = g.choice([c for c in ("NL", "IE", "LU", "GB", "US") if c != inc])
+            notes.append("country_of_inc_differs")
+        org = b["LONG_COMP_NAME"]
+        if i in org_diff:
+            org = org + "." if not org.endswith(".") else org[:-1]
+            notes.append("org_name_punctuation")
+        trbc = TRBC.get(b["GICS_SECTOR_NAME"], ("Technology", "Software & IT Services"))
+        row = {
+            "RIC": f"{b['TICKER']}.{RIC_SUFFIX.get(b['ID_MIC_PRIM_EXCH'], 'X')}",
+            "PERM_ID": str(55000000000 + i * 131), "ISSUER_PERM_ID": str(44000000000 + i * 97),
+            "ISIN": b["ID_ISIN"], "CUSIP": b["ID_CUSIP"], "SEDOL": b["ID_SEDOL1"], "MIC": b["ID_MIC_PRIM_EXCH"],
+            "TICKER": b["TICKER"], "COMMON_NAME": _title(b["NAME"]), "ORG_NAME": org, "LEI": b["ID_LEI"],
+            "CURRENCY": b["CRNCY"], "EXCHANGE_COUNTRY": b["COUNTRY"], "COUNTRY_OF_INC": inc,
+            "INSTRUMENT_TYPE": "Ordinary Share", "ASSET_CATEGORY": "Equity", "GICS_SECTOR": gics,
+            "TRBC_ECONOMIC_SECTOR": trbc[0], "TRBC_INDUSTRY": trbc[1],
+            "SHARES_OUTSTANDING": f"{shares:.3f}", "FREE_FLOAT_PCT": f"{ff:.2f}",
+            "MARKET_CAP": f"{price * shares:.2f}",
+            "DIVIDEND_YIELD": "" if i in dvd_blank else f"{dvd:.3f}",
+            "BETA": "" if i in beta_blank else f"{float(b['EQY_BETA']) * g.uniform(0.9, 1.1):.3f}",
+            "AS_OF_DATE": RFT_AS_OF,
+        }
+        if i in dvd_blank:
+            notes.append("dividend_yield_blank")
+        if i in beta_blank:
+            notes.append("beta_blank")
+        manifest["rows"].append({"kind": kind, "bbg_row": i + 1, "bbg_figi": b["ID_BB_GLOBAL"], "isin": row["ISIN"],
+                                 "notes": notes})
+        return row
+
+    for i in matched:
+        rows.append(from_bbg(i, "matched"))
+
+    r = from_bbg(invalid_i, "invalid_isin_matches_by_sedol")    # the ISIN's check digit is wrong; SEDOL1 matches
+    good = r["ISIN"]
+    r["ISIN"] = good[:-1] + str((int(good[-1]) + 1) % 10)
+    manifest["rows"][-1].update(isin=r["ISIN"], valid_isin=good)
+    rows.append(r)
+
+    r = from_bbg(conflict_i, "conflict_isin_vs_sedol")           # ISIN and MIC of one security, SEDOL1 of another
+    r["SEDOL"] = bbg[conflict_sedol_from]["ID_SEDOL1"]
+    manifest["rows"][-1].update(sedol_points_to_bbg_row=conflict_sedol_from + 1,
+                                sedol_points_to_figi=bbg[conflict_sedol_from]["ID_BB_GLOBAL"])
+    rows.append(r)
+
+    markets = [("XNYS", "US", "USD"), ("XLON", "GB", "GBP"), ("XETR", "DE", "EUR"), ("XTKS", "JP", "JPY"),
+               ("XNAS", "US", "USD")]
+    for k in range(10):                                          # 10 securities Bloomberg doesn't have
+        n = 900 + k
+        mic, country, ccy = markets[k % len(markets)]
+        cbody = f"R{n:05d}10"
+        cusip_ = cbody + _double_add_double(cbody)
+        ibody = f"US{cusip_}" if country == "US" else f"{country}RF{n:07d}"
+        lbody = f"RFTSYN{n:012d}"
+        tick = "".join(g.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(4))
+        sector = g.choice(GICS)
+        trbc = TRBC[sector]
+        shares = round(g.uniform(50, 3000), 3)
+        price = g.uniform(500, 9000) if ccy == "JPY" else g.uniform(10, 400)
+        name = f"Rivermark {['Holdings', 'Labs', 'Energy', 'Foods', 'Capital'][k % 5]} {k + 1}"
+        isin_ = ibody + _isin_check(ibody)
+        rows.append({
+            "RIC": f"{tick}.{RIC_SUFFIX[mic]}", "PERM_ID": str(56000000000 + k * 131),
+            "ISSUER_PERM_ID": str(45000000000 + k * 97), "ISIN": isin_, "CUSIP": cusip_,
+            "SEDOL": sedol("R", n * 37 + 2000), "MIC": mic, "TICKER": tick, "COMMON_NAME": name,
+            "ORG_NAME": f"{name} plc" if country == "GB" else f"{name} Inc", "LEI": lbody + _lei_check(lbody),
+            "CURRENCY": ccy, "EXCHANGE_COUNTRY": country, "COUNTRY_OF_INC": country,
+            "INSTRUMENT_TYPE": "Ordinary Share", "ASSET_CATEGORY": "Equity", "GICS_SECTOR": sector,
+            "TRBC_ECONOMIC_SECTOR": trbc[0], "TRBC_INDUSTRY": trbc[1], "SHARES_OUTSTANDING": f"{shares:.3f}",
+            "FREE_FLOAT_PCT": f"{g.uniform(35, 99):.2f}", "MARKET_CAP": f"{price * shares:.2f}",
+            "DIVIDEND_YIELD": f"{g.uniform(0.2, 6):.3f}", "BETA": f"{g.uniform(0.4, 1.8):.3f}", "AS_OF_DATE": RFT_AS_OF,
+        })
+        manifest["rows"].append({"kind": "rft_only", "isin": isin_, "notes": []})
+
+    manifest["absent_bbg_rows"] = [i + 1 for i in absent]
+    manifest["absent_bbg_figis"] = [bbg[i]["ID_BB_GLOBAL"] for i in absent]
+    manifest["counts"] = {
+        "rows": len(rows), "matched": 88, "invalid_isin_matches_by_sedol": 1, "conflict_isin_vs_sedol": 1,
+        "rft_only": 10, "bbg_only": 10, "shares_outstanding_differs": len(shares_diff),
+        "free_float_differs": len(ff_diff), "dividend_yield_differs": len(dvd_diff),
+        "dividend_yield_blank": len(dvd_blank), "beta_blank": len(beta_blank), "gics_sector_differs": len(gics_diff),
+        "country_of_inc_differs": len(inc_diff), "org_name_punctuation": len(org_diff)}
+
+    rows.sort(key=lambda row: row["ISIN"])
+    with (OUT / "SYN_RFT_Security_Master_v1.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=RFT_COLUMNS)                # the csv module's CRLF, as the reference holds
+        w.writeheader()
+        w.writerows(rows)
+    with (OUT / "SYN_RFT_Security_Master_v1_manifest.json").open("w", newline="\n", encoding="utf-8") as f:
+        f.write(json.dumps(manifest, indent=2))
+    return manifest["counts"]
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for name, s in (("prices", make_prices()), ("bonds", make_bonds())):
@@ -467,3 +651,4 @@ if __name__ == "__main__":
               f"v2 {s['v2_rows']} rows, {s['v2_flagged']} flagged, trust {t2:.1f}")
     s = make_bbg()  # its trust scores are measured, not stated: tests/test_demo_bbg_scores.py
     print(f"bbg security master: v1 {s['v1_rows']} rows; v2 {s['v2_rows']} rows; v3 {s['v3_rows']} rows")
+    print(f"rft security master: {make_rft()}")  # 7.37c: from Bloomberg v1, after it

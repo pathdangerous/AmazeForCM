@@ -6,6 +6,12 @@ securities_list(q)       securities_listed: internal ID, NAME, TICKER, ID_ISIN, 
 security_detail(id)      security_shown: Bhupen's sections in order, A as the cross-reference list, then B, C, D, E and J;
                          each field with its current value, the load that last changed it and its history (each change:
                          version, load, value); the security's events and the loads named. SecurityNotFound (404) else.
+
+Phase 7.37c (plan docs/plans/phase-7.37c.md, 23 and 24): the list gains `providers` (B, R, B+R: whose copy holds the
+security) and `disagree` (two providers hold different non-blank values of one element), and `disagree=True` keeps only those;
+name, ticker, ISIN, type and country come from the gold copy, else from Bloomberg's fields. The detail gains `providers` and
+`gold`: sections A to J (an element in two shows in the first), then "Other provider fields"; each field's gold value and
+winner, each provider's value, whether they disagree, and its gold history (value, winner, hierarchy version, load, when).
 """
 
 from __future__ import annotations
@@ -19,10 +25,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.repositories.errors import SecurityNotFound
+from core.repositories.glossary import GlossaryRepository
 from core.repositories.masters import SECTION_ROWS, MasterRepository
 from core.repositories.tables import FeedRow, LoadRow, SecurityEventRow, SecurityRow, SecurityXrefRow
-from core.steps.master_sections import load_sections
+from core.steps.gold_copy import Held, blank, element_sections, provider_values, same
+from core.steps.master_sections import PROVIDERS, load_sections
 from core.steps.result import StepResult
+
+SHORT = {"bloomberg": "B", "refinitiv": "R"}  # 7.37c: the list's Providers column
+OTHER = ("other", "Other provider fields")
 
 
 class SecurityListed(BaseModel):
@@ -35,6 +46,8 @@ class SecurityListed(BaseModel):
     security_type: Any = None
     country: Any = None
     in_latest_load: bool
+    providers: str = ""  # 7.37c: "B", "R" or "B+R"
+    disagree: bool = False  # 7.37c
 
 
 class SecuritiesListed(StepResult):
@@ -86,6 +99,32 @@ class DecisionNamed(BaseModel):
     load_id: UUID
 
 
+class GoldChange(BaseModel):
+    value: Any
+    provider: str
+    hierarchy_version: int
+    load_id: UUID
+    at: datetime
+
+
+class GoldFieldShown(BaseModel):
+    """7.37c: one element of the gold copy, each provider's value beside it."""
+
+    element: str
+    label: str  # the Bloomberg mnemonic, else the glossary element's name
+    value: Any = None
+    provider: str | None = None  # the winner; None: no provider holds a value
+    values: dict[str, Any]  # provider -> its value (only the providers whose copy holds the element)
+    disagree: bool
+    history: list[GoldChange]
+
+
+class GoldSectionShown(BaseModel):
+    section: str  # A to J, or "other"
+    title: str
+    fields: list[GoldFieldShown]
+
+
 class SecurityShown(StepResult):
     outcome: Literal["security_shown"] = "security_shown"
     internal_id: str
@@ -99,28 +138,77 @@ class SecurityShown(StepResult):
     events: list[EventShown]
     loads: list[LoadShown]
     decisions: list[DecisionNamed] = []
+    providers: list[str] = []  # 7.37c: whose copy holds the security
+    gold: list[GoldSectionShown] = []  # 7.37c
 
 
-def securities_list(session: Session, *, q: str | None) -> SecuritiesListed:
+def _disagree(held: dict[str, Held]) -> bool:
+    values = [h.value for h in held.values() if not blank(h.value)]
+    return any(not same(values[0], v) for v in values[1:])
+
+
+def securities_list(session: Session, *, q: str | None, disagree: bool = False) -> SecuritiesListed:
     repo = MasterRepository(session)
     fields = {i: f for i, (_, f) in repo.current_fields("security_master").items()}
     xref = repo.current_xref()
     values: dict[str, list[str]] = {}
     for (i, _), v in xref.items():
         values.setdefault(i, []).append(v)
+    copies = provider_values(repo, None)
+    gold = {key: row.value for key, row in repo.current_gold().items()}
     gone = repo.gone()
     wanted = (q or "").strip().lower()
     out = []
     for s in session.scalars(select(SecurityRow).order_by(SecurityRow.internal_id)):
-        f = fields.get(s.internal_id, {})
-        if wanted and not any(wanted in str(v).lower() for v in
-                              (s.internal_id, f.get("NAME"), f.get("TICKER"), *values.get(s.internal_id, [])) if v is not None):
+        i = s.internal_id
+        f = fields.get(i, {})
+        name, ticker = gold.get((i, "name"), f.get("NAME")), gold.get((i, "ticker"), f.get("TICKER"))
+        if wanted and not any(wanted in str(v).lower() for v in (i, name, ticker, *values.get(i, [])) if v is not None):
             continue
-        out.append(SecurityListed(internal_id=s.internal_id, provider=s.provider, provider_id=s.provider_id,
-                                  name=f.get("NAME"), ticker=f.get("TICKER"), isin=xref.get((s.internal_id, "ID_ISIN")),
-                                  security_type=f.get("SECURITY_TYP"), country=f.get("COUNTRY"),
-                                  in_latest_load=s.internal_id not in gone))
+        holding = [p for p in PROVIDERS if copies[p].get(i)]
+        elements = {e for p in holding for e in copies[p][i]}
+        differs = any(_disagree({p: copies[p][i][e] for p in holding if e in copies[p][i]}) for e in elements)
+        if disagree and not differs:
+            continue
+        out.append(SecurityListed(internal_id=i, provider=s.provider, provider_id=s.provider_id, name=name, ticker=ticker,
+                                  isin=gold.get((i, "isin"), xref.get((i, "ID_ISIN"))),
+                                  security_type=gold.get((i, "instrument_type"), f.get("SECURITY_TYP")),
+                                  country=gold.get((i, "country"), f.get("COUNTRY")), in_latest_load=i not in gone,
+                                  providers="+".join(SHORT[p] for p in holding), disagree=differs))
     return SecuritiesListed(total=len(out), securities=out)
+
+
+def _gold_view(session: Session, repo: MasterRepository, internal_id: str) -> tuple[list[str], list[GoldSectionShown]]:
+    """7.37c: the providers holding the security and its gold copy by section."""
+    copies = provider_values(repo, [internal_id])
+    held = {p: copies[p].get(internal_id, {}) for p in PROVIDERS}
+    current = repo.current_gold([internal_id])
+    history: dict[str, list[GoldChange]] = {}
+    for row in repo.gold_history(internal_id):
+        history.setdefault(row.element_key, []).append(GoldChange(value=row.value, provider=row.provider,
+                                                                  hierarchy_version=row.hierarchy_version,
+                                                                  load_id=row.load_id, at=row.created_at))
+
+    def shown(element: str, label: str) -> GoldFieldShown:
+        by_provider = {p: held[p][element] for p in PROVIDERS if element in held[p]}
+        row = current.get((internal_id, element))
+        return GoldFieldShown(element=element, label=label, value=row.value if row else None,
+                              provider=row.provider if row else None,
+                              values={p: h.value for p, h in by_provider.items()}, disagree=_disagree(by_provider),
+                              history=history.get(element, []))
+
+    sections = load_sections()
+    first = element_sections()
+    out = []
+    for s in sections["sections"]:
+        fields = [shown(sections["elements"][f["mnemonic"]], f["mnemonic"]) for f in s["fields"]
+                  if first[sections["elements"][f["mnemonic"]]][0] == s["section"]]
+        out.append(GoldSectionShown(section=s["section"], title=s["title"], fields=fields))
+    others = sorted({e for p in PROVIDERS for e in held[p]} - set(first))
+    if others:
+        names = {e.key: e.name for e in GlossaryRepository(session).list_current()}
+        out.append(GoldSectionShown(section=OTHER[0], title=OTHER[1], fields=[shown(e, names.get(e, e)) for e in others]))
+    return [p for p in PROVIDERS if held[p]], out
 
 
 def _changes(versions: list[tuple]) -> list[FieldChange]:
@@ -165,15 +253,18 @@ def security_detail(session: Session, internal_id: str) -> SecurityShown:
     e = SecurityEventRow
     events = [EventShown(event=r.event, load_id=r.load_id, at=r.created_at)
               for r in session.scalars(select(e).where(e.internal_id == internal_id).order_by(e.created_at))]
+    repo = MasterRepository(session)
     decisions = [DecisionNamed(conflict_id=c.id, decision=d.decision, decided_by=d.decided_by, at=d.created_at,
-                               load_id=c.load_id) for c, d in MasterRepository(session).decisions_naming(internal_id)]
+                               load_id=c.load_id) for c, d in repo.decisions_naming(internal_id)]
+    providers, gold = _gold_view(session, repo, internal_id)
     load_ids = {security.first_load_id, *(c.load_id for s in sections for f in s.fields for c in f.history),
-                *(ev.load_id for ev in events), *(d.load_id for d in decisions)}
+                *(ev.load_id for ev in events), *(d.load_id for d in decisions),
+                *(h.load_id for s in gold for f in s.fields for h in f.history)}
     loads = [LoadShown(id=i, received_at=at) for i, at in
              session.execute(select(LoadRow.id, LoadRow.received_at).where(LoadRow.id.in_(load_ids))
                              .order_by(LoadRow.received_at))]
     return SecurityShown(internal_id=internal_id, provider=security.provider, provider_id=security.provider_id,
                          feed_id=security.feed_id, feed_code=session.get(FeedRow, security.feed_id).code,
                          first_load_id=security.first_load_id,
-                         in_latest_load=internal_id not in MasterRepository(session).gone([internal_id]),
-                         sections=sections, events=events, loads=loads, decisions=decisions)
+                         in_latest_load=internal_id not in repo.gone([internal_id]),
+                         sections=sections, events=events, loads=loads, decisions=decisions, providers=providers, gold=gold)

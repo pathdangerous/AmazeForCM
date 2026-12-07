@@ -1,2 +1,4 @@
 # Store text files with LF line endings in the repository and the working copy.
 * text=auto eol=lf
+# Phase 7.37c: kept byte for byte (the csv module's CRLF); tests/test_demo_rft_file.py compares the generated file with it.
+fixtures/masters/SYN_RFT_Security_Master_v1.csv -text

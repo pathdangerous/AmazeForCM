@@ -82,5 +82,5 @@ def test_main_demo_prints_and_exits_1_without_glossary(db_session, monkeypatch, 
 def test_main_without_flag_loads_the_glossary_only(db_session, monkeypatch, capsys):
     monkeypatch.setattr("ports.db.get_sessionmaker", lambda: (lambda: nullcontext(db_session)))
     main([])
-    assert capsys.readouterr().out.strip() == "glossary seed: 89 inserted, 0 already present"  # 33 + 56 (7.37b)
+    assert capsys.readouterr().out.strip() == "glossary seed: 94 inserted, 0 already present"  # 33 + 56 + 5 (7.37c)
     assert ProductRepository(db_session).list() == []

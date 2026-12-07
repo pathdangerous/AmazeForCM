@@ -55,6 +55,20 @@ test("the backend team clears it", async () => {
   expect(posted(stub)).toEqual({ kind: null, provider: null });
 });
 
+test("the backend team marks a feed as the Refinitiv security master source (7.37c)", async () => {
+  const rft = { ...MARKED, provider: "refinitiv" };
+  const stub = show(NONE, TEAM, { [`POST ${URL}`]: { outcome: "master_source_saved", version: rft } });
+  fireEvent.click(await screen.findByTestId("master-source-mark-refinitiv"));
+  expect((await screen.findByTestId("master-source-note")).textContent).toBe("Saved as version 1.");
+  expect(posted(stub)).toEqual({ kind: "security_master", provider: "refinitiv" });
+});
+
+test("a Refinitiv source says so", async () => {
+  show({ ...SOURCE, current: { ...MARKED, provider: "refinitiv" } }, STEWARD);
+  expect((await screen.findByTestId("master-source-current")).textContent)
+    .toBe("Master source: the Refinitiv security master source (version 1).");
+});
+
 test("a second source is refused with the server's words", async () => {
   const detail = "syn_bbg_one is already the bloomberg security master source: only one feed can be. Clear it there first.";
   show(NONE, TEAM, { [`POST ${URL}`]: new Reply(409, { detail }) });

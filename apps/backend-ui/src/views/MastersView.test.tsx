@@ -99,6 +99,62 @@ test("an invalid identifier is marked, and the decisions that named the security
   expect(screen.getByTestId("security-decisions").textContent).toContain("dev-backend-team");
 });
 
+// Phase 7.37c, T5: Providers (B, R, B+R) on the list and a "providers disagree" filter; a security's Gold copy view by
+// section, each field's gold value, winner and each provider's value, disagreements marked, with the gold history.
+test("the list shows who holds each security and filters to the ones whose providers disagree", async () => {
+  const both = { ...ROW, providers: "B+R", disagree: true };
+  const stub = stubFetch({ [`GET ${LIST}`]: { ...LISTED, securities: [both, { ...GONE, providers: "B", disagree: false }] },
+                           [`GET ${LIST}?disagree=true`]: { ...LISTED, total: 1, securities: [both] } });
+  renderWithTheme(<MastersView devUser="dev-data-steward" internalId={null} />);
+  const row = await screen.findByTestId("security-row-AMZ000001");
+  expect(within(row).getByTestId("security-providers").textContent).toBe("B+R");
+  expect(within(screen.getByTestId("security-row-AMZ000002")).getByTestId("security-providers").textContent).toBe("B");
+  fireEvent.click(screen.getByTestId("securities-disagree"));
+  await vi.waitFor(() => expect(screen.queryByTestId("security-row-AMZ000002")).toBeNull());
+  expect(stub.mock.calls.some(([u]) => String(u) === `${LIST}?disagree=true`)).toBe(true);
+});
+
+const G = (value: unknown, provider: string, hierarchy_version: number, load = L1) =>
+  ({ value, provider, hierarchy_version, load_id: load, at: "2026-12-03T08:00:00Z" });
+const GOLD = [
+  { section: "B", title: "Security name and descriptive fields", fields: [
+    { element: "name", label: "NAME", value: "NORTHWIND HOLDINGS", provider: "bloomberg",
+      values: { bloomberg: "NORTHWIND HOLDINGS", refinitiv: "Northwind Holdings" }, disagree: true,
+      history: [G("NORTHWIND HOLDINGS", "bloomberg", 1)] }] },
+  { section: "E", title: "Equity-specific fields", fields: [
+    { element: "eqy_sh_out", label: "EQY_SH_OUT", value: "1210.5", provider: "refinitiv",
+      values: { bloomberg: "1200.25", refinitiv: "1210.5" }, disagree: true,
+      history: [G("1200.25", "bloomberg", 1), G("1210.5", "refinitiv", 1, L2)] },
+    { element: "market_cap", label: "MARKET_CAP", value: "1080.5", provider: "bloomberg",
+      values: { bloomberg: "1080.5" }, disagree: false, history: [G("1080.5", "bloomberg", 1)] }] },
+  { section: "other", title: "Other provider fields", fields: [
+    { element: "ric", label: "RIC", value: "QWER.N", provider: "refinitiv", values: { refinitiv: "QWER.N" }, disagree: false,
+      history: [G("QWER.N", "refinitiv", 1, L2)] }] },
+];
+
+test("the Gold copy view shows each field's winner beside every provider's value", async () => {
+  stubFetch({ [`GET ${LIST}/AMZ000001`]: { ...DETAIL, providers: ["bloomberg", "refinitiv"], gold: GOLD } });
+  renderWithTheme(<MastersView devUser="dev-data-steward" internalId="AMZ000001" />);
+  await screen.findByTestId("security-AMZ000001");
+  expect(screen.getByTestId("security-providers-held").textContent).toContain("Bloomberg, Refinitiv");
+  fireEvent.click(screen.getByTestId("view-gold"));
+  expect(screen.getAllByTestId(/^gold-section-/).map((s) => s.getAttribute("data-testid"))).toEqual(
+    ["gold-section-B", "gold-section-E", "gold-section-other"]);
+  expect(screen.getByTestId("gold-section-other").textContent).toContain("Other provider fields");
+  const shares = screen.getByTestId("gold-field-eqy_sh_out");
+  expect(within(shares).getByTestId("gold-value").textContent).toBe("1210.5");
+  expect(within(shares).getByTestId("gold-winner").textContent).toBe("Refinitiv");
+  expect(within(shares).getByTestId("gold-bloomberg").textContent).toBe("1200.25");
+  expect(within(shares).getByTestId("gold-refinitiv").textContent).toBe("1210.5");
+  expect(within(shares).getByTestId("gold-disagree").textContent).toBe("Providers disagree");
+  expect(within(shares).getByTestId("gold-history").textContent).toContain("2 changes");
+  const cap = screen.getByTestId("gold-field-market_cap");
+  expect(within(cap).queryByTestId("gold-disagree")).toBeNull();
+  expect(within(cap).getByTestId("gold-refinitiv").textContent).toBe("-");
+  fireEvent.click(screen.getByTestId("view-copy"));
+  expect(screen.getByTestId("master-section-A")).toBeTruthy();
+});
+
 test("an unknown security says so", async () => {
   stubFetch({});
   renderWithTheme(<MastersView devUser="dev-data-steward" internalId="AMZ999999" />);

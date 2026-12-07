@@ -42,9 +42,10 @@ test("grouped links target only implemented views; unsupported mockup destinatio
   shell();
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const links = within(nav).getAllByRole("link");
-  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/masters", "#/conflicts"]); // contacts: 7.31b; masters: 7.37a; conflicts: 7.37b
+  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/masters", "#/conflicts", "#/gold-rules"]); // contacts: 7.31b; masters: 7.37a; conflicts: 7.37b; gold-rules: 7.37c
   for (const link of links) expect(allowed.has(link.getAttribute("href") ?? ""), link.textContent ?? "").toBe(true);
   expect(within(nav).getByRole("link", { name: "Security master" }).getAttribute("href")).toBe("#/masters"); // 7.37a: built
+  expect(within(nav).getByRole("link", { name: "Gold copy rules" }).getAttribute("href")).toBe("#/gold-rules"); // 7.37c
   for (const unsupported of ["Sources", "Rules library", "Approvals", "Loads", "Exceptions", "Schedules", "Reference data", "DQ dashboard", "Lineage", "Usage"]) {
     expect(within(nav).queryByRole("link", { name: unsupported })).toBeNull();
   }

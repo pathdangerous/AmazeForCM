@@ -1102,6 +1102,17 @@ async def test_deciding_a_match_conflict_commits_the_decision(own_schema, tmp_pa
     assert committed(own_schema, "SELECT count(*) FROM security_xref WHERE value = 'BBGXYZ123456'") == [(1,)]
 
 
+@pytest.mark.anyio
+async def test_saving_gold_copy_rules_commits_the_next_version(own_schema):
+    """Phase 7.37c: POST /masters/gold-rules commits the hierarchy's next version (after the migration's version 1)."""
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post("/api/amaze/masters/gold-rules", headers={"X-Dev-User": "dev-backend-team"},
+                                  json={"default_order": ["refinitiv", "bloomberg"], "overrides": {}})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, default_order, decided_by FROM gold_hierarchies ORDER BY version") == [
+        (1, ["bloomberg", "refinitiv"], "seed"), (2, ["refinitiv", "bloomberg"], "dev-backend-team")]
+
+
 CONTACT = {"name": "Pat Provider", "email": "pat@vendor.example", "organisation": "Synthetic Vendor", "side": "sender"}
 
 

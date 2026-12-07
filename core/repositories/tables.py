@@ -1303,7 +1303,8 @@ class FeedMasterSourceRow(Base):
     __tablename__ = "feed_master_sources"
     __table_args__ = (UniqueConstraint("feed_id", "version"), CheckConstraint("version >= 1", name="version"),
                       CheckConstraint("(kind IS NULL AND provider IS NULL) OR (kind IS NOT NULL AND provider IS NOT NULL "
-                                      "AND kind = 'security_master' AND provider = 'bloomberg')", name="kind_and_provider"),
+                                      "AND kind = 'security_master' AND provider IN ('bloomberg', 'refinitiv'))",
+                                      name="kind_and_provider"),  # 0057 (7.37c): refinitiv too
                       CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
 
     id: Mapped[uuid.UUID] = _id()
@@ -1322,7 +1323,7 @@ class SecurityRow(Base):
     __tablename__ = "securities"
     __table_args__ = (UniqueConstraint("provider", "provider_id"),
                       CheckConstraint("internal_id ~ '^AMZ[0-9]{6,}$'", name="internal_id"),
-                      CheckConstraint("provider = 'bloomberg'", name="provider"),
+                      CheckConstraint("provider IN ('bloomberg', 'refinitiv')", name="provider"),  # 0057 (7.37c)
                       CheckConstraint("length(btrim(provider_id)) > 0", name="provider_id"))
 
     internal_id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1470,6 +1471,70 @@ class MatchConflictDecisionRow(Base):
     decision: Mapped[str] = mapped_column(Text)
     internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
     decided_by: Mapped[str] = mapped_column(Text)
+
+
+class SecuritySourceValueRow(Base):
+    """Phase 7.37c: Refinitiv's copy. One version of one element of one security as the provider delivered it (value NULL:
+    it became blank), written only when it changes; invalid_reason for an identifier that failed its check. Append-only
+    (migration 0057); the guard needs the next version and a released load of the row's feed."""
+
+    __tablename__ = "security_source_values"
+    __table_args__ = (UniqueConstraint("internal_id", "provider", "element_key", "version"),
+                      CheckConstraint("length(btrim(element_key)) > 0", name="element_key"),
+                      CheckConstraint("provider = 'refinitiv'", name="provider"),
+                      CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("invalid_reason IS NULL OR length(btrim(invalid_reason)) > 0", name="invalid_reason"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    element_key: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer)
+    value: Mapped[Any] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    invalid_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class GoldHierarchyRow(Base):
+    """Phase 7.37c: one version of the gold copy hierarchy: the default provider order and per-element overrides. A person's
+    setting. Append-only (migration 0057, which writes version 1); the guard checks the version, the providers and the
+    elements."""
+
+    __tablename__ = "gold_hierarchies"
+    __table_args__ = (UniqueConstraint("version"), CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("jsonb_typeof(overrides) = 'object'", name="overrides"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    version: Mapped[int] = mapped_column(Integer)
+    default_order: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    overrides: Mapped[dict[str, list[str]]] = mapped_column(JSONB)
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class SecurityGoldRow(Base):
+    """Phase 7.37c: one gold value of one element of one security, the provider that won it, the hierarchy version and the
+    load (and its feed) the value came from. Written only when the value or the winner changes. Append-only (migration
+    0057); the guard needs a released load of the row's feed."""
+
+    __tablename__ = "security_gold"
+    __table_args__ = (Index("ix_security_gold_internal_id_element_key", "internal_id", "element_key"),
+                      CheckConstraint("length(btrim(element_key)) > 0", name="element_key"),
+                      CheckConstraint("provider IN ('bloomberg', 'refinitiv')", name="provider"),
+                      CheckConstraint("jsonb_typeof(value) <> 'null'", name="value"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    element_key: Mapped[str] = mapped_column(Text)
+    value: Mapped[Any] = mapped_column(JSONB)
+    provider: Mapped[str] = mapped_column(Text)
+    hierarchy_version: Mapped[int] = mapped_column(Integer, ForeignKey("gold_hierarchies.version"))
 
 
 class ImpactRecordRow(Base):

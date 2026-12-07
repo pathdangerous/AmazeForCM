@@ -603,6 +603,25 @@ and Part 0 of the local demo script, the local zip.
   the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
   commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0056), then reset the demo.
 
+## Phase 7.37c — A second provider kept as its own copy; one gold copy from a person's hierarchy
+
+Plan: `docs/plans/phase-7.37c.md`. Branch `phase-7.37c` from `main` `71d6c36`. **No model call in mastering, matching or
+the gold copy.** Migration 0057. Owner ask (Bhupen): "You manage a copy of each and every source; you have only one security
+master, the gold copy. Gold copy always has hierarchy: who wins over whom, on what field." T1 a synthetic Refinitiv-style
+file (`fixtures/masters/SYN_RFT_Security_Master_v1.csv`, built by `scripts/make_demo_data.py`); its columns read the
+Bloomberg file's elements where the concept is the same, five new elements otherwise. T2 Refinitiv as a second master source:
+7.37b matching with PERM_ID as step 1; its values kept in its own copy (`security_source_values`); the Bloomberg tables
+unchanged. T3 the gold copy hierarchy, a person's versioned setting (default provider order, per-element overrides). T4 the
+gold copy (`security_gold`), recomputed field by field after each mastering, decision and hierarchy version. T5 Masters: a
+security's Gold copy view, Providers and "providers disagree" on the list, Masters -> Gold copy rules. T6 Part 10 of the
+local demo script, the local zip, a pinned test.
+
+- Out of scope: more than two providers; sections F, G, H, I; corporate actions; changing the 7.37a Bloomberg tables or the
+  agent's rule proposals; fixing the bond files' LEI check digits.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`),
+  the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
+  commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0057), then reset the demo.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

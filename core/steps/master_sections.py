@@ -22,6 +22,11 @@ SECTIONS_FILE = ROOT / "fixtures" / "masters" / "bbg_sections.json"
 TABLES = {"A": "security_xref", "B": "security_master", "C": "security_master", "D": "security_master",
           "E": "security_equity", "J": "security_issuer"}
 PROVIDER, PROVIDER_ID = "bloomberg", "ID_BB_GLOBAL"
+# Phase 7.37c: the providers a master source may be (migration 0057 CHECKs the same list), and each provider's own id: the
+# element its records carry it in and the name it is shown by. Bloomberg's copy is the section tables; Refinitiv's is
+# security_source_values, by element.
+PROVIDERS = ("bloomberg", "refinitiv")
+PROVIDER_IDS = {"bloomberg": ("figi", PROVIDER_ID), "refinitiv": ("perm_id", "PERM_ID")}
 # The glossary element each column is read by is the mnemonic in lower case, except where an existing seed element holds the
 # same concept: ID_ISIN and ID_CUSIP (7.37a: a new element would tie with their aliases), and eight more, which the seed
 # reads through the mnemonic as an alias (7.37b, T0: the owner's decision on the 7.37a plan, section 9).

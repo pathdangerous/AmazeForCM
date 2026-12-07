@@ -311,7 +311,8 @@ def test_rejecting_selected_rows_writes_nothing_and_needs_a_note(s, owner):
 
 def test_an_alias_another_element_holds_cannot_be_approved_and_does_not_stop_the_others(s, owner):
     first = upload(s, csv_of('"alpha","Alpha","pricing","decimal","A.","shared_one"'), owner, name="a.csv")
-    second = upload(s, csv_of('"beta","Beta","pricing","decimal","B.","shared_one"',
+    # 7.37c: "bravo", not "beta": beta is now an alias of eqy_beta (the Refinitiv BETA column)
+    second = upload(s, csv_of('"bravo","Bravo","pricing","decimal","B.","shared_one"',
                               '"gamma","Gamma","pricing","decimal","C.",""'), owner, name="b.csv")
     decide_imports(s, proposal_ids=[first.rows[0].proposal_id], user=owner, decision="approved", note=None)
     beta, gamma = (r.proposal_id for r in second.rows)
@@ -319,7 +320,7 @@ def test_an_alias_another_element_holds_cannot_be_approved_and_does_not_stop_the
     assert [(i.outcome, getattr(i, "reason", None)) for i in items] == [("refused", "alias_conflict"), ("approved", None)]
     assert "alpha" in items[0].detail
     glossary = GlossaryRepository(s)
-    assert not glossary.exists("beta") and glossary.exists("gamma")
+    assert not glossary.exists("bravo") and glossary.exists("gamma")
     assert ProposalRepository(s).get(beta).status == "pending"  # refused is not rejected: nobody decided
 
 

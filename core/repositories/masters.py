@@ -13,16 +13,24 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from core.repositories.tables import (
+    FeedRow,
+    GoldHierarchyRow,
     MasteringRunRow,
     MatchConflictDecisionRow,
     MatchConflictRow,
     SecurityEquityRow,
     SecurityEventRow,
+    SecurityGoldRow,
     SecurityIssuerRow,
     SecurityMasterRow,
     SecurityRow,
+    SecuritySourceValueRow,
     SecurityXrefRow,
 )
+
+# Phase 7.37c: the master tables whose rows name a security and a feed (migration 0057's delete refusal reads the same list).
+NAMING_ROWS = (SecuritySourceValueRow, SecurityGoldRow, SecurityXrefRow, SecurityMasterRow, SecurityEquityRow,
+               SecurityIssuerRow, SecurityEventRow, MatchConflictDecisionRow)
 
 SECTION_ROWS = {"security_master": SecurityMasterRow, "security_equity": SecurityEquityRow,
                 "security_issuer": SecurityIssuerRow}
@@ -133,3 +141,87 @@ class MasterRepository:
         rows = self._session.execute(select(c, d).join(d, d.conflict_id == c.id)
                                      .where(d.internal_id == internal_id).order_by(d.created_at))
         return [(conflict, decision) for conflict, decision in rows]
+
+    # ---------------------------------------------------------------- a provider's own copy (phase 7.37c, migration 0057)
+
+    def current_source_values(self, provider: str, *, elements: Iterable[str] | None = None,
+                              internal_ids: Iterable[str] | None = None) -> dict[tuple[str, str], SecuritySourceValueRow]:
+        """(internal id, element key) -> the latest version of the provider's value."""
+        v = SecuritySourceValueRow
+        latest = (select(v).where(v.provider == provider).ext(distinct_on(v.internal_id, v.element_key))
+                  .order_by(v.internal_id, v.element_key, v.version.desc()))
+        if elements is not None:
+            latest = latest.where(v.element_key.in_(list(elements)))
+        if internal_ids is not None:
+            latest = latest.where(v.internal_id.in_(list(internal_ids)))
+        return {(r.internal_id, r.element_key): r for r in self._session.scalars(latest)}
+
+    def current_xref_rows(self, internal_ids: Iterable[str] | None = None) -> dict[tuple[str, str], SecurityXrefRow]:
+        """(internal id, identifier type) -> the latest row (its value, load, feed and check mark)."""
+        x = SecurityXrefRow
+        latest = select(x).ext(distinct_on(x.internal_id, x.id_type)).order_by(x.internal_id, x.id_type, x.created_at.desc())
+        if internal_ids is not None:
+            latest = latest.where(x.internal_id.in_(list(internal_ids)))
+        return {(r.internal_id, r.id_type): r for r in self._session.scalars(latest)}
+
+    def current_versions(self, table: str, internal_ids: Iterable[str] | None = None) -> dict[str, Any]:
+        """internal id -> the latest version row of the table (its fields, load and feed)."""
+        row = SECTION_ROWS[table]
+        latest = select(row).ext(distinct_on(row.internal_id)).order_by(row.internal_id, row.version.desc())
+        if internal_ids is not None:
+            latest = latest.where(row.internal_id.in_(list(internal_ids)))
+        return {r.internal_id: r for r in self._session.scalars(latest)}
+
+    def current_gold(self, internal_ids: Iterable[str] | None = None) -> dict[tuple[str, str], SecurityGoldRow]:
+        """(internal id, element key) -> the gold row in force."""
+        g = SecurityGoldRow
+        latest = (select(g).ext(distinct_on(g.internal_id, g.element_key))
+                  .order_by(g.internal_id, g.element_key, g.created_at.desc(), g.id))
+        if internal_ids is not None:
+            latest = latest.where(g.internal_id.in_(list(internal_ids)))
+        return {(r.internal_id, r.element_key): r for r in self._session.scalars(latest)}
+
+    def gold_history(self, internal_id: str) -> list[SecurityGoldRow]:
+        g = SecurityGoldRow
+        return list(self._session.scalars(select(g).where(g.internal_id == internal_id).order_by(g.created_at, g.id)))
+
+    def add_gold(self, rows: Sequence[dict[str, Any]]) -> None:
+        self._session.add_all(SecurityGoldRow(**r) for r in rows)
+        self._session.flush()
+
+    def all_ids(self) -> list[str]:
+        return list(self._session.scalars(select(SecurityRow.internal_id).order_by(SecurityRow.internal_id)))
+
+    def gold_securities_of_feed(self, feed_id: UUID) -> set[str]:
+        """The securities whose gold rows took a value from this feed's loads (recomputed after the feed is deleted)."""
+        g = SecurityGoldRow
+        return set(self._session.scalars(select(g.internal_id).distinct().where(g.feed_id == feed_id)))
+
+    def hierarchies(self) -> list[GoldHierarchyRow]:
+        """Every version of the gold copy hierarchy, oldest first (0057 writes version 1)."""
+        return list(self._session.scalars(select(GoldHierarchyRow).order_by(GoldHierarchyRow.version)))
+
+    def current_hierarchy(self) -> GoldHierarchyRow:
+        return self._session.scalars(select(GoldHierarchyRow).order_by(GoldHierarchyRow.version.desc())).first()
+
+    def add_hierarchy(self, **values: Any) -> GoldHierarchyRow:
+        row = GoldHierarchyRow(**values)
+        self._session.add(row)
+        self._session.flush()
+        self._session.refresh(row)  # created_at is the database's clock
+        return row
+
+    def add_source_values(self, rows: Sequence[dict[str, Any]]) -> None:
+        self._session.add_all(SecuritySourceValueRow(**r) for r in rows)
+        self._session.flush()
+
+    def feeds_naming_securities_of(self, feed_id: UUID) -> list[str]:
+        """The codes of the other feeds whose master rows name a security this feed first made (it cannot be deleted)."""
+        mine = select(SecurityRow.internal_id).where(SecurityRow.feed_id == feed_id)
+        feeds: set[UUID] = set()
+        for row in NAMING_ROWS:
+            feeds |= set(self._session.scalars(select(row.feed_id).distinct()
+                                               .where(row.internal_id.in_(mine), row.feed_id != feed_id)))
+        if not feeds:
+            return []
+        return sorted(self._session.scalars(select(FeedRow.code).where(FeedRow.id.in_(feeds))))

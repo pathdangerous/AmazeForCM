@@ -175,3 +175,9 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Masters, Match conflicts (phase 7.37b) | No count of open conflicts in the menu or on Monitoring | A badge with the open count beside "Match conflicts" | open |
 | backend-ui, Masters, security detail (phase 7.37b) | An invalid identifier's mark sits under its value only; the list page does not show that a security has one | A small "invalid id" chip on the list row | open |
 | backend-ui, Masters, security detail (phase 7.37b) | A decision names its decider by user id ("dev-backend-team") | Use the display name, as the conflicts page does | open |
+| backend-ui, Masters, Security master list (phase 7.37c) | "Only where providers disagree" keeps nearly every B+R security: COMMON_NAME differs from NAME by case and BETA differs on every row | Let the person pick the fields the filter looks at (or ignore case-only differences) | open |
+| backend-ui, Masters, Gold copy (phase 7.37c) | Decimals show with the load's exact digits (`2839.3860000000`) | Show them trimmed (`2839.386`), the exact value on hover | open |
+| backend-ui, Masters, security detail (phase 7.37c) | The first view is still the Bloomberg copy; a Refinitiv-only security opens on empty Bloomberg sections | Open on Gold copy, or on the copy of the provider that holds it | open |
+| backend-ui, Masters, Gold copy rules (phase 7.37c) | An override's element is typed as a key, with no list to pick from | A searchable picker of glossary elements, with their names | open |
+| backend-ui, Masters, Gold copy rules (phase 7.37c) | Saving gives a count of changed gold values but not which securities | Link the count to the list, filtered to the securities that changed | open |
+| backend-ui, Masters, Match conflicts (phase 7.37c) | The conflict card does not say which provider's record it is, beyond FIGI or PERM_ID | Show "Bloomberg record" or "Refinitiv record" in the card's title | open |

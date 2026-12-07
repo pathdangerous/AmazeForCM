@@ -1,6 +1,6 @@
-import { Alert, Table, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Button, Group, Table, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
-import { ApiError, apiGet, describeError, type SecuritiesListedT, type SecurityShownT } from "../api";
+import { ApiError, apiGet, describeError, type GoldSectionT, type SecuritiesListedT, type SecurityShownT } from "../api";
 import { formatWhen } from "../theme";
 
 // Phase 7.37a, T4 (plan docs/plans/phase-7.37a.md, A19): Masters -> Security master. Read only, every backend role. The list:
@@ -11,24 +11,36 @@ function shown(value: unknown): string {
   return value === null || value === undefined || value === "" ? "-" : String(value);
 }
 
+// Phase 7.37c: who provides each value, by name.
+const PROVIDER_NAMES: Record<string, string> = { bloomberg: "Bloomberg", refinitiv: "Refinitiv" };
+const providerName = (p: string | null | undefined) => (p ? PROVIDER_NAMES[p] ?? p : "-");
+
 function SecurityList({ devUser }: { devUser: string }) {
   const [q, setQ] = useState("");
+  const [disagree, setDisagree] = useState(false);
   const [answer, setAnswer] = useState<SecuritiesListedT | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    const wanted = q.trim();
-    apiGet<SecuritiesListedT>(`/api/amaze/masters/securities${wanted ? `?q=${encodeURIComponent(wanted)}` : ""}`, devUser)
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (disagree) params.set("disagree", "true");
+    const query = params.toString();
+    apiGet<SecuritiesListedT>(`/api/amaze/masters/securities${query ? `?${query}` : ""}`, devUser)
       .then((a) => { if (live) { setAnswer(a); setError(null); } })
       .catch((err: unknown) => { if (live) setError(describeError(err)); });
     return () => { live = false; };
-  }, [devUser, q]);
+  }, [devUser, q, disagree]);
 
   return (
     <div data-testid="masters-list">
       <TextInput label="Search" placeholder="Internal ID, name, ticker or any identifier (ISIN, CUSIP, SEDOL, FIGI ...)"
-                 value={q} onChange={(ev) => setQ(ev.currentTarget.value)} data-testid="securities-search" mb="sm" />
+                 value={q} onChange={(ev) => setQ(ev.currentTarget.value)} data-testid="securities-search" mb="xs" />
+      <label style={{ display: "block", marginBottom: 8 }}>
+        <input type="checkbox" checked={disagree} onChange={(ev) => setDisagree(ev.currentTarget.checked)}
+               data-testid="securities-disagree" /> Only where providers disagree
+      </label>
       {answer && (
         <Text size="sm" className="muted" data-testid="securities-count">
           {answer.total === 1 ? "1 security" : `${answer.total} securities`}
@@ -40,7 +52,8 @@ function SecurityList({ devUser }: { devUser: string }) {
           <Table data-testid="securities-table" verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr><Table.Th>Internal ID</Table.Th><Table.Th>Name</Table.Th><Table.Th>Ticker</Table.Th><Table.Th>ISIN</Table.Th>
-                <Table.Th>Type</Table.Th><Table.Th>Country</Table.Th><Table.Th>In latest load</Table.Th></Table.Tr>
+                <Table.Th>Type</Table.Th><Table.Th>Country</Table.Th><Table.Th>Providers</Table.Th>
+                <Table.Th>In latest load</Table.Th></Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {answer.securities.map((s) => (
@@ -48,6 +61,8 @@ function SecurityList({ devUser }: { devUser: string }) {
                   <Table.Td><a href={`#/masters/${s.internal_id}`}>{s.internal_id}</a></Table.Td>
                   <Table.Td>{shown(s.name)}</Table.Td><Table.Td>{shown(s.ticker)}</Table.Td><Table.Td>{shown(s.isin)}</Table.Td>
                   <Table.Td>{shown(s.security_type)}</Table.Td><Table.Td>{shown(s.country)}</Table.Td>
+                  <Table.Td data-testid="security-providers"
+                            title={s.disagree ? "Providers disagree on a value" : undefined}>{shown(s.providers)}</Table.Td>
                   <Table.Td>{s.in_latest_load ? "Yes" : "No"}</Table.Td>
                 </Table.Tr>
               ))}
@@ -60,9 +75,58 @@ function SecurityList({ devUser }: { devUser: string }) {
   );
 }
 
+// Phase 7.37c, T5: one security's gold copy by Bhupen's sections, then "Other provider fields": each field's gold value and
+// winner beside every provider's value, disagreements marked (a fill), and the gold history.
+const COPIES = ["bloomberg", "refinitiv"];
+
+function GoldView({ gold, loadLabel }: { gold: GoldSectionT[]; loadLabel: (id: string | null) => string }) {
+  if (gold.length === 0) return <Text size="sm" className="muted" mt="sm">No gold copy yet.</Text>;
+  return (
+    <div data-testid="gold-view">
+      {gold.map((s) => (
+        <section key={s.section} data-testid={`gold-section-${s.section}`} style={{ marginTop: 16 }}>
+          <Title order={3}>{s.section === "other" ? s.title : `${s.section} · ${s.title}`}</Title>
+          <Table.ScrollContainer minWidth={860}>
+            <Table verticalSpacing="xs">
+              <Table.Thead>
+                <Table.Tr><Table.Th>Field</Table.Th><Table.Th>Gold value</Table.Th><Table.Th>Winner</Table.Th>
+                  {COPIES.map((p) => <Table.Th key={p}>{providerName(p)}</Table.Th>)}<Table.Th>History</Table.Th></Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {s.fields.map((f) => (
+                  <Table.Tr key={f.element} data-testid={`gold-field-${f.element}`}>
+                    <Table.Td><Text size="sm" fw={600}>{f.label}</Text>
+                      {f.disagree && <Badge tt="none" size="sm" data-testid="gold-disagree"
+                                            style={{ background: "#FFEDD5", color: "#9A3412" }}>Providers disagree</Badge>}
+                    </Table.Td>
+                    <Table.Td data-testid="gold-value">{shown(f.value)}</Table.Td>
+                    <Table.Td data-testid="gold-winner">{providerName(f.provider)}</Table.Td>
+                    {COPIES.map((p) => <Table.Td key={p} data-testid={`gold-${p}`}>{shown(f.values[p])}</Table.Td>)}
+                    <Table.Td data-testid="gold-history">
+                      {f.history.length <= 1 ? `${f.history.length} change${f.history.length === 1 ? "" : "s"}` : (
+                        <details>
+                          <summary>{f.history.length} changes</summary>
+                          {f.history.map((h, i) => (
+                            <div key={i}>{shown(h.value)} from {providerName(h.provider)} (rules v{h.hierarchy_version}, load of {loadLabel(h.load_id)})</div>
+                          ))}
+                        </details>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function SecurityDetail({ devUser, internalId }: { devUser: string; internalId: string }) {
   const [answer, setAnswer] = useState<SecurityShownT | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<"copy" | "gold">("copy");
 
   useEffect(() => {
     let live = true;
@@ -81,7 +145,9 @@ function SecurityDetail({ devUser, internalId }: { devUser: string; internalId: 
     const at = id ? received.get(id) : null;
     return at ? formatWhen(at) : id ? id.slice(0, 8) : "-";
   };
-  const name = answer.sections.find((s) => s.section === "B")?.fields.find((f) => f.mnemonic === "NAME")?.value;
+  const gold = answer.gold ?? [];
+  const goldName = gold.flatMap((s) => s.fields).find((f) => f.element === "name")?.value;
+  const name = answer.sections.find((s) => s.section === "B")?.fields.find((f) => f.mnemonic === "NAME")?.value ?? goldName;
 
   return (
     <div data-testid={`security-${answer.internal_id}`}>
@@ -102,7 +168,19 @@ function SecurityDetail({ devUser, internalId }: { devUser: string; internalId: 
             : "a new security"} (load of ${loadLabel(d.load_id)}) by ${d.decided_by}, ${formatWhen(d.at)}`).join(" · ")}
         </Text>
       )}
-      {answer.sections.map((s) => (
+      {(answer.providers ?? []).length > 0 && (  /* 7.37c: whose copy holds it */
+        <Text size="sm" data-testid="security-providers-held">
+          Held by: {answer.providers!.map(providerName).join(", ")}
+        </Text>
+      )}
+      <Group gap="xs" mt="sm" role="group" aria-label="Which copy">
+        <Button size="xs" variant={view === "copy" ? "filled" : "default"} aria-pressed={view === "copy"}
+                data-testid="view-copy" onClick={() => setView("copy")}>Bloomberg copy</Button>
+        <Button size="xs" variant={view === "gold" ? "filled" : "default"} aria-pressed={view === "gold"}
+                data-testid="view-gold" onClick={() => setView("gold")}>Gold copy</Button>
+      </Group>
+      {view === "gold" && <GoldView gold={gold} loadLabel={loadLabel} />}
+      {view === "copy" && answer.sections.map((s) => (
         <section key={s.section} data-testid={`master-section-${s.section}`} style={{ marginTop: 16 }}>
           <Title order={3}>{s.section} · {s.title}</Title>
           {s.fields.length === 0 && <Text size="sm" className="muted">No value delivered.</Text>}
@@ -150,7 +228,8 @@ export default function MastersView({ devUser, internalId }: { devUser: string; 
     <div data-testid="masters-view">
       <Title order={1}>Security master</Title>
       <Text size="sm" className="muted" mb="sm">
-        Our own internal ID per security, from the Bloomberg security master source's released loads. Read only.
+        Our own internal ID per security, from the master sources' released loads. Each provider keeps its own copy; the gold
+        copy takes each field from the provider the gold copy rules put first. Read only.
       </Text>
       {internalId ? <SecurityDetail devUser={devUser} internalId={internalId} /> : <SecurityList devUser={devUser} />}
     </div>

@@ -570,6 +570,32 @@ Order of precedence when they disagree:
   choice); the record is mastered as of its load by `write_records()`. Locks: the feed row, then `amaze_security_master`.
   Both tables are append-only and deleted with their feed; the downgrade stops while a conflict or an invalid mark exists.
   Olive's and Eden's menus show the Masters group. Never work around these checks.
+- Phase 7.37c (`docs/plans/phase-7.37c.md`, migration `0057`): a second provider kept as its own copy; one gold copy built
+  from a person's hierarchy. **No model call in mastering, matching or the gold copy.** `scripts/make_demo_data.py`
+  (`make_rft()`) builds `SYN_RFT_Security_Master_v1.csv` and its manifest from Bloomberg v1; the committed reference in
+  `fixtures/masters/` is compared byte for byte (`-text` in `.gitattributes`: the csv module's CRLF). Its columns read the
+  Bloomberg file's element of the same concept (nine through a new alias on a Bloomberg element; AS_OF_DATE reads
+  `price_date`); `ric`, `perm_id`, `issuer_perm_id`, `trbc_economic_sector`, `trbc_industry` are new: the seed has **94**
+  elements. Providers `bloomberg` and `refinitiv` (`master_sections.PROVIDERS`; 0057 re-created
+  `ck_feed_master_sources_kind_and_provider` and `ck_securities_provider`); `securities` stays the one register of internal
+  IDs. Mastering a Refinitiv load uses 7.37b's matching with step 1 PERM_ID (`PROVIDER_IDS`); the index holds both
+  providers' identifiers. **Bloomberg's copy is the 7.37a tables, unchanged; Refinitiv's is `security_source_values`**
+  (append-only, a version per security and element when the value changes, a null version when it becomes blank,
+  `invalid_reason` for a checked identifier; provider `refinitiv` only). Refinitiv writes no `security_events`. A conflict's
+  provider is its feed's latest named master source; deciding a Refinitiv one writes Refinitiv's copy. `gold_hierarchies`
+  (append-only, one global sequence; 0057 writes version 1: Bloomberg then Refinitiv, `eqy_sh_out` and
+  `eqy_free_float_pct` Refinitiv first; the guard takes `amaze_gold_hierarchy` and checks the version, known providers,
+  none twice, glossary elements) is a person's setting (`backend_team`, `GET/POST /api/amaze/masters/gold-rules`:
+  `gold_rules_shown`, `gold_rules_saved`, `gold_rules_unchanged`; 422 `unknown_element`, `unknown_provider`,
+  `duplicate_provider`). `core/steps/gold_copy.py: recompute_gold()` runs inside each mastering run (its securities), after
+  a conflict decision, after a new hierarchy version (all) and after a feed delete (the others it touched): per element the
+  first provider in the override (else default) order with a non-blank, valid value wins; `security_gold` (append-only,
+  guard: a released load of its feed) gets a row only when the gold value changes or the row's provider no longer holds
+  it or left the order (providers that agree write nothing). Lock order: the feed row, `amaze_security_master`, then
+  `amaze_gold_hierarchy`. `amaze_delete_feed()` (new version) refuses (`2BP01`, step: `has_dependents`) a feed whose
+  securities another feed's master rows name, and deletes the feed's source values and gold rows. Masters: the list's
+  Providers (B, R, B+R) and `?disagree=true`; a security's **Gold copy** view; **Gold copy rules** (`#/gold-rules`). Never
+  work around these checks.
 - From `0028` (phase 7.12, T7, `docs/plans/phase-7.12.md`): a proposal is made by an agent (`origin = 'agent'`, a `proposal_log_id`, no `author`) or by a person (`origin = 'manual'`, an `author`, no `proposal_log_id`). Never write a made-up `proposal_log` row for a manual item: no model was called (rule 4 logs model calls). A person adds only glossary, mapping, transformation and rule items (`add_item()` in `core/steps/onboarding.py`, `POST /api/amaze/onboardings/{id}/items`); a go-live note is an edit of the review summary's `notes`. A manual mapping may name any existing glossary element, and a column may be left out (`excluded`: an approved proposal and no mappings row, so it is not loaded). A manual or edited rule is back-tested by `check_manual_rule()` (the agent's own back-test code) before it is written, with no connection held; a failure is `ManualRuleRefused`, 422. Never work around these checks.
 - A glossary builder run is a `glossary_runs` row (one active run per feed), queued in the same transaction as the registration or the steward's request, and run by the worker in `apps/api/jobs.py` with a lease (`GLOSSARY_RUN_LEASE_SECONDS`); an answer that arrives after its lease was taken again is discarded (logged, not used). No agent input holds the whole glossary: each column or term gets at most 10 candidate elements (`core/steps/candidates.py`); a test enforces this.
 - Step 02 reads the file only through `BlobStore.get()` and runs DuckDB with no database connection held, like a model call: read, end the transaction, profile, lock, check again, write.
