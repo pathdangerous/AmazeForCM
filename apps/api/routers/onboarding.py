@@ -63,7 +63,8 @@ from core.repositories.onboarding import OnboardingRepository
 from core.repositories.proposals import ProposalRepository
 from core.steps.onboarding import (
     OnboardingContext,
-    accept_summary,
+    decide_summary,
+    refuse_rejected,
     add_item,
     approve_and_next,
     back,
@@ -224,16 +225,18 @@ def go_back(session_id: UUID, body: BackBody, session: DbSession, user: Operator
 
 @router.post("/{session_id}/items/{proposal_id}/decision", response_model=ItemDecided)
 def decide_item(session_id: UUID, proposal_id: UUID, body: DecisionBody, session: DbSession, user: Operator,
-                identity: IdentityPort, notifier: RequestNotifier, settings: AppSettings) -> ItemDecided:
-    # 7.36c: a profile summary is accepted, not decided here (sign-off decides it); the step takes its own locks
+                identity: IdentityPort, notifier: RequestNotifier, settings: AppSettings, ctx: Context) -> ItemDecided:
+    # 7.36c/d: a profile summary is accepted or signed off, not decided here; the step takes its own locks
     if read(session, lambda: ProposalRepository(session).get(proposal_id).kind) == "profile_summary":
-        accepted = in_transaction(session, lambda: accept_summary(
-            session, session_id=session_id, proposal_id=proposal_id, user=user, decision=body.decision, note=body.note))
-        return ItemDecided(result=accepted, workspace=_view(session, session_id, settings))
+        decided = in_transaction(session, lambda: decide_summary(
+            session, session_id=session_id, proposal_id=proposal_id, user=user, decision=body.decision, note=body.note,
+            ctx=ctx))
+        return ItemDecided(result=decided, workspace=_view(session, session_id, settings))
 
     def work():
         sessions = OnboardingRepository(session)
         sess = sessions.lock(session_id)  # OnboardingNotFound: 404
+        refuse_rejected(session, sess)
         if ProposalRepository(session).get(proposal_id).feed_id != sess.feed_id:
             raise ProposalNotFound(f"Proposal {proposal_id} is not an item of onboarding {session_id}")
         result = decide_proposal(session, proposal_id=proposal_id, body=body, user=user, identity=identity,
@@ -318,6 +321,7 @@ def key_policy(session_id: UUID, body: KeyPolicyBody, session: DbSession, user: 
                settings: AppSettings) -> KeyPolicyStored:
     def work():
         sess = OnboardingRepository(session).get(session_id)  # OnboardingNotFound: 404
+        refuse_rejected(session, sess)
         return set_key_policy(session, feed_id=sess.feed_id, user=user, policy=body.policy,
                               key_columns=list(body.key_columns), reason=body.reason)
 

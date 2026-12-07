@@ -89,6 +89,7 @@ from core.repositories.errors import (
     NotAnApprover,
     NothingToMap,
     NothingToTransform,
+    OnboardingRejected,
     OwnerNotADataOwner,
     ProposalAlreadyDecided,
     ProposalEditRefused,
@@ -110,6 +111,7 @@ from core.steps.stakeholders import current_stakeholders
 from core.repositories.configuration import MappingRepository, RuleRepository
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
+from core.repositories.feed_signoffs import FeedSignoffRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.glossary import GlossaryRepository
 from core.repositories.glossary_runs import GlossaryRunRepository
@@ -138,7 +140,8 @@ from core.steps.s02_profile import (
     summary_input,
     summary_of,
 )
-from core.steps.s03_signoff import sign_off
+from core.steps.known_source import lock_source
+from core.steps.s03_signoff import Rejected, sign_off
 from core.steps.s04_register import NoOwner, register_feed, revise_visibility
 from core.steps.s05_glossary import builder_input, claim_run, decide_element, fail_run, queue_run, record_run
 from core.steps.s06_map import decide_mapping, mapping_input, record_mappings
@@ -384,7 +387,8 @@ def _step_items(session: Session, sess: OnboardingSession, step: str) -> list[On
     since = mine[entered + 1:]  # since the step was last entered
     if not any(e.event == "agent_done" for e in since):
         return []
-    accepted = {e.proposal_id for e in events if e.event == "pre_accepted" and e.proposal_id is not None}
+    # proposal id -> who accepted it ("system": its confidence did)
+    accepted = {e.proposal_id: e.actor for e in events if e.event == "pre_accepted" and e.proposal_id is not None}
     proposals = ProposalRepository(session)
     items = []
     raws: dict[str, float | None] = {}  # proposal id -> the confidence its answer gave
@@ -416,6 +420,7 @@ def _step_items(session: Session, sess: OnboardingSession, step: str) -> list[On
         items.append(OnboardingItem(
             proposal_id=tip.id, kind=tip.kind, column=column, summary=summary, status=tip.status,
             confidence=confidence, pre_accepted=is_accepted,
+            accepted_by=None if accepted.get(tip.id) == "system" else accepted.get(tip.id),
             needs_decision=tip.status == "pending" and not is_accepted and waiting is None, waiting_for=waiting,
             edited=tip.edited_from is not None, edited_by=tip.edited_by, edited_from=tip.edited_from, reason=reason,
             payload=tip.payload, origin=tip.origin, author=tip.author,
@@ -480,10 +485,21 @@ def approve_confident(session: Session, *, session_id: UUID, step: str, user: Us
 
 
 def _locked(session: Session, session_id: UUID) -> OnboardingSession:
-    """The feed row, then the session row, both fresh."""
+    """The feed row, then the session row, both fresh. Every action starts here: OnboardingRejected (7.36d)."""
     sessions = OnboardingRepository(session)
     FeedRepository(session).lock(sessions.get(session_id).feed_id)
-    return sessions.lock(session_id)
+    sess = sessions.lock(session_id)
+    refuse_rejected(session, sess)
+    return sess
+
+
+def _rejected_reason(session: Session, feed_id: UUID) -> str:
+    return "; ".join(FeedSignoffRepository(session).latest(feed_id).reasons)
+
+
+def refuse_rejected(session: Session, sess: OnboardingSession) -> None:
+    if sess.status == "rejected":
+        raise OnboardingRejected(_rejected_reason(session, sess.feed_id))
 
 
 # ---------------------------------------------------------------- start, enter, back
@@ -920,6 +936,8 @@ def approve_and_next(session: Session, *, session_id: UUID, user: User, ctx: Onb
     sessions = OnboardingRepository(session)
     for proposal_id in approved:
         sessions.add_event(session_id, step=step, event="approved", actor=user.id, proposal_id=proposal_id)
+    if sessions.get(session_id).status == "rejected":  # 7.36d: the sign-off rejected the feed; nothing follows
+        return StepAdvance(moved=False, current_step=step, approved=approved)
     if waiting:
         sessions.set_step_state(session_id, step, "needs_decision")
         return StepAdvance(moved=False, current_step=step, approved=approved, waiting_for=SECOND_PERSON)
@@ -1166,12 +1184,17 @@ class SummaryAccepted(StepResult):
     recommended_outcome: str
 
 
-def accept_summary(session: Session, *, session_id: UUID, proposal_id: UUID, user: User, decision: str,
-                   note: str | None = None) -> SummaryAccepted:
-    """Phase 7.36c: Accept on a profile summary that needs a decision: the person's `pre_accepted` event, which is what
-    _step_items() counts. The summary stays pending, because sign_off() decides it (Approve & next). Rejecting it, and
-    accepting a recommendation to reject, are refused (StepNotEnterable): an onboarding has no end for a rejected
-    profile yet (docs/plans/phase-7.36c.md). ProposalNotFound, ProposalAlreadyDecided, NotAnApprover."""
+def decide_summary(session: Session, *, session_id: UUID, proposal_id: UUID, user: User, decision: str,
+                   note: str | None, ctx: OnboardingContext) -> SummaryAccepted | Rejected:
+    """The item decision of a profile summary. Accept (7.36c): the person's `pre_accepted` event, which is what
+    _step_items() counts; the summary stays pending, because sign_off() decides it (Approve & next), a recommendation to
+    reject too. Reject (7.36d): the rejected sign-off now, with the note as its reason, which ends the onboarding.
+    ProposalNotFound, ProposalAlreadyDecided, NotAnApprover, SignoffDoesNotFit (Reject with no note),
+    OnboardingRejected."""
+    if decision == "rejected":  # sign_off() takes the source lock; it comes before the feed row
+        feed = FeedRepository(session).get(OnboardingRepository(session).get(session_id).feed_id)
+        if feed.source_code:
+            lock_source(session, feed.source_code)
     sess = _locked(session, session_id)
     proposal = ProposalRepository(session).get(proposal_id)
     if proposal.feed_id != sess.feed_id:
@@ -1182,9 +1205,12 @@ def accept_summary(session: Session, *, session_id: UUID, proposal_id: UUID, use
     if not set(proposal.required_approver_roles) & set(user.roles):
         raise NotAnApprover(f"A profile summary is decided by {proposal.required_approver_roles}; "
                             f"{user.id} has {user.roles}")
+    if decision == "rejected":
+        return sign_off(session, feed_id=sess.feed_id, user=user, outcome="rejected", gaps=[],
+                        reasons=[note] if note else [], catalogue=_catalogue(session, ctx.settings),
+                        notifier=get_notifier(ctx.settings, session=session),
+                        backend_team=_with_role(ctx, "backend_team"))
     recommended = proposal.payload["recommended_outcome"]
-    if decision == "rejected" or recommended == "rejected":
-        raise StepNotEnterable("An onboarding cannot end on a rejected profile yet: nothing was decided")
     sessions = OnboardingRepository(session)
     sessions.add_event(session_id, step=step, event="pre_accepted", actor=user.id, proposal_id=proposal_id,
                        detail={"reason": "accepted by the person who will approve it", **({"note": note} if note else {})})
@@ -1288,6 +1314,7 @@ def manual_rule_input(session: Session, *, session_id: UUID, item: ManualRule | 
     held, then add_item() (or edit_item()) writes. ItemAlreadyPending, ManualItemRefused, and step 09's own refusals
     of the feed (FeedNotRegistered, NothingToMap)."""
     sess = OnboardingRepository(session).get(session_id)
+    refuse_rejected(session, sess)
     agent_input = rules_input(session, feed_id=sess.feed_id, catalogue=_catalogue(session, ctx.settings))
     if edit_of is not None:  # an edit of a pending rule (an agent's or a person's): its new SQL is back-tested too
         old = ProposalRepository(session).get(edit_of)
@@ -1645,6 +1672,8 @@ def workspace(session: Session, *, session_id: UUID, settings: Settings | None =
         blocked = "Viewing an earlier step."  # read only: nothing is approved from another step's view
     elif sess.status == "done":
         blocked = "This onboarding is finished."
+    elif sess.status == "rejected":
+        blocked = f"Rejected: {_rejected_reason(session, feed.id)}"
     elif state not in ("ready", "needs_decision"):
         blocked = progress or f"{step} is {state}."
     elif blocking:
@@ -1664,4 +1693,5 @@ def workspace(session: Session, *, session_id: UUID, settings: Settings | None =
                      inputs=_step_inputs(session, sess, viewed, items, settings), items=items, job=job,
                      progress=progress, agent_notes=notes, key_policy=key_policy, model_calls=sess.model_calls,
                      model_call_cap=settings.max_model_calls_per_onboarding, can_approve=blocked is None,
-                     blocked_by=blocked, cannot_map=cannot_map_of(session, sess))
+                     blocked_by=blocked, cannot_map=cannot_map_of(session, sess),
+                     rejected_reason=_rejected_reason(session, feed.id) if sess.status == "rejected" else None)

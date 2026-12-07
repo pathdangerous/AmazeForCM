@@ -28,7 +28,7 @@ JOB_STEPS: tuple[str, ...] = tuple(s for s in ONBOARDING_STEPS if s not in NO_JO
 StepState = Literal["waiting", "agent_working", "needs_decision", "ready", "done", "stale", "failed"]
 STEP_STATES: tuple[str, ...] = get_args(StepState)
 
-SessionStatus = Literal["active", "done"]
+SessionStatus = Literal["active", "done", "rejected"]  # rejected: 0054, the feed's sign-off rejected it
 SESSION_STATUSES: tuple[str, ...] = get_args(SessionStatus)
 
 EventName = Literal["entered", "agent_queued", "agent_started", "agent_done", "agent_failed", "pre_accepted",
@@ -148,6 +148,7 @@ class OnboardingItem(BaseModel):
     status: str  # pending, approved or rejected (a superseded proposal is shown as the edit that replaced it)
     confidence: float | None
     pre_accepted: bool
+    accepted_by: str | None = None  # 7.36d: the person whose acceptance it is; None when the confidence pre-accepted it
     needs_decision: bool
     waiting_for: str | None  # "a second person" once one approval step is in and the next is for someone else
     edited: bool
@@ -294,6 +295,7 @@ class Workspace(BaseModel):
     model_call_cap: int
     can_approve: bool
     blocked_by: str | None  # why Approve & next is disabled
+    rejected_reason: str | None = None  # 7.36d: why the sign-off rejected the feed, when the onboarding is rejected
     cannot_map: list[CannotMapColumn] = []  # the mapping step's columns no element fits (and what was chosen for them)
 
 

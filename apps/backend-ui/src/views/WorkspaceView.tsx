@@ -131,7 +131,7 @@ export default function WorkspaceView({ id, devUser, people = {}, me = null }: {
   const rerun = () => act(() => enterStep(id, current, devUser));
 
   const actions: ItemActions = {
-    readOnly: !atCurrent, busy, marked, editing, editError, people, addError,
+    readOnly: !atCurrent || ws.session.status === "rejected", busy, marked, editing, editError, people, addError,
     cannotMap: (action, columns) => void act(async () => (await decideCannotMap(id, action, columns, devUser)).workspace),
     add: async (body) => {
       setBusy(true);
@@ -273,6 +273,9 @@ export default function WorkspaceView({ id, devUser, people = {}, me = null }: {
           <div>Four-eyes is on: a second person decides the next step</div>
           <div>Use Feeds for the multi-role flow</div>
         </div>
+      )}
+      {ws.session.status === "rejected" && (
+        <Alert role="alert" color="red" mb="sm" data-testid="workspace-rejected">{`Rejected: ${ws.rejected_reason}`}</Alert>
       )}
       <Stepper steps={ws.steps} current={current} viewed={shown} onOpen={(s) => { setViewed(s === current ? null : s); setViewedWs(null); }} />
       <div className="workspace-body">

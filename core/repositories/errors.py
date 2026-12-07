@@ -395,6 +395,13 @@ class StepNotEnterable(RepositoryError):
     """Only the current step is entered (again); a finished session enters nothing."""
 
 
+class OnboardingRejected(RepositoryError):
+    """Phase 7.36d: the feed's sign-off rejected it, so its onboarding takes no further action (409)."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"onboarding_rejected: Rejected: {reason}")
+
+
 class NotACannotMapColumn(StepNotEnterable):
     """Phase 7.22: Ignore or Request was asked for a column that is not an undecided cannot-map column of the mapping
     step the onboarding is on (a mapped column, a decided one, another step)."""

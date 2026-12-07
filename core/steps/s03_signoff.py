@@ -31,6 +31,7 @@ from core.repositories.errors import FeedNotACandidate, FeedNotProfiled, Profile
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feed_signoffs import FeedSignoffRepository
 from core.repositories.feeds import FeedRepository
+from core.repositories.onboarding import OnboardingJobRepository, OnboardingRepository
 from core.repositories.proposals import ProposalRepository
 from core.repositories.requirements import RequirementRepository
 from core.repositories.source_choices import SourceChoiceRepository
@@ -79,6 +80,22 @@ def _fits(outcome: SignoffOutcome, gaps: list[str], reasons: list[str]) -> None:
                                 "rejected needs reasons and no gap")
 
 
+def _end_onboarding(session: Session, feed_id: UUID, *, user: User, reasons: list[str]) -> None:
+    """Phase 7.36d: the feed's open onboarding ends as rejected, in the sign-off's transaction. Its job is discarded, so
+    a late answer is not used. The step it was on is the profile (every later step needs a registered feed)."""
+    sessions, jobs = OnboardingRepository(session), OnboardingJobRepository(session)
+    found = sessions.get_by_feed(feed_id)  # the feed row is locked, then the session row (the workspace's order)
+    if found is None or sessions.lock(found.id).status != "active":
+        return
+    active = jobs.active_for_session(found.id)
+    if active is not None:
+        jobs.discard(active.id)
+    sessions.set_step_state(found.id, found.current_step, "done")
+    sessions.reject(found.id)
+    sessions.add_event(found.id, step=found.current_step, event="rejected", actor=user.id,
+                       detail={"reason": "; ".join(reasons)})
+
+
 def sign_off(session: Session, *, feed_id: UUID, user: User, outcome: SignoffOutcome, gaps: Sequence[str],
              reasons: Sequence[str], catalogue: SourceCatalogue, notifier: Notifier,
              backend_team: Sequence[str]) -> Meets | MeetsWithGaps | Rejected:
@@ -125,6 +142,7 @@ def sign_off(session: Session, *, feed_id: UUID, user: User, outcome: SignoffOut
         return MeetsWithGaps(signoff=signoff, told=selecting)
 
     feeds.reject(feed.id)
+    _end_onboarding(session, feed.id, user=user, reasons=reasons)
     choices, released = SourceChoiceRepository(session), []
     for requirement_id in selecting:
         requirement = requirements.lock(requirement_id)

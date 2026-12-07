@@ -508,10 +508,14 @@ Order of precedence when they disagree:
   product's owner and role holders are not). Upload overlap (`core/steps/overlap.py`, `POST /uploads/{id}/overlap`) never blocks;
   confirm may carry `overlap` ("continue"), written as the onboarding event `overlap_choice`. Never work around these checks.
 - Phase 7.36c (`docs/plans/phase-7.36c.md`, **no migration, no model call**): Accept on a `profile_summary` item
-  (`accept_summary()`, the item decision route) writes the person's `pre_accepted` event only; the summary stays pending and
-  `sign_off()` decides it at Approve & next. Rejecting it, and accepting a recommendation of `rejected`, answer 409: an
-  onboarding has no end for a rejected profile yet. A new kind in `STEP_KINDS` needs a decision path
+  (`decide_summary()`, the item decision route) writes the person's `pre_accepted` event only; the summary stays pending and
+  `sign_off()` decides it at Approve & next. A new kind in `STEP_KINDS` needs a decision path
   (`tests/test_onboarding_item_decisions.py`).
+- Phase 7.36d (`docs/plans/phase-7.36d.md`, migration `0054`: the status CHECK only, **no model call**): an onboarding's status
+  may be `rejected`. Only `sign_off()` sets it, in the rejected sign-off's own transaction (Reject on the summary with a note,
+  Approve & next of an accepted rejecting summary, or the feed page's sign-off); it discards the onboarding's job. A rejected
+  onboarding takes no action: `OnboardingRejected` (409 `onboarding_rejected`) from `_locked()` and `refuse_rejected()`; a new
+  onboarding action must go through one of them. Never work around this.
 - From `0028` (phase 7.12, T7, `docs/plans/phase-7.12.md`): a proposal is made by an agent (`origin = 'agent'`, a `proposal_log_id`, no `author`) or by a person (`origin = 'manual'`, an `author`, no `proposal_log_id`). Never write a made-up `proposal_log` row for a manual item: no model was called (rule 4 logs model calls). A person adds only glossary, mapping, transformation and rule items (`add_item()` in `core/steps/onboarding.py`, `POST /api/amaze/onboardings/{id}/items`); a go-live note is an edit of the review summary's `notes`. A manual mapping may name any existing glossary element, and a column may be left out (`excluded`: an approved proposal and no mappings row, so it is not loaded). A manual or edited rule is back-tested by `check_manual_rule()` (the agent's own back-test code) before it is written, with no connection held; a failure is `ManualRuleRefused`, 422. Never work around these checks.
 - A glossary builder run is a `glossary_runs` row (one active run per feed), queued in the same transaction as the registration or the steward's request, and run by the worker in `apps/api/jobs.py` with a lease (`GLOSSARY_RUN_LEASE_SECONDS`); an answer that arrives after its lease was taken again is discarded (logged, not used). No agent input holds the whole glossary: each column or term gets at most 10 candidate elements (`core/steps/candidates.py`); a test enforces this.
 - Step 02 reads the file only through `BlobStore.get()` and runs DuckDB with no database connection held, like a model call: read, end the transaction, profile, lock, check again, write.

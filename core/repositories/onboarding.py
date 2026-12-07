@@ -89,6 +89,11 @@ class OnboardingRepository:
         row.status = "done"
         return self._touched(row)
 
+    def reject(self, session_id: UUID) -> OnboardingSession:
+        row = self._row(session_id)
+        row.status = "rejected"
+        return self._touched(row)
+
     def bump_model_calls(self, session_id: UUID, by: int = 1) -> int:
         """Count model calls of this onboarding (MAX_MODEL_CALLS_PER_ONBOARDING); the new total. Atomic."""
         if by < 0:

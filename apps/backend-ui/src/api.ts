@@ -741,13 +741,14 @@ export type StepState = "waiting" | "agent_working" | "needs_decision" | "ready"
 
 export type OnboardingRow = {
   id: string; feed_id: string; feed_code: string; feed_name: string; current_step: StepName;
-  step_states: Record<string, StepState>; status: "active" | "done"; created_by: string; created_at: string;
+  step_states: Record<string, StepState>; status: "active" | "done" | "rejected"; created_by: string; created_at: string;
   updated_at: string; model_calls: number; model_call_cap: number;
 };
 export type OnboardingItem = {
   proposal_id: string; kind: string; column: string | null; summary: string; status: string; confidence: number | null;
   pre_accepted: boolean; needs_decision: boolean; waiting_for: string | null; edited: boolean; edited_by: string | null;
   edited_from: string | null; reason: string | null; payload: Record<string, unknown>;
+  accepted_by?: string | null; // 7.36d: the person who accepted it; null when its confidence pre-accepted it
   origin?: "agent" | "manual"; author?: string | null; // a manual item (T7) has an author and no model call
   decided_by: string | null; decided_at: string | null; // the latest approval decision; null while pending
 };
@@ -819,7 +820,8 @@ export type CannotMapColumn = { column: string; reason: string; state: "undecide
                                 glossary_status: string | null };
 export type Workspace = {
   session: { id: string; feed_id: string; current_step: StepName; step_states: Record<string, StepState>;
-             status: "active" | "done"; updated_at: string; model_calls: number };
+             status: "active" | "done" | "rejected"; updated_at: string; model_calls: number };
+  rejected_reason?: string | null; // 7.36d
   feed_code: string; steps: StepView[]; current_step: StepName; viewed_step: StepName; visibility: Visibility | null;
   inputs: StepInputs | null; items: OnboardingItem[]; job: OnboardingJob | null;
   progress: string | null; agent_notes: AgentNote[]; key_policy: KeyPolicy | null;

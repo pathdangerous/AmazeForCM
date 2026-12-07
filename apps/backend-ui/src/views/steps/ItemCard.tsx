@@ -31,6 +31,8 @@ export default function ItemCard({ item, actions, choices, children }: {
   const canAct = pending && !actions.readOnly && !item.waiting_for && !editing;
   const asks = canAct && !item.pre_accepted && choices !== undefined && choices.length > 0;
   const marked = actions.marked.includes(item.proposal_id);
+  const summary = item.kind === "profile_summary"; // 7.36d: it is accepted; sign-off approves it later
+  const acceptedBy = summary ? item.accepted_by : null;
   const choice = picked === "" || !choices ? undefined : choices[Number(picked)]?.value;
 
   return (
@@ -40,7 +42,8 @@ export default function ItemCard({ item, actions, choices, children }: {
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
         <Title order={4} size="h5">{item.column ?? item.kind.replaceAll("_", " ")}</Title>
         <div>
-          {pending && item.pre_accepted && <Tag id="pre_accepted" text="Pre-accepted" fill="var(--amz-info)" />}
+          {pending && item.pre_accepted && <Tag id="pre_accepted" fill="var(--amz-info)"
+            text={acceptedBy ? `accepted by ${actions.people?.[acceptedBy] ?? acceptedBy}` : "Pre-accepted"} />}
           {pending && item.needs_decision && <Tag id="needs_decision" text="needs decision" fill="var(--amz-warning)" />}
           {item.origin === "manual" && <Tag id="manual" text={`added by ${actions.people?.[item.author ?? ""] ?? item.author}`} fill="var(--amz-subtle)" />}
           {item.edited && <Tag id="edited" text={item.edited_by ? `edited by ${item.edited_by}` : "edited"} fill="var(--amz-marker)" />}
@@ -63,7 +66,7 @@ export default function ItemCard({ item, actions, choices, children }: {
       {canAct && (
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
           {!item.pre_accepted && (
-            <Button size="xs" aria-label="Approve" disabled={actions.busy || (asks && choice === undefined)}
+            <Button size="xs" aria-label={summary ? undefined : "Approve"} disabled={actions.busy || (asks && choice === undefined)}
                     onClick={() => actions.decide(item, "approved", choice)}>Accept</Button>
           )}
           {!rejecting && (

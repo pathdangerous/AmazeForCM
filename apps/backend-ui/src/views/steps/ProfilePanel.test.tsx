@@ -80,7 +80,7 @@ test("no line says 'x of 0'", () => {
 
 test("the profile item carries its decision controls once", () => {
   show({}, profileItem({ pre_accepted: false, needs_decision: true }));
-  expect(screen.getAllByRole("button", { name: "Approve" }).length).toBe(1);
+  expect(screen.getAllByRole("button", { name: "Accept" }).length).toBe(1);
 });
 
 test("the facts code found are said in plain words, and an action says who does it", () => {

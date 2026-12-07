@@ -155,6 +155,10 @@ from core.steps.contacts import ContactNotFound  # noqa: E402
 
 NOT_FOUND = NOT_FOUND + (ContactNotFound,)
 CONFLICTS = CONFLICTS + (ScheduleNotSet,)
+# phase 7.36d: a rejected onboarding takes no further action (typed onboarding_rejected)
+from core.repositories.errors import OnboardingRejected  # noqa: E402
+
+CONFLICTS = CONFLICTS + (OnboardingRejected,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

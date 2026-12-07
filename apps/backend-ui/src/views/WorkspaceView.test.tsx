@@ -33,6 +33,18 @@ test("it renders the stepper, the items, the agent panel and the footer", async 
   expect(approve.textContent).toBe("Approve & next");
 });
 
+test("a rejected onboarding says why and offers no decision (7.36d)", async () => {
+  const rejected = workspace("profile", "done", {
+    items: [onboardingItem({ kind: "profile_action", needs_decision: true, pre_accepted: false })],
+    rejected_reason: "Wrong file.", can_approve: false, blocked_by: "Rejected: Wrong file." });
+  rejected.session.status = "rejected";
+  stubFetch(base({ [GET]: rejected }));
+  show();
+  expect((await screen.findByTestId("workspace-rejected")).textContent).toBe("Rejected: Wrong file.");
+  for (const name of ["Approve", "Reject", "Edit"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  expect((screen.getByTestId("workspace-approve") as HTMLButtonElement).disabled).toBe(true);
+});
+
 test("an item that needs a decision disables Approve and shows why", async () => {
   const blocked = "1 item needs a decision";
   stubFetch(base({ [GET]: workspace("mapping", "needs_decision", {

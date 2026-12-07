@@ -9,7 +9,7 @@ import { STEP_LABELS } from "./Stepper";
 function progress(row: OnboardingRow): string {
   const steps = ONBOARDING_STEPS.filter((s) => s in row.step_states); // 7.31b: an older onboarding has no Schedule & SLA
   const done = steps.filter((s) => row.step_states[s] === "done").length;
-  return `${Math.min(done + (row.status === "done" ? 0 : 1), steps.length)} of ${steps.length}`;
+  return `${Math.min(done + (row.status === "active" ? 1 : 0), steps.length)} of ${steps.length}`;
 }
 
 export default function OnboardingsView({ devUser }: { devUser: string }) {
@@ -45,7 +45,7 @@ export default function OnboardingsView({ devUser }: { devUser: string }) {
               <a href={`#/onboarding/${row.id}`}>{row.feed_name}</a><Text size="xs" c="dimmed">{row.feed_code}</Text>
             </> },
             { key: "step", label: "Step", value: (row) => STEP_LABELS[row.current_step] },
-            { key: "status", label: "Status", value: (row) => row.status, render: (row) => <StatusChip tone={row.status === "done" ? "good" : "neutral"}>{row.status}</StatusChip> },
+            { key: "status", label: "Status", value: (row) => row.status, render: (row) => <StatusChip tone={row.status === "done" ? "good" : row.status === "rejected" ? "attention" : "neutral"}>{row.status === "rejected" ? "Rejected" : row.status}</StatusChip> },
             { key: "progress", label: "Progress", value: progress },
             { key: "updated", label: "Updated", value: (row) => row.updated_at, render: (row) => formatWhen(row.updated_at) },
           ]} /></div>

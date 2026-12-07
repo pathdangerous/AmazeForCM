@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0053"  # old: "0052" (phase 7.35: file patterns), "0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0054"  # old: "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -1995,3 +1995,32 @@ def test_0051_adds_api_keys_and_the_new_run_kinds_and_downgrade_refuses_while_ei
                 {"h": "a" * 64})
     with pytest.raises(DBAPIError, match="migration 0051"):
         command.downgrade(config, "0050")
+
+
+def test_0054_adds_the_rejected_onboarding_and_downgrade_refuses_while_one_exists(scratch_schema):
+    """Phase 7.36d: only the status CHECK changes; up, down (empty), up again; then a downgrade with a rejected onboarding
+    stops, naming 0054."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+
+    def check() -> str:
+        with engine.connect() as connection:
+            return _check_definition(connection, "onboarding_sessions", "ck_onboarding_sessions_status")
+
+    command.upgrade(config, "0053")
+    before = check()
+    command.upgrade(config, "0054")
+    assert "'rejected'" in check() and "'rejected'" not in before
+    command.downgrade(config, "0053")
+    assert check() == before
+    command.upgrade(config, "0054")
+    with engine.begin() as connection:
+        feed = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_rej_down', 'x') RETURNING id")).scalar_one()
+        connection.execute(text(
+            "INSERT INTO onboarding_sessions (feed_id, current_step, step_states, status, created_by) VALUES "
+            "(:f, 'profile', CAST(:s AS jsonb), 'rejected', 'dev-operator')"),
+            {"f": feed, "s": '{"upload": "done", "profile": "done", "glossary": "waiting", "mapping": "waiting", '
+                             '"transformations": "waiting", "rules": "waiting", "go_live": "waiting", '
+                             '"first_load": "waiting", "product_ready": "waiting"}'})
+    with pytest.raises(DBAPIError, match="migration 0054"):
+        command.downgrade(config, "0053")
