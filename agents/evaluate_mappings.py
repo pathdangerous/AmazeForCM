@@ -22,7 +22,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from agents.evaluation import Gold, Score, load_gold, score
+from agents.evaluation import GOLD_FILE, Gold, Score, load_gold, score
 from agents.mapping import MappingEvaluator
 from core.domain.glossary import GlossaryElementDraft
 from core.domain.mapping import ColumnToMap, MappingInput
@@ -32,6 +32,7 @@ from ports.secrets import Secrets, get_secrets
 from ports.secrets.base import SecretNotFound
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", None, ""}
+GOLD_GLOSSARY = GOLD_FILE.parent / "glossary_v1.json"
 
 
 @dataclass(frozen=True)
@@ -43,15 +44,18 @@ class Evaluation:
     log_ids: list
 
 
-def seed_glossary() -> list[GlossaryElementDraft]:
+def gold_glossary() -> list[GlossaryElementDraft]:
+    """Phase 7.37a: the gold set's own glossary, the 33 seed elements it was written for, frozen beside it. The live seed
+    glossary has grown (the Bloomberg elements; `issuer` moved off `issuer_name`), and a gold set is only valid against
+    the glossary it was written for."""
     fields = ("key", "name", "domain", "data_type", "definition", "aliases")
-    return [GlossaryElementDraft(**{k: e[k] for k in fields}) for e in load_seed_elements()]
+    return [GlossaryElementDraft(**{k: e[k] for k in fields}) for e in load_seed_elements(GOLD_GLOSSARY)]
 
 
 def evaluate(session: Session, agent: MappingEvaluator, gold: Gold | None = None) -> Evaluation:
     """One Agent.run() per gold source; the session must not be in a transaction (Agent.run refuses)."""
     gold = gold or load_gold()
-    glossary = seed_glossary()
+    glossary = gold_glossary()
     answers, candidates, log_ids = {}, {}, []
     for source in gold.sources:
         cases = [c for c in gold.cases if c.source == source.code]

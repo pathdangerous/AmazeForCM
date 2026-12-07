@@ -39,7 +39,10 @@ DIRECT = ("code_versions", "feed_go_lives", "feed_key_policies", "feed_profiles"
           # 0052 (phase 7.35): a drop-folder feed's file-name pattern versions
           "feed_file_patterns",
           # 0053 (phase 7.31b): a feed's stakeholders and the messages sent to contacts and stakeholders
-          "feed_stakeholders", "message_sends")
+          "feed_stakeholders", "message_sends",
+          # 0055 (phase 7.37a): the master-source setting and the security master mastered from the feed's loads
+          "feed_master_sources", "securities", "security_xref", "security_master", "security_equity", "security_issuer",
+          "security_events", "mastering_runs")
 CHILDREN = {
     "load_stages": "load_id IN (SELECT id FROM loads WHERE feed_id = :f)",
     "product_elements": "product_id IN (SELECT id FROM products WHERE feed_id = :f)",

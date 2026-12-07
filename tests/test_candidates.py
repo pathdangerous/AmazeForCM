@@ -11,7 +11,9 @@ from core.domain.glossary import GlossaryElementDraft
 from core.domain.profiling import FileColumn, SourceSpec
 from core.steps import candidates as c
 
-SEED = Path(__file__).resolve().parents[1] / "fixtures" / "glossary" / "enterprise_glossary.json"
+# The 33-element glossary these expectations were worked out on (phase 7.37a froze it beside the gold set; the live seed has
+# grown by the Bloomberg elements, which only change which keys tie, not how candidate_list() ranks and ties).
+SEED = Path(__file__).resolve().parents[1] / "fixtures" / "gold" / "glossary_v1.json"
 
 
 @pytest.fixture(scope="module")

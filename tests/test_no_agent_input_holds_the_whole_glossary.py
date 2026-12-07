@@ -1,7 +1,7 @@
 """No agent is sent the whole glossary (phase 5 plan, done-when 5 and assumption 6).
 
-A 200-element glossary: the 33 seed elements and 167 synthetic ones that all look like the search's
-words. Each agent's input holds at most 10 candidate elements per column or term. Tasks 6 and 8 add the
+A 200-element glossary: the seed elements (33 until phase 7.37a, 97 since) and enough synthetic ones that all look like
+the search's words. Each agent's input holds at most 10 candidate elements per column or term. Tasks 6 and 8 add the
 glossary builder's and the mapping agent's parts.
 """
 
@@ -12,12 +12,13 @@ import json
 import pytest
 
 from agents.discovery_assistant import DiscoveryAssistant
+from core.seed import load_seed_elements
 from ports.llm.mock import MockProvider
 from ports.storage.local import LocalBlobStore
 from tests.step_chains import assist
 
 RILEY = dict(user_id="dev-requester", roles=["requester"], display_name=lambda user_id: user_id)
-EXTRA = 167
+EXTRA = 200 - len(load_seed_elements())  # 167 with the 33 original elements; 103 since 7.37a's 64 Bloomberg ones
 
 
 @pytest.fixture

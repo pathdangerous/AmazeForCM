@@ -32,7 +32,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from core.domain.consumer_request import ROUTING_OUTCOMES
 from core.domain.defect import DEFECT_SEVERITIES, SOURCE_KINDS
@@ -1294,6 +1294,139 @@ class FeedFilePatternRow(Base):
     version: Mapped[int] = mapped_column(Integer)
     pattern: Mapped[str | None] = mapped_column(Text)
     decided_by: Mapped[str] = mapped_column(Text)
+
+
+class FeedMasterSourceRow(Base):
+    """Phase 7.37a: one version of a feed's master-source setting (kind and provider NULL: not a master source). A person's
+    setting. Append-only (migration 0055); the guard checks the version and one current source per kind and provider."""
+
+    __tablename__ = "feed_master_sources"
+    __table_args__ = (UniqueConstraint("feed_id", "version"), CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("(kind IS NULL AND provider IS NULL) OR (kind IS NOT NULL AND provider IS NOT NULL "
+                                      "AND kind = 'security_master' AND provider = 'bloomberg')", name="kind_and_provider"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str | None] = mapped_column(Text)
+    provider: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class SecurityRow(Base):
+    """Phase 7.37a: one security of the master, our internal ID ('AMZ' and six digits, from security_internal_id_seq: the
+    repository asks the sequence) for one provider id (the FIGI). Append-only (migration 0055)."""
+
+    __tablename__ = "securities"
+    __table_args__ = (UniqueConstraint("provider", "provider_id"),
+                      CheckConstraint("internal_id ~ '^AMZ[0-9]{6,}$'", name="internal_id"),
+                      CheckConstraint("provider = 'bloomberg'", name="provider"),
+                      CheckConstraint("length(btrim(provider_id)) > 0", name="provider_id"))
+
+    internal_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    provider: Mapped[str] = mapped_column(Text)
+    provider_id: Mapped[str] = mapped_column(Text)
+    first_load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+
+
+class SecurityXrefRow(Base):
+    """Phase 7.37a: one section A value of a security (identifier type = the mnemonic), written when new or changed; the latest
+    per security and type is current. Append-only (migration 0055)."""
+
+    __tablename__ = "security_xref"
+    __table_args__ = (Index("ix_security_xref_internal_id_id_type", "internal_id", "id_type"),
+                      CheckConstraint("length(btrim(value)) > 0", name="value"),
+                      CheckConstraint("provider = 'bloomberg'", name="provider"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    id_type: Mapped[str] = mapped_column(Text)
+    value: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+
+
+class _SecurityVersion:
+    """security_master, security_equity, security_issuer: one version of a security's fields (jsonb keyed by mnemonic),
+    written only when a value changed. Append-only (migration 0055); the guard needs the next version and the table's
+    mnemonics."""
+
+    @declared_attr.directive
+    def __table_args__(cls) -> tuple:  # new objects for each table: a constraint belongs to one table only
+        return (UniqueConstraint("internal_id", "version"), CheckConstraint("version >= 1", name="version"),
+                CheckConstraint("jsonb_typeof(fields) = 'object'", name="fields"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    version: Mapped[int] = mapped_column(Integer)
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class SecurityMasterRow(_SecurityVersion, Base):
+    """Phase 7.37a: sections B, C and D of a security, by version."""
+
+    __tablename__ = "security_master"
+
+
+class SecurityEquityRow(_SecurityVersion, Base):
+    """Phase 7.37a: section E of a security, by version."""
+
+    __tablename__ = "security_equity"
+
+
+class SecurityIssuerRow(_SecurityVersion, Base):
+    """Phase 7.37a: section J of a security, by version."""
+
+    __tablename__ = "security_issuer"
+
+
+class SecurityEventRow(Base):
+    """Phase 7.37a: a security left the latest load (not_in_latest_load) or came back (in_latest_load). Never a delete.
+    Append-only (migration 0055)."""
+
+    __tablename__ = "security_events"
+    __table_args__ = (UniqueConstraint("internal_id", "load_id"),
+                      CheckConstraint("event IN ('not_in_latest_load', 'in_latest_load')", name="event"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    event: Mapped[str] = mapped_column(Text)
+
+
+class MasteringRunRow(Base):
+    """Phase 7.37a: one mastering of one released load: mastered (with its counts) or mastering_failed (with its error). One per
+    load. Append-only (migration 0055); 'mastered' needs the feed to be the current master source."""
+
+    __tablename__ = "mastering_runs"
+    __table_args__ = (UniqueConstraint("load_id"),
+                      CheckConstraint("(outcome = 'mastered' AND error IS NULL) OR (outcome = 'mastering_failed' "
+                                      "AND error IS NOT NULL AND length(btrim(error)) > 0)", name="outcome"),
+                      CheckConstraint("securities >= 0 AND new_securities >= 0 AND versions >= 0 AND gone >= 0 "
+                                      "AND skipped_rows >= 0", name="counts"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    outcome: Mapped[str] = mapped_column(Text)
+    securities: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    new_securities: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    versions: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    gone: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    skipped_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class ImpactRecordRow(Base):

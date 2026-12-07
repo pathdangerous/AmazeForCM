@@ -25,6 +25,7 @@ import ScheduleSection from "./ScheduleSection";
 import SlaPanel from "./SlaPanel";
 import DependenciesPanel from "./DependenciesPanel";
 import FilePatternPanel from "./FilePatternPanel";
+import MasterSourcePanel from "./MasterSourcePanel";
 import StakeholdersPanel from "./StakeholdersPanel";
 
 // One feed, in the order of the work (phase 4 plan, section 10): source and requirements, the latest file,
@@ -432,6 +433,9 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
         )}
         {feed.source_ref?.startsWith("dropzone/") && feed.stage !== "rejected" && (  /* phase 7.35: the drop folder's file-name pattern */
           <FilePatternPanel key={`pattern-${changed}`} feedId={feedId} me={me} devUser={devUser} />
+        )}
+        {feed.stage !== "rejected" && (  /* phase 7.37a: the Bloomberg security master source */
+          <MasterSourcePanel key={`master-${changed}`} feedId={feedId} me={me} devUser={devUser} />
         )}
         {feed.stage !== "rejected" && (  /* phase 7.31b: who hears when the feed is onboarded */
           <StakeholdersPanel key={`stake-${changed}`} feedId={feedId} me={me} devUser={devUser} people={people} />

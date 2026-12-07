@@ -1,7 +1,13 @@
-"""The synthetic enterprise glossary seed (fixtures/glossary/enterprise_glossary.json) and core.seed.
+"""The enterprise glossary seed (fixtures/glossary/enterprise_glossary.json) and core.seed.
 
-Rule 6 (synthetic data only): identifier type names such as isin, cusip, sedol and figi are allowed;
-real identifier values, vendor names and vendor field codes are not.
+The 33 original elements are synthetic (rule 6, void since 2026-11-22, is still checked on them): identifier type names
+such as isin, cusip, sedol and figi are allowed; real identifier values, vendor names and vendor field codes are not.
+Phase 7.37a adds one element per in-scope Bloomberg mnemonic of fixtures/masters/bbg_sections.json (key = the mnemonic in
+lower case, the skeleton's description as definition): real vendor field names, so they are outside that check. Five
+mnemonics are read by an existing seed element (the section map's `elements`): ticker, country_of_risk and issuer_name
+(the same key), ID_ISIN by isin and ID_CUSIP by cusip (owner's decision: their aliases isin_id and cusip_id score 1.0, so a
+new element would tie). issuer_name gave its alias `issuer` to the new element `issuer` (owner's decision; the bond feed's
+ISSUER column now maps to it).
 """
 
 import json
@@ -12,6 +18,7 @@ import pytest
 from core.domain.glossary import GlossaryElementDraft
 from core.repositories.glossary import GlossaryRepository
 from core.seed import SEED_FILE, load_seed_elements, seed_glossary
+from core.steps.master_sections import load_sections
 
 SECURITY_MASTER = {
     "instrument_id", "isin", "cusip", "sedol", "figi", "instrument_name", "asset_class", "instrument_type",
@@ -23,24 +30,52 @@ PRICING = {
     "mid_price", "volume", "price_currency", "price_source", "price_type", "accrued_interest",
     "yield_to_maturity",
 }
+ORIGINAL = SECURITY_MASTER | PRICING
+BLOOMBERG = set(load_sections()["elements"].values()) - ORIGINAL
+NOT_STRING = {
+    "id_bb_company": "integer", "id_bb_sec_num_src": "integer", "id_common": "integer", "id_bb_parent_co": "integer",
+    "id_bb_ultimate_parent_co": "integer", "market_sector": "integer", "eqy_split_dt": "date",
+    **{k: "decimal" for k in ("eqy_sh_out", "eqy_free_float_pct", "eqy_sh_out_real", "eqy_prim_shares_out",
+                              "eqy_dvd_yld_ind", "eqy_dvd_yld_12m", "eqy_beta", "eqy_split_ratio", "voting_rights",
+                              "par_amt", "market_cap", "cur_mkt_cap")},
+}
 
 # ---- 1. the file is valid
 
 
-def test_33_elements_in_two_domains():
+def test_the_33_original_elements_plus_one_per_new_bloomberg_mnemonic():
     elements = load_seed_elements()
-    assert len(elements) == 33
+    assert (len(ORIGINAL), len(BLOOMBERG), len(elements)) == (33, 64, 97)
+    assert {"isin", "cusip", "ticker", "country_of_risk", "issuer_name"} == set(load_sections()["elements"].values()) & ORIGINAL
     by_domain = {}
     for e in elements:
         by_domain.setdefault(e["domain"], set()).add(e["key"])
-    assert by_domain == {"security_master": SECURITY_MASTER, "pricing": PRICING}
-    assert (len(SECURITY_MASTER), len(PRICING)) == (19, 14)
+    assert by_domain == {"security_master": SECURITY_MASTER | BLOOMBERG, "pricing": PRICING}
+    assert [e["key"] for e in elements[:33]] == [e["key"] for e in elements if e["key"] in ORIGINAL]
 
 
 def test_every_element_is_a_valid_draft_with_aliases():
     for element in load_seed_elements():
         draft = GlossaryElementDraft(**element)
-        assert 2 <= len(draft.aliases) <= 3, draft.key
+        if draft.key == "issuer_name":  # 7.37a: `issuer` moved to the Bloomberg element
+            assert draft.aliases == ["issuer_legal_name"]
+        elif draft.key in ORIGINAL:
+            assert 2 <= len(draft.aliases) <= 3, draft.key
+        else:
+            assert draft.aliases == [], draft.key  # an alias could tie another feed's column
+
+
+def test_each_bloomberg_element_is_its_mnemonic_with_the_skeletons_description_and_a_type():
+    first: dict[str, str] = {}
+    for s in load_sections()["sections"]:
+        for f in s["fields"]:
+            first.setdefault(f["mnemonic"].lower(), f["description"])
+    by_key = {e["key"]: e for e in load_seed_elements()}
+    for key in BLOOMBERG:
+        e = by_key[key]
+        assert (e["name"], e["definition"]) == (key.upper(), first[key]), key
+        assert e["data_type"] == NOT_STRING.get(key, "string"), key
+    assert by_key["issuer"]["definition"] == "Issuer name"
 
 
 # ---- 2. no key or alias twice across the whole glossary
@@ -88,8 +123,8 @@ def _strings(value):
             yield from _strings(v)
 
 
-def test_seed_file_has_no_real_identifier_values_vendor_names_or_field_codes():
-    raw = json.loads(SEED_FILE.read_text(encoding="utf-8"))
+def test_the_original_elements_have_no_real_identifier_values_vendor_names_or_field_codes():
+    raw = [e for e in json.loads(SEED_FILE.read_text(encoding="utf-8"))["elements"] if e["key"] in ORIGINAL]
     offending = {s: find_real_data(s) for s in _strings(raw) if find_real_data(s)}
     assert offending == {}
 
@@ -130,9 +165,9 @@ def test_no_domain_phrase_is_an_element_phrase():
 # ---- 4. seeding
 
 
-def test_seeding_twice_inserts_33_then_0(db_session):
-    assert seed_glossary(db_session) == (33, 0)
-    assert seed_glossary(db_session) == (0, 33)
+def test_seeding_twice_inserts_97_then_0(db_session):
+    assert seed_glossary(db_session) == (97, 0)
+    assert seed_glossary(db_session) == (0, 97)
     repo = GlossaryRepository(db_session)
-    assert repo.domains() == [("pricing", 14), ("security_master", 19)]
+    assert repo.domains() == [("pricing", 14), ("security_master", 83)]
     assert all(e.version == 1 and e.created_by == "seed" for e in repo.list_current())

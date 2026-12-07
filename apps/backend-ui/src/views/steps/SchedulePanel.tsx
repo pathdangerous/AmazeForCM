@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet, type FeedScheduleT, type User, type Workspace } from "../../api";
 import DependenciesPanel from "../DependenciesPanel";
 import FilePatternPanel from "../FilePatternPanel";
+import MasterSourcePanel from "../MasterSourcePanel";
 import ScheduleSection from "../ScheduleSection";
 import SlaPanel from "../SlaPanel";
 import StakeholdersPanel from "../StakeholdersPanel";
@@ -44,6 +45,7 @@ export default function SchedulePanel({ ws, me, devUser, people, onChanged }: {
                 onSaved={changed} />
       <DependenciesPanel feedId={feedId} me={me} devUser={devUser} onSaved={changed} />
       <FilePatternPanel feedId={feedId} me={me} devUser={devUser} onSaved={changed} />
+      <MasterSourcePanel feedId={feedId} me={me} devUser={devUser} onSaved={changed} />
       <StakeholdersPanel feedId={feedId} me={me} devUser={devUser} people={people} onSaved={changed} />
     </div>
   );

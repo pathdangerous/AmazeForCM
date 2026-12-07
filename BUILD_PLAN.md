@@ -560,6 +560,31 @@ feed (a passed pipeline run must be repeated before the next go-live).
 - **Done when:** `pytest -q -n 6`, the backend UI suite and the operator story pass; `tests/test_demo_data_scores.py` passes
   unchanged. One commit. Do not merge or push.
 
+## Phase 7.37a — The security master from one Bloomberg feed (equity)
+
+Plan: `docs/plans/phase-7.37a.md`. Branch `phase-7.37a` from `main` `ab18257`. **No model call in mastering**: it is
+deterministic code, like step 13. Migration 0055. Owner ask (Bhupen): "If you implement security master, you have implemented
+the heart." A released Bloomberg security master load becomes a security master: our own internal ID per security, a
+cross-reference of identifiers, an equity table and an issuer table, laid out by Bhupen's sections of
+`fixtures/masters/Bloomberg_SM_Feed.csv` (A -> `security_xref`; B, C, D -> `security_master`; E -> `security_equity`;
+J -> `security_issuer`; F, G, H, I out). Equity only. T1 the demo file `SYN_BBG_Security_Master` v1 and v2 (one column per
+unique in-scope mnemonic, 69) and one seed glossary element per mnemonic; the section map built by code into
+`fixtures/masters/bbg_sections.json`. T2 a versioned, append-only master-source setting per feed (kind `security_master`,
+provider `bloomberg`), one current source per kind and provider (`master_source_exists`). T3 after a master source's load is
+released, in its own transaction afterwards, code masters it: an internal ID per provider identifier (`AMZ000001`...), the
+cross-reference, one version per security per table when a value changed, an event for a security gone from the latest load,
+one `mastering_runs` row per load (`mastered` or `mastering_failed`, the backend team told). T4 Masters -> Security master: a
+list with search and a read-only detail by section with each field's load and history. T5 Part 9 of the local demo script,
+the local zip rebuilt, the new feed's trust scores pinned in a test of their own.
+
+- Out of scope: matching on any other identifier and conflicts (7.37b); a second provider and the gold copy (7.37c);
+  sections F, G, H, I; corporate actions; changing how the other demo feeds load. The seed element `issuer_name` gives its
+  alias `issuer` to the new element `issuer` (owner's decision); the mapping evaluator reads a frozen copy of the 33-element
+  glossary (`fixtures/gold/glossary_v1.json`). Follow-up: a gold set v2 written against the grown glossary.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`),
+  the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
+  commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0055).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
 import ContactsView from "./views/ContactsView";
+import MastersView from "./views/MastersView";
 import DefectsView from "./views/DefectsView";
 import ExceptionManagerView from "./views/ExceptionManagerView";
 import FeedRegistryView from "./views/FeedRegistryView";
@@ -33,6 +34,7 @@ const VIEWS = {
   glossary: "Glossary",
   defects: "Defects",
   contacts: "Contacts",
+  masters: "Security master",
   status: "Status",
   notifications: "Notifications",
   reports: "Reports",
@@ -48,6 +50,7 @@ function viewFromHash(): View {
   if (name.startsWith("reports/")) return "reports"; // one report (phase 7.15)
   if (name.startsWith("glossary/")) return "glossary"; // one element (phase 7.22: an element link)
   if (name.startsWith("defects/")) return "defects"; // one defect (phase 7.25)
+  if (name.startsWith("masters/")) return "masters"; // one security (phase 7.37a)
   if (name === "onboard" || name === "upload") return "onboard";
   return name in VIEWS ? (name as View) : "overview";
 }
@@ -61,8 +64,13 @@ const NAV_OF: Record<View, keyof typeof VIEWS> = {
   overview: "overview", monitoring: "monitoring", exceptions: "exceptions",
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
   glossary: "glossary", defects: "defects", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
-  settings: "settings", contacts: "contacts",
+  settings: "settings", contacts: "contacts", masters: "masters",
 };
+
+function securityFromHash(): string | null {
+  const match = window.location.hash.match(/^#\/masters\/(AMZ\d+)$/);
+  return match ? match[1] : null;
+}
 
 function elementFromHash(): string | null {
   const match = window.location.hash.match(/^#\/glossary\/([A-Za-z0-9_%.-]+)$/);
@@ -99,6 +107,7 @@ function App() {
   const [reportId, setReportId] = useState<string | null>(reportFromHash);
   const [elementKey, setElementKey] = useState<string | null>(elementFromHash);
   const [defectId, setDefectId] = useState<string | null>(defectFromHash);
+  const [securityId, setSecurityId] = useState<string | null>(securityFromHash);
   const [users, setUsers] = useState<User[]>([]);
   const [fourEyes, setFourEyes] = useState(true);
   const [selected, setSelected] = useState<string>("");
@@ -123,6 +132,7 @@ function App() {
       setReportId(reportFromHash());
       setElementKey(elementFromHash());
       setDefectId(defectFromHash());
+      setSecurityId(securityFromHash());
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -264,6 +274,7 @@ function App() {
         )}
         {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} roles={me?.roles ?? []} />}
         {view === "contacts" && <ContactsView devUser={me ? selected : ""} me={me} people={people} />}
+        {view === "masters" && <MastersView devUser={me ? selected : ""} internalId={securityId} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (

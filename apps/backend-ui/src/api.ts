@@ -270,6 +270,24 @@ export type FilePatternAnswer = { outcome: "file_pattern_shown"; feed_id: string
   versions: FilePatternVersionT[]; not_matching: string[] };
 export type FilePatternSavedT = { outcome: "file_pattern_saved"; version: FilePatternVersionT }
   | { outcome: "pattern_unchanged"; current: FilePatternVersionT | null };
+// ---- phase 7.37a: a feed marked as a master source (GET/POST /feeds/{id}/master-source)
+export type MasterSourceVersionT = { id: string; feed_id: string; version: number; created_at: string; decided_by: string;
+  kind: "security_master" | null; provider: "bloomberg" | null };
+export type MasterSourceAnswer = { outcome: "master_source_shown"; feed_id: string; current: MasterSourceVersionT | null;
+  versions: MasterSourceVersionT[] };
+export type MasterSourceSavedT = { outcome: "master_source_saved"; version: MasterSourceVersionT }
+  | { outcome: "master_source_unchanged"; current: MasterSourceVersionT | null };
+// ---- phase 7.37a: the Masters page (GET /masters/securities, /masters/securities/{internal_id}); values as delivered
+export type SecurityListedT = { internal_id: string; provider: string; provider_id: string; name: unknown; ticker: unknown;
+  isin: string | null; security_type: unknown; country: unknown; in_latest_load: boolean };
+export type SecuritiesListedT = { outcome: "securities_listed"; total: number; securities: SecurityListedT[] };
+export type FieldChangeT = { version: number; load_id: string; value: unknown };
+export type FieldShownT = { mnemonic: string; description: string; value: unknown; load_id: string | null;
+  history: FieldChangeT[] };
+export type SectionShownT = { section: string; title: string; table: string; fields: FieldShownT[] };
+export type SecurityShownT = { outcome: "security_shown"; internal_id: string; provider: string; provider_id: string;
+  feed_id: string; feed_code: string; first_load_id: string; in_latest_load: boolean; sections: SectionShownT[];
+  events: { event: string; load_id: string; at: string }[]; loads: { id: string; received_at: string | null }[] };
 export type WaitingOnDependencyT = { outcome: "waiting_on_dependency"; feed_id: string; business_date: string;
   waiting_on: DependencyFeedT[]; since: string | null; message: string };
 export type SlaChecked = { outcome: "sla_checked"; now: string; feeds: number; opened: number; sent: number; closed: number;

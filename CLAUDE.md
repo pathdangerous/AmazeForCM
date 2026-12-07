@@ -19,7 +19,8 @@ The system is three platforms, in the order data moves:
 3. **Every negative outcome is explicit.** Each step returns a typed result: success or one of its named negative outcomes (see the step table). Never return a bare error for an expected case.
 4. **Every AI proposal is logged** with the agent name, provider, model and version, prompt version, input reference, output, and who approved or rejected it.
 5. **Everything Azure sits behind an interface** (see Placeholders). Local implementations run on a Windows laptop with no containers; Azure implementations are switched on by configuration. Business logic never imports an Azure SDK directly.
-6. **Voided on 2026-11-22.** The rule was "synthetic data only". The code now lives only on company-approved servers (the company GitHub repository and Replit), so client files, client names and real vendor data may be used. Secrets still never go in the repository: `.env` locally, Replit Secrets on Replit. Three tests still check that today's fixtures are synthetic (`tests/test_source_catalogue.py`, `tests/test_glossary_seed.py`, `tests/test_demo_seed.py`); change them in the phase that brings in real data.
+6. **Voided on 2026-11-22.** The rule was "synthetic data only". The code now lives only on company-approved servers (the company GitHub repository and Replit), so client files, client names and real vendor data may be used. Secrets still never go in the repository: `.env` locally, Replit Secrets on Replit. Three tests still check that today's fixtures are synthetic (`tests/test_source_catalogue.py`, `tests/test_glossary_seed.py`, `tests/test_demo_seed.py`); change them in the phase that brings in real data. Phase 7.37a brought real Bloomberg field names
+into the seed glossary: `tests/test_glossary_seed.py` now checks only the 33 original elements.
 7. **Configuration is versioned, never edited in place.** A change creates a new version.
 
 **Exception to rules 1/7 (phase 7.9):** a feed may be hard-deleted only through `amaze_delete_feed()`; its deletion is recorded in `feed_deletions`. Nothing else deletes from an append-only table (the guards allow a DELETE only while `amaze.deleting_feed` names the row's own feed). Glossary elements and their proposals are kept. **Phase 7.16 adds one more:** a `feed_profiles` row may be deleted only through `amaze_erase_profiles()`, which keeps the latest profile and every profile a registration, sign-off, glossary run, arrival, code version or report points to, and records the erase in `profile_erasures`.
@@ -207,6 +208,8 @@ Implement these as typed results in `core/steps/`. Names in `snake_case`.
 - **13 Run**: `stage_completed` per stage, `failed_rolled_back`
 - **15 Certify**: `released`, `held_consumers_warned`
 - **20 Create product**: `created`, `data_not_in_domains`
+- **Mastering (phase 7.37a, after step 15)**: `mastered`, `mastering_failed`, `already_mastered`, `not_released`,
+  `not_a_master_source`; the setting's `master_source_exists`; the Masters page's `security_not_found`
 - Requester messages: "Your data is getting onboarded; we will notify you once it is ready.", then "Ready" or "Access restricted".
 
 ## Plugins used in this project, and which one wins
@@ -522,6 +525,32 @@ Order of precedence when they disagree:
   Approve & next of an accepted rejecting summary, or the feed page's sign-off); it discards the onboarding's job. A rejected
   onboarding takes no action: `OnboardingRejected` (409 `onboarding_rejected`) from `_locked()` and `refuse_rejected()`; a new
   onboarding action must go through one of them. Never work around this.
+- Phase 7.37a (`docs/plans/phase-7.37a.md`, migration `0055`): the security master from one Bloomberg feed, equity only.
+  **No model call in mastering**: deterministic code, like step 13. `fixtures/masters/Bloomberg_SM_Feed.csv` is Bhupen's
+  skeleton; `fixtures/masters/bbg_sections.json` is built from it by `core/steps/master_sections.py` (printed by
+  `scripts/make_bbg_sections.py`, never edited by hand): sections A -> `security_xref`, B C D -> `security_master`, E ->
+  `security_equity`, J -> `security_issuer` (F to I out), 69 unique columns (a mnemonic in two sections is one column, written
+  to both tables), and `elements`: the glossary element each column is read by (the mnemonic in lower case, except `ID_ISIN`
+  -> `isin`, `ID_CUSIP` -> `cusip`). The seed glossary has 97 elements (33 + 64 Bloomberg; `issuer_name` gave its alias
+  `issuer` to the new `issuer`: the bond file's ISSUER maps there, rule `issuer_present`); the mapping evaluator reads its own
+  frozen copy, `fixtures/gold/glossary_v1.json` (never change it to fit a score). A feed's master source is a person's
+  setting (`backend_team`; `GET/POST /api/amaze/feeds/{id}/master-source`; feed page Schedule section and the Schedule & SLA
+  step): `feed_master_sources`, versioned and append-only, kind `security_master` and provider `bloomberg` or both NULL, one
+  current source per kind and provider (`master_source_exists`, 409; the guard too, under the advisory lock
+  `amaze_master_sources`). `DailyFetch._run_received()` calls `_master()` **after** the commit that released a load, in its
+  own transaction (`core/steps/mastering.py`, `master_load()`): locks the feed row, then the advisory lock
+  `amaze_security_master`; reads the load's `standard_records` by element; one internal ID per FIGI (`ID_BB_GLOBAL`) from
+  `security_internal_id_seq` (`AMZ` + six digits, asked by the repository); xref rows only for new or changed section A
+  values; one version per security and table only when that table's values changed; `security_events`
+  `not_in_latest_load` / `in_latest_load`, never a delete; one `mastering_runs` row per load (unique). The same FIGI twice is
+  `mastering_failed` (nothing else written, the backend team told, the load stays released); an unexpected error is recorded
+  the same way by `record_mastering_failure()`. Every master row names a released load of its own feed; versions and fields
+  are checked by the guards (0055 holds its own copy of each table's mnemonics). All eight tables are deleted by
+  `amaze_delete_feed()` (new version); the downgrade stops while a row exists. Masters -> Security master
+  (`GET /api/amaze/masters/securities?q=`, `/securities/{internal_id}`, `core/steps/masters_page.py`): read only, every
+  backend role. Matching on other identifiers is 7.37b. The grown glossary changed the D8 file's onboarding (owner's
+  decision): COUNTRY is covered by `country`, SHORTNAME is an alias of `short_name`, TICKER_NAME is left to the steward
+  (`ticker` or `name`; the demo story picks `ticker`). Never work around these checks.
 - From `0028` (phase 7.12, T7, `docs/plans/phase-7.12.md`): a proposal is made by an agent (`origin = 'agent'`, a `proposal_log_id`, no `author`) or by a person (`origin = 'manual'`, an `author`, no `proposal_log_id`). Never write a made-up `proposal_log` row for a manual item: no model was called (rule 4 logs model calls). A person adds only glossary, mapping, transformation and rule items (`add_item()` in `core/steps/onboarding.py`, `POST /api/amaze/onboardings/{id}/items`); a go-live note is an edit of the review summary's `notes`. A manual mapping may name any existing glossary element, and a column may be left out (`excluded`: an approved proposal and no mappings row, so it is not loaded). A manual or edited rule is back-tested by `check_manual_rule()` (the agent's own back-test code) before it is written, with no connection held; a failure is `ManualRuleRefused`, 422. Never work around these checks.
 - A glossary builder run is a `glossary_runs` row (one active run per feed), queued in the same transaction as the registration or the steward's request, and run by the worker in `apps/api/jobs.py` with a lease (`GLOSSARY_RUN_LEASE_SECONDS`); an answer that arrives after its lease was taken again is discarded (logged, not used). No agent input holds the whole glossary: each column or term gets at most 10 candidate elements (`core/steps/candidates.py`); a test enforces this.
 - Step 02 reads the file only through `BlobStore.get()` and runs DuckDB with no database connection held, like a model call: read, end the transaction, profile, lock, check again, write.

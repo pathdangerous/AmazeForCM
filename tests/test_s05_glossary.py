@@ -355,14 +355,20 @@ def test_the_units_seed_is_exactly_what_the_builder_cannot_know():
     assert set(seed) == {"description", "units"} and seed["units"] == UNIT_SEED
 
 
-def test_the_d8_run_proposes_every_one_of_the_thirty_columns(db_session, master, tmp_path, notifier):
+def test_the_d8_run_answers_every_one_of_the_thirty_columns(db_session, master, tmp_path, notifier):
+    """Phase 7.37a (owner's decisions): with the Bloomberg elements in the seed, COUNTRY is covered by `country` (no
+    proposal; it was an alias of country_of_risk), SHORTNAME is an alias of `short_name` (it was a new element), and
+    TICKER_NAME is left to step 06 (it fits both `ticker` and `name`; it was an alias of ticker). 28 results: 27 new
+    elements and one alias."""
     recorded = run(db_session, master, tmp_path, notifier)
-    assert len(recorded.run.results) == 30 and len(recorded.results) == 30
+    assert len(recorded.run.results) == 30
+    assert {c: o for c, o in recorded.run.results.items() if o != "proposed"} == {
+        "COUNTRY": "covered_by_name", "TICKER_NAME": "left_to_step_06", "SHORTNAME": "duplicate_alias"}
     outcomes = {r.column: r.outcome for r in recorded.results}
-    assert {c for c, o in outcomes.items() if o == "duplicate_alias"} == {"TICKER_NAME", "COUNTRY"}
-    assert {o for c, o in outcomes.items() if c not in ("TICKER_NAME", "COUNTRY")} == {"proposed"}
-    by_column = {r.column: r for r in recorded.results}
-    assert by_column["TICKER_NAME"].element_key == "ticker" and by_column["COUNTRY"].element_key == "country_of_risk"
+    assert len(outcomes) == 28 and set(outcomes) == set(recorded.run.results) - {"COUNTRY", "TICKER_NAME"}
+    assert {c for c, o in outcomes.items() if o == "duplicate_alias"} == {"SHORTNAME"}
+    assert {o for c, o in outcomes.items() if c != "SHORTNAME"} == {"proposed"}
+    assert {r.column: r for r in recorded.results}["SHORTNAME"].element_key == "short_name"
     assert len(NotificationRepository(db_session).list_for("dev-glossary-owner")) == 1
 
 
@@ -370,7 +376,8 @@ def test_the_d8_new_elements_have_names_definitions_types_and_the_estimates_doma
                                                                                     notifier):
     run(db_session, master, tmp_path, notifier)
     elements = {}
-    for column in ("SOURCE", "SHORTNAME", "SECTOR", "REGION", "F_PERIOD", "RECORD_DATE", "BEST_EPS", "BEST_SALES",
+    for column in ("SOURCE", "SECTOR", "REGION", "F_PERIOD", "RECORD_DATE", "BEST_EPS", "BEST_SALES",  # 7.37a: SHORTNAME is
+                   # an alias of the Bloomberg element short_name, no longer a new element
                    "BEST_EPS_1_WEEK_PERCENT_CHANGE", "BEST_PX_BPS_RATIO", "BEST_NET_GAAP"):
         [option] = pending(db_session, master, column).payload["options"]
         elements[column] = option["element"]
@@ -382,9 +389,9 @@ def test_the_d8_new_elements_have_names_definitions_types_and_the_estimates_doma
     assert elements["BEST_EPS_1_WEEK_PERCENT_CHANGE"]["name"] == "Best earnings per share estimate, change over 1 week"
     assert elements["BEST_EPS_1_WEEK_PERCENT_CHANGE"]["data_type"] == "decimal"  # the file holds text placeholders
     assert [elements[c]["data_type"] for c in ("RECORD_DATE", "BEST_SALES", "SECTOR")] == ["date", "decimal", "string"]
-    assert [(elements[c]["key"], elements[c]["domain"]) for c in ("SOURCE", "SHORTNAME", "SECTOR", "REGION",
+    assert [(elements[c]["key"], elements[c]["domain"]) for c in ("SOURCE", "SECTOR", "REGION",
                                                                  "F_PERIOD", "RECORD_DATE")] == [
-        ("data_source", "security_master"), ("short_name", "security_master"), ("sector", "security_master"),
+        ("data_source", "security_master"), ("sector", "security_master"),
         ("region", "security_master"), ("fiscal_period", "security_master"), ("record_date", "security_master")]
     assert all(e["definition"].strip() and e["name"].strip() for e in elements.values())
 
@@ -404,7 +411,7 @@ def test_every_d8_proposal_can_be_approved_and_the_seeded_units_are_filled_and_m
     assert all(source == "seed" for k, (u, source) in seeded.items() if k in UNIT_SEED)
     assert all((u, source) == (None, None) for k, (u, source) in seeded.items() if k not in UNIT_SEED)
     assert {k: u for k, u in written.items() if u is not None} == UNIT_SEED  # the element carries the unit
-    assert len(written) == 30  # 28 new elements and the two aliased ones (ticker, country_of_risk)
+    assert len(written) == 28  # 7.37a: 27 new elements and the aliased one (short_name); COUNTRY and TICKER_NAME propose none
 
 
 def test_the_log_keeps_what_the_model_said_and_a_model_unit_is_never_overwritten(db_session, glossary, tmp_path,
@@ -436,7 +443,9 @@ def test_the_log_keeps_what_the_model_said_and_a_model_unit_is_never_overwritten
 
 def test_an_alias_option_has_no_unit_source(db_session, master, tmp_path, notifier):
     run(db_session, master, tmp_path, notifier)
-    assert pending(db_session, master, "TICKER_NAME").payload["unit_source"] is None
+    # 7.37a: SHORTNAME is D8's alias column now (TICKER_NAME is left to step 06)
+    alias = pending(db_session, master, "SHORTNAME").payload
+    assert alias["outcome"] == "duplicate_alias" and alias["unit_source"] is None
 
 
 def test_an_edit_of_the_unit_is_accepted_and_the_approved_element_carries_it(db_session, master, tmp_path, notifier):

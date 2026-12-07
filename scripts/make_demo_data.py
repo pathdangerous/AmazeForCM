@@ -13,11 +13,18 @@ One-time onboarding: Synthetic Bond Reference, sheet SYN_Bond_Reference
   SYN_Bond_Reference_v2.xlsx           corrected re-issue with drift and rule breaches (held)
   SYN_Bond_Reference_v2_breaking.xlsx  CUSIP column missing (breaking_held)
 
+Security master source (phase 7.37a): Synthetic Bloomberg security master, CSV, one column per in-scope mnemonic of
+fixtures/masters/bbg_sections.json (69), equities only. Built after the two datasets above with a random generator of its
+own, so their values are unchanged.
+  SYN_BBG_Security_Master_v1.csv   100 equities, every field filled
+  SYN_BBG_Security_Master_v2.csv   3 market caps, a name and a sector changed; 3 new securities; 2 gone (101 rows)
+
 Run: python make_demo_data.py [output folder]. Deterministic (fixed seed).
 """
 
 from __future__ import annotations
 
+import csv
 import random
 import sys
 from datetime import date, timedelta
@@ -243,7 +250,7 @@ def make_bonds() -> dict:
     for i in (2, 12, 26, 38, 49, 57, 66):                        # 7 rows: lot size not a multiple of 100
         v2[i][lot] = 250
     issuer = BOND_HEADER.index("ISSUER")
-    for i in (7, 19, 33, 71):                                    # 4 rows: issuer name is present
+    for i in (7, 19, 33, 71):                                    # 4 rows: issuer is present (7.37a: was issuer name)
         v2[i][issuer] = None
     coupon = BOND_HEADER.index("COUPON")
     for r in v2:                                                 # COUPON sent as text: still casts
@@ -261,6 +268,168 @@ def make_bonds() -> dict:
     return {"v1_rows": len(v1), "v1_flagged": 1, "v2_rows": len(rows2), "v2_flagged": 7 + 4}
 
 
+# ---------- security master source (phase 7.37a): Bloomberg-shaped equities ----------
+
+N_BBG = 100  # the columns are bbg_security()'s keys, in the section map's order (tests/test_demo_bbg_file.py checks)
+# MIC, currency, country, country name, exchange code, composite code, exchange name, company form
+BBG_MARKETS = [("XNYS", "USD", "US", "United States", "UN", "US", "New York Stock Exchange", "Inc"),
+               ("XNAS", "USD", "US", "United States", "UW", "US", "Nasdaq", "Inc"),
+               ("XLON", "GBP", "GB", "United Kingdom", "LN", "LN", "London Stock Exchange", "Plc"),
+               ("XETR", "EUR", "DE", "Germany", "GY", "GR", "Xetra", "AG"),
+               ("XPAR", "EUR", "FR", "France", "FP", "FP", "Euronext Paris", "SA"),
+               ("XTKS", "JPY", "JP", "Japan", "JT", "JP", "Tokyo Stock Exchange", "KK")]
+# Bloomberg sector, group, subgroup; GICS sector, industry group, industry, sub-industry; BICS levels 1 to 4
+BBG_CLASSES = {
+    "Systems": ("Technology", "Software", "Applications Software", "Information Technology", "Software & Services",
+                "Software", "Application Software", "Technology", "Software & Tech Services", "Software",
+                "Application Software"),
+    "Pharma": ("Consumer, Non-cyclical", "Pharmaceuticals", "Medical-Drugs", "Health Care",
+               "Pharmaceuticals, Biotechnology & Life Sciences", "Pharmaceuticals", "Pharmaceuticals", "Health Care",
+               "Biotech & Pharma", "Pharmaceuticals", "Large Pharma"),
+    "Energy": ("Energy", "Oil&Gas", "Oil Comp-Integrated", "Energy", "Energy", "Oil, Gas & Consumable Fuels",
+               "Integrated Oil & Gas", "Energy", "Oil & Gas", "Oil & Gas Producers", "Integrated Oils"),
+    "Capital": ("Financial", "Banks", "Commer Banks Non-US", "Financials", "Banks", "Banks", "Diversified Banks",
+                "Financials", "Banking", "Banks", "Diversified Banks"),
+    "Holdings": ("Financial", "Diversified Finan Serv", "Finance-Invest Bnkr/Brkr", "Financials", "Financial Services",
+                 "Capital Markets", "Investment Banking & Brokerage", "Financials", "Financial Services",
+                 "Institutional Financial Services", "Investment Banking"),
+    "Logistics": ("Industrial", "Transportation", "Transport-Services", "Industrials", "Transportation",
+                  "Air Freight & Logistics", "Air Freight & Logistics", "Industrials", "Industrial Services",
+                  "Transportation & Logistics", "Logistics Services"),
+    "Industries": ("Industrial", "Miscellaneous Manufactur", "Diversified Manufact Op", "Industrials", "Capital Goods",
+                   "Industrial Conglomerates", "Industrial Conglomerates", "Industrials", "Industrial Products",
+                   "Machinery", "Industrial Machinery"),
+    "Retail": ("Consumer, Cyclical", "Retail", "Retail-Major Dept Store", "Consumer Discretionary",
+               "Consumer Discretionary Distribution & Retail", "Broadline Retail", "Broadline Retail",
+               "Consumer Discretionary", "Retail & Wholesale - Discretionary", "Retail - Discretionary",
+               "Department Stores"),
+    "Utilities": ("Utilities", "Electric", "Electric-Integrated", "Utilities", "Utilities", "Electric Utilities",
+                  "Electric Utilities", "Utilities", "Utilities", "Electric Utilities", "Integrated Electric Utilities"),
+    "Materials": ("Basic Materials", "Chemicals", "Chemicals-Diversified", "Materials", "Materials", "Chemicals",
+                  "Diversified Chemicals", "Materials", "Chemicals", "Chemicals", "Diversified Chemicals"),
+    "Telecom": ("Communications", "Telecommunications", "Telephone-Integrated", "Communication Services",
+                "Telecommunication Services", "Diversified Telecommunication Services",
+                "Integrated Telecommunication Services", "Communications", "Telecommunications", "Telecom Carriers",
+                "Wireless Telecom"),
+    "Foods": ("Consumer, Non-cyclical", "Food", "Food-Misc/Diversified", "Consumer Staples", "Food, Beverage & Tobacco",
+              "Food Products", "Packaged Foods & Meats", "Consumer Staples", "Consumer Staple Products", "Food",
+              "Packaged Food"),
+}
+CLASS_COLUMNS = ["INDUSTRY_SECTOR", "INDUSTRY_GROUP", "INDUSTRY_SUBGROUP", "GICS_SECTOR_NAME",
+                 "GICS_INDUSTRY_GROUP_NAME", "GICS_INDUSTRY_NAME", "GICS_SUB_INDUSTRY_NAME", "BICS_LEVEL_1_SECTOR_NAME",
+                 "BICS_LEVEL_2_INDUSTRY_GROUP_NAME", "BICS_LEVEL_3_INDUSTRY_NAME", "BICS_LEVEL_4_SUB_INDUSTRY_NAME"]
+FIGI_CHARS = "0123456789BCDFGHJKLMNPQRSTVWXYZ"  # digits and consonants
+
+
+def _double_add_double(body: str) -> str:
+    """The check digit of a CUSIP, a CINS and a FIGI: letters are A=10..Z=35, every second value doubled, digits summed."""
+    total = 0
+    for i, c in enumerate(body):
+        v = int(c) if c.isdigit() else ord(c) - 55
+        v *= 2 if i % 2 else 1
+        total += v // 10 + v % 10
+    return str((10 - total % 10) % 10)
+
+
+def figi(n: int) -> str:
+    body = ""
+    for _ in range(8):
+        n, r = divmod(n, len(FIGI_CHARS))
+        body = FIGI_CHARS[r] + body
+    return "BBG" + body + _double_add_double("BBG" + body)
+
+
+def lei_iso(n: int) -> str:
+    """ISO 17442: two check digits over the 18 characters followed by "00". (lei() above leaves out the "00", so its
+    LEIs do not pass; it stays as it is because the bond files must keep their values.)"""
+    base = f"SYN0{n:012d}00"
+    num = int("".join(str(int(c, 36)) for c in base + "00"))
+    return base + f"{98 - num % 97:02d}"
+
+
+def sedol(first: str, n: int) -> str:
+    body = f"{first}{n % 100000:05d}"
+    total = sum((int(c) if c.isdigit() else ord(c) - 55) * w for c, w in zip(body, (1, 3, 1, 7, 3, 9)))
+    return body + str((10 - total % 10) % 10)
+
+
+def bbg_security(i: int, name: tuple[str, str], tickers: set[str], g: random.Random) -> dict:
+    mic, ccy, country, country_name, exch, comp, exch_name, form = BBG_MARKETS[i % len(BBG_MARKETS)]
+    prefix, suffix = name
+    while (tick := "".join(g.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(4))) in tickers:
+        pass
+    tickers.add(tick)
+    cusip_ = f"Y{i:05d}10" + _double_add_double(f"Y{i:05d}10")
+    body = f"US{cusip_}" if country == "US" else f"{country}SB{i:07d}"  # a US ISIN holds the CUSIP
+    isin_ = body + _isin_check(body)
+    cins_ = f"{country[0]}{i:05d}10" + _double_add_double(f"{country[0]}{i:05d}10")
+    long_name = f"{prefix} {suffix} {form}"
+    group = i // 10
+    price = g.uniform(500, 9000) if ccy == "JPY" else g.uniform(10, 400)
+    shares = round(g.uniform(50, 5000), 3)                       # millions
+    cap = round(price * shares, 2)
+    dvd = round(g.uniform(0.2, 6.5), 3)
+    row = {
+        "ID_BB_GLOBAL": figi(i * 104729 + 7777), "ID_BB_UNIQUE": f"EQ{10**15 + i * 13:016d}",
+        "ID_BB_COMPANY": 1000000 + i * 7, "ID_BB_SEC_NUM_DES": tick, "ID_BB_SEC_NUM_SRC": 8 + i % 3,
+        "ID_ISIN": isin_, "ID_CUSIP": cusip_, "ID_SEDOL1": sedol("B", i * 37 + 1000),
+        "ID_SEDOL2": sedol("C", i * 37 + 1000), "ID_COMMON": 100000000 + i * 1013, "ID_WERTPAPIER": f"A{i * 7919 + 12345:05X}"[:6],
+        "ID_CINS": cins_, "ID_BB_PARENT_CO": 2000000 + group, "ID_BB_ULTIMATE_PARENT_CO": 3000000 + group // 3,
+        "ID_LEI": lei_iso(1000 + i), "ID_MIC_PRIM_EXCH": mic,
+        "NAME": f"{prefix} {suffix}".upper(), "LONG_COMP_NAME": long_name,
+        "SHORT_NAME": f"{prefix[:8]} {suffix[:4]}".upper(), "TICKER": tick, "SECURITY_TYP": "Common Stock",
+        "SECURITY_TYP2": "Common Stock", "MARKET_SECTOR_DES": "Equity", "MARKET_SECTOR": 2, "SECURITY_DES": tick,
+        "ISSUER": f"{prefix} {suffix}".upper(), "ISSUER_NAME": long_name, "PARSEKYABLE_DES": f"{tick} {exch} Equity",
+        "FEED_SOURCE": "SYN_BBG", "COUNTRY": country, "COUNTRY_ISO": country, "COUNTRY_FULL_NAME": country_name,
+        "COUNTRY_OF_DOMICILE": country, "COUNTRY_OF_RISK": country, "EXCH_CODE": exch,
+        "PRIMARY_EXCHANGE_NAME": exch_name, "CRNCY": ccy, "QUOTE_CRNCY": ccy, "SETTLE_CRNCY": ccy,
+        "EQY_PRIM_SECURITY_COMP_EXCH": comp,
+        **dict(zip(CLASS_COLUMNS, BBG_CLASSES[suffix])),
+        "EQY_SH_OUT": shares, "EQY_FREE_FLOAT_PCT": round(g.uniform(35, 99.5), 2), "EQY_SH_OUT_REAL": round(shares * 1e6),
+        "EQY_PRIM_SHARES_OUT": shares, "EQY_DVD_YLD_IND": dvd, "EQY_DVD_YLD_12M": round(dvd * g.uniform(0.85, 1.1), 3),
+        "EQY_BETA": round(g.uniform(0.35, 1.85), 3),
+        "EQY_SPLIT_DT": date(2004, 1, 5) + timedelta(days=g.randrange(0, 7300)),
+        "EQY_SPLIT_RATIO": g.choice([1.5, 2.0, 3.0, 4.0]), "VOTING_RIGHTS": 1.0, "PAR_AMT": g.choice([0.001, 0.01, 0.1, 1.0]),
+        "MARKET_CAP": cap, "CUR_MKT_CAP": round(cap * g.uniform(0.98, 1.02), 2),
+        "LEGAL_ENTITY": long_name, "PARENT_COMP_NAME": f"{PREFIX[group]} Group {form}",
+        "ULT_PARENT_COMP_NAME": f"{PREFIX[group // 3]} Group {form}", "CNTRY_OF_INCORPORATION": country,
+        "CNTRY_OF_RISK": country,
+    }
+    return row
+
+
+def write_csv(path: Path, rows: list[dict]) -> None:
+    columns = list(rows[0])
+    with path.open("w", encoding="utf-8", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(columns)
+        for r in rows:
+            out.writerow([r[c].isoformat() if isinstance(r[c], date) else r[c] for c in columns])
+
+
+def make_bbg() -> dict:
+    g = random.Random(20261207)                                 # its own: the files above keep their values
+    names = [(p, s) for s in SUFFIX for p in PREFIX]
+    g.shuffle(names)
+    tickers: set[str] = set()
+    every = [bbg_security(i, names[i], tickers, g) for i in range(N_BBG + 3)]
+    v1 = every[:N_BBG]
+    write_csv(OUT / "SYN_BBG_Security_Master_v1.csv", v1)
+
+    v2 = [dict(r) for i, r in enumerate(v1) if i not in (5, 95)]  # 2 gone
+    by_figi = {r["ID_BB_GLOBAL"]: r for r in v2}
+    for i in (10, 40, 70):                                       # 3 market caps move
+        r = by_figi[v1[i]["ID_BB_GLOBAL"]]
+        r["MARKET_CAP"], r["CUR_MKT_CAP"] = round(r["MARKET_CAP"] * 1.08, 2), round(r["CUR_MKT_CAP"] * 1.08, 2)
+    by_figi[v1[25]["ID_BB_GLOBAL"]]["NAME"] += " GROUP"         # a name
+    moved = by_figi[v1[55]["ID_BB_GLOBAL"]]                     # a sector (Bloomberg's and GICS's)
+    other = next(c for c in BBG_CLASSES.values() if c[0] != moved["INDUSTRY_SECTOR"] and c[3] != moved["GICS_SECTOR_NAME"])
+    moved["INDUSTRY_SECTOR"], moved["GICS_SECTOR_NAME"] = other[0], other[3]
+    v2 += every[N_BBG:]                                          # 3 new
+    write_csv(OUT / "SYN_BBG_Security_Master_v2.csv", v2)
+    return {"v1_rows": len(v1), "v2_rows": len(v2)}
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for name, s in (("prices", make_prices()), ("bonds", make_bonds())):
@@ -268,3 +437,5 @@ if __name__ == "__main__":
         t2 = 100 * (s["v2_rows"] - s["v2_flagged"]) / s["v2_rows"]
         print(f"{name}: v1 {s['v1_rows']} rows, {s['v1_flagged']} flagged, trust {t1:.1f}; "
               f"v2 {s['v2_rows']} rows, {s['v2_flagged']} flagged, trust {t2:.1f}")
+    s = make_bbg()  # its trust scores are measured, not stated: tests/test_demo_bbg_scores.py
+    print(f"bbg security master: v1 {s['v1_rows']} rows; v2 {s['v2_rows']} rows")

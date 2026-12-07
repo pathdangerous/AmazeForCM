@@ -3,7 +3,7 @@
 // act) and still reachable by its address. A user who is not a persona keeps the full menu, as before.
 
 export type NavName = "overview" | "monitoring" | "exceptions" | "onboardings" | "feeds" | "glossary" | "defects" | "status"
-  | "notifications" | "reports" | "audit" | "settings" | "contacts";
+  | "notifications" | "reports" | "audit" | "settings" | "contacts" | "masters";
 export type NavGroup = { label: string; items: NavName[] };
 
 // The full menu: every page, in its groups (a user without a persona sees this one).
@@ -12,7 +12,7 @@ export const FULL_MENU: NavGroup[] = [
   { label: "Onboard", items: ["onboardings", "feeds"] },
   { label: "Govern", items: ["glossary", "defects", "contacts"] }, // contacts: phase 7.31b
   { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
-  { label: "Masters", items: [] },
+  { label: "Masters", items: ["masters"] }, // phase 7.37a: the security master
   { label: "Insights", items: ["reports", "audit"] },
 ];
 

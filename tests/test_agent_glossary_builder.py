@@ -125,7 +125,9 @@ def d8_input(feed_id, tmp_path):
     return builder_input(feed_id, *[column(c.name, c.type) for c in profile_csv(csv).columns])
 
 
-def test_the_d8_run_gives_every_one_of_the_thirty_columns_a_proposal(db_session, tmp_path):
+def test_the_d8_run_gives_every_column_a_proposal_but_the_two_a_glossary_element_answers(db_session, tmp_path):
+    """Phase 7.37a (owner's decisions): COUNTRY is covered by the Bloomberg element `country` and TICKER_NAME fits both
+    `ticker` and `name` (left to step 06): no proposal for either. SHORTNAME is an alias of `short_name`."""
     from core.repositories.feeds import FeedRepository
 
     feed = FeedRepository(db_session).create_candidate(code="syn_security_master", name="Security master")
@@ -135,15 +137,15 @@ def test_the_d8_run_gives_every_one_of_the_thirty_columns_a_proposal(db_session,
     end_read(db_session)
     run = agent.run(db_session, agent_input)
     payloads = {p.payload["source_field"]: p.payload for p in run.proposals}
-    assert list(payloads) == [c.name for c in agent_input.columns]  # all thirty, in file order
+    assert list(payloads) == [c.name for c in agent_input.columns if c.name not in ("TICKER_NAME", "COUNTRY")]  # file order
     aliases = {c: (p["options"][0]["key"], p["options"][0]["alias"]) for c, p in payloads.items()
                if p["outcome"] == "duplicate_alias"}
-    assert aliases == {"TICKER_NAME": ("ticker", "ticker_name"), "COUNTRY": ("country_of_risk", "country")}
+    assert aliases == {"SHORTNAME": ("short_name", "shortname")}
     new = {c: p["options"][0]["element"] for c, p in payloads.items() if p["outcome"] == "proposed"}
-    assert len(new) == 28
+    assert len(new) == 27
     assert {e["domain"] for c, e in new.items() if c.startswith("BEST_")} == {"estimates"}
     assert len([c for c in new if c.startswith("BEST_")]) == 22
-    assert len({e["key"] for e in new.values()}) == len({e["name"] for e in new.values()}) == 28
+    assert len({e["key"] for e in new.values()}) == len({e["name"] for e in new.values()}) == 27
     assert all(e["name"].strip() and e["definition"].strip() and e["unit"] is None for e in new.values())  # no unit guessed
     assert {e["data_type"] for c, e in new.items() if c.startswith("BEST_")} == {"decimal"}
     assert new["RECORD_DATE"]["data_type"] == "date" and new["SECTOR"]["data_type"] == "string"

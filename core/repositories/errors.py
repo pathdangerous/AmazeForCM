@@ -101,6 +101,19 @@ class ScheduleNotSet(RepositoryError):
     outcome = "schedule_not_set"
 
 
+class MasterSourceExists(RepositoryError):
+    """Phase 7.37a, typed outcome master_source_exists: another feed is the current source of this kind and provider (the
+    message names it; the database refuses too). The API answers 409."""
+
+    outcome = "master_source_exists"
+
+
+class SecurityNotFound(RepositoryError):
+    """Phase 7.37a, typed outcome security_not_found: no security has this internal ID. The API answers 404."""
+
+    outcome = "security_not_found"
+
+
 class HasDependents(RepositoryError):
     """Phase 7.32a, typed outcome has_dependents: another feed's current dependencies name this feed, so it is not deleted
     (the message names them; amaze_delete_feed() refuses too). The API answers 409."""

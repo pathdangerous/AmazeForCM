@@ -50,6 +50,7 @@ from core.steps.s12_arrival import (
     record_late_alert,
 )
 from core.steps.deliveries import record_missing_alerts
+from core.steps.mastering import master_load, record_mastering_failure
 from core.steps.s20_create_product import FinishContext, finish_scheduled_load
 from core.steps.s05_glossary import builder_input, claim_run, fail_run, record_run
 from ports.config import Settings
@@ -349,7 +350,33 @@ class DailyFetch:
             except Exception:
                 session.rollback()
                 raise
+        if finished.run.load.status == "released":  # phase 7.37a: after the release is committed, never inside it
+            self._master(finished.run.load.id)
         return finished.run.load.status
+
+    def _master(self, load_id: UUID) -> None:
+        """Phase 7.37a: master a released load of the master source in a transaction of its own (a feed that is not one is
+        answered not_a_master_source, nothing written). Whatever goes wrong is recorded as mastering_failed and the backend
+        team is told; the load stays released."""
+        with self.session_factory() as session:
+            notifier = get_notifier(self.settings, session=session) if self.settings else InAppNotifier(session)
+            try:
+                master_load(session, load_id=load_id, notifier=notifier, backend_team=self.backend_team())
+                session.commit()
+                return
+            except Exception as exc:
+                session.rollback()
+                log.exception("mastering load %s failed", load_id)
+                error = f"{type(exc).__name__}: {exc}"
+        with self.session_factory() as session:
+            notifier = get_notifier(self.settings, session=session) if self.settings else InAppNotifier(session)
+            try:
+                record_mastering_failure(session, load_id=load_id, error=error, notifier=notifier,
+                                         backend_team=self.backend_team())
+                session.commit()
+            except Exception:
+                session.rollback()
+                log.exception("recording the mastering failure of load %s failed; the load stays released", load_id)
 
     def _check_arrival(self, load_id: UUID):
         """Step 12 on a received scheduled load: its own two transactions around the file work. An additive change

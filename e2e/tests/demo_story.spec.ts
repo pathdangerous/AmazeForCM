@@ -27,6 +27,13 @@ const hooks: StepHooks = {
   "step-mapping": async (page) => {
     await expect(page.getByText(/with no glossary match go(es)? to Glossary requests\./)).toBeVisible();
     await expect(page.getByTestId("cannot-map")).toHaveCount(0);
+    // 7.37a (owner's decision): TICKER_NAME fits both ticker and the Bloomberg element name, so the steward chooses; the
+    // story picks ticker, which the rule added by hand at Rules checks (the walk would take the first option, name)
+    const choice = page.getByLabel("Choice for TICKER_NAME");
+    const card = page.locator('[data-testid^="item-"]').filter({ has: choice });
+    await choice.selectOption({ label: "ticker" });
+    await card.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(card.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0, { timeout: 60_000 });
   },
   // the Glossary requests step: columns no element fits are listed in words, and Approve & next waits until each has a
   // choice. The walk ignores one and requests the rest (operator_flow.ts), so the later drift and exceptions have their

@@ -66,6 +66,27 @@ def test_the_hard_cases_are_in():
     assert (by_case[31].hint, by_case[31].outcome) == ("lot_size", "no_element_back_to_05")
 
 
+GLOSSARY_V1 = ROOT / "fixtures/gold/glossary_v1.json"
+# Phase 7.37a: the 33-element seed glossary as it was when the gold set was written (sha256 of the seed file on main
+# ab18257, sort_keys). The gold set is only valid against it; the live seed glossary has grown.
+GLOSSARY_V1_FROZEN = "9f6d0c1c0d97747867eaaf9b3e813ad34c82760726c9cc241f17226a0fb1475a"
+
+
+def test_the_gold_sets_own_glossary_is_frozen_at_the_33_elements_it_was_written_for():
+    raw = json.loads(GLOSSARY_V1.read_text(encoding="utf-8"))
+    digest = hashlib.sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    assert digest == GLOSSARY_V1_FROZEN and len(raw["elements"]) == 33
+
+
+def test_the_evaluator_reads_the_gold_sets_own_glossary_not_the_live_seed():
+    from agents.evaluate_mappings import gold_glossary
+
+    keys = [e.key for e in gold_glossary()]
+    assert keys == [e["key"] for e in json.loads(GLOSSARY_V1.read_text(encoding="utf-8"))["elements"]]
+    issuer = next(e for e in gold_glossary() if e.key == "issuer_name")
+    assert "issuer" in issuer.aliases  # case 27 ("alias only") was written for this
+
+
 def test_the_file_holds_no_values():
     text = GOLD_FILE.read_text(encoding="utf-8").lower()
     assert '"values"' not in text and '"sample' not in text and '"rows"' not in text

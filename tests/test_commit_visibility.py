@@ -1044,6 +1044,23 @@ async def test_saving_a_file_pattern_commits_the_version(own_schema):
         (1, "BBG_{yyyy}{MM}{dd}.csv", "dev-backend-team")]
 
 
+@pytest.mark.anyio
+async def test_marking_a_master_source_commits_the_version(own_schema):
+    """Phase 7.37a: POST /feeds/{id}/master-source commits the new version."""
+    from core.repositories.feeds import FeedRepository
+
+    with get_sessionmaker(own_schema)() as session:
+        feed = FeedRepository(session).create_candidate(code="syn_commit_master", name="Commit master")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/feeds/{feed.id}/master-source",
+                                  json={"kind": "security_master", "provider": "bloomberg"},
+                                  headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, kind, provider, decided_by FROM feed_master_sources") == [
+        (1, "security_master", "bloomberg", "dev-backend-team")]
+
+
 CONTACT = {"name": "Pat Provider", "email": "pat@vendor.example", "organisation": "Synthetic Vendor", "side": "sender"}
 
 

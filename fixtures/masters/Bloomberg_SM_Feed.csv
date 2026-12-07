@@ -1,0 +1,145 @@
+section,section_title,order,mnemonic,description
+A,Security identification fields,1,ID_BB_GLOBAL,Bloomberg Global Identifier (FIGI)
+A,Security identification fields,2,ID_BB_UNIQUE,Bloomberg unique security identifier
+A,Security identification fields,3,ID_BB_COMPANY,Bloomberg company identifier
+A,Security identification fields,4,ID_BB_SEC_NUM_DES,Bloomberg security number description / symbol
+A,Security identification fields,5,ID_BB_SEC_NUM_SRC,Bloomberg security identifier by source
+A,Security identification fields,6,ID_ISIN,International Securities Identification Number
+A,Security identification fields,7,ID_CUSIP,Committee on Uniform Securities Identification Procedures identifier
+A,Security identification fields,8,ID_SEDOL1,Stock Exchange Daily Official List identifier
+A,Security identification fields,9,ID_SEDOL2,Secondary SEDOL identifier
+A,Security identification fields,10,ID_COMMON,Bloomberg common identifier
+A,Security identification fields,11,ID_WERTPAPIER,German securities identification number
+A,Security identification fields,12,ID_CINS,CUSIP International Numbering System identifier
+A,Security identification fields,13,ID_BB_PARENT_CO,Bloomberg parent company identifier
+A,Security identification fields,14,ID_BB_ULTIMATE_PARENT_CO,Bloomberg ultimate parent company identifier
+A,Security identification fields,15,ID_LEI,Legal Entity Identifier
+A,Security identification fields,16,ID_MIC_PRIM_EXCH,Primary exchange Market Identifier Code
+B,Security name and descriptive fields,1,NAME,Short security name
+B,Security name and descriptive fields,2,LONG_COMP_NAME,Full company or security name
+B,Security name and descriptive fields,3,SHORT_NAME,Short security description
+B,Security name and descriptive fields,4,TICKER,Trading ticker symbol
+B,Security name and descriptive fields,5,SECURITY_TYP,Bloomberg security type
+B,Security name and descriptive fields,6,SECURITY_TYP2,Secondary security type classification
+B,Security name and descriptive fields,7,MARKET_SECTOR_DES,Bloomberg market sector description
+B,Security name and descriptive fields,8,MARKET_SECTOR,Bloomberg market sector
+B,Security name and descriptive fields,9,SECURITY_DES,Security description
+B,Security name and descriptive fields,10,ISSUER,Issuer name
+B,Security name and descriptive fields,11,ISSUER_NAME,Full issuer name
+B,Security name and descriptive fields,12,ID_BB_COMPANY,Issuer/company Bloomberg identifier
+B,Security name and descriptive fields,13,PARSEKYABLE_DES,Bloomberg security identifier string
+B,Security name and descriptive fields,14,FEED_SOURCE,Data or pricing source identifier
+C,Geographic and exchange fields,1,COUNTRY,Country of the security
+C,Geographic and exchange fields,2,COUNTRY_ISO,ISO country code
+C,Geographic and exchange fields,3,COUNTRY_FULL_NAME,Full country name
+C,Geographic and exchange fields,4,COUNTRY_OF_DOMICILE,Country of issuer domicile
+C,Geographic and exchange fields,5,COUNTRY_OF_RISK,Country associated with issuer risk
+C,Geographic and exchange fields,6,EXCH_CODE,Exchange code
+C,Geographic and exchange fields,7,ID_MIC_PRIM_EXCH,Primary exchange MIC
+C,Geographic and exchange fields,8,PRIMARY_EXCHANGE_NAME,Primary exchange name
+C,Geographic and exchange fields,9,CRNCY,Security currency
+C,Geographic and exchange fields,10,QUOTE_CRNCY,Quotation currency
+C,Geographic and exchange fields,11,SETTLE_CRNCY,Settlement currency
+C,Geographic and exchange fields,12,EQY_PRIM_SECURITY_COMP_EXCH,Primary equity security exchange
+D,Industry and classification fields,1,INDUSTRY_SECTOR,Industry sector classification
+D,Industry and classification fields,2,INDUSTRY_GROUP,Industry group classification
+D,Industry and classification fields,3,INDUSTRY_SUBGROUP,Industry subgroup classification
+D,Industry and classification fields,4,GICS_SECTOR_NAME,GICS sector name
+D,Industry and classification fields,5,GICS_INDUSTRY_GROUP_NAME,GICS industry group name
+D,Industry and classification fields,6,GICS_INDUSTRY_NAME,GICS industry name
+D,Industry and classification fields,7,GICS_SUB_INDUSTRY_NAME,GICS sub-industry name
+D,Industry and classification fields,8,BICS_LEVEL_1_SECTOR_NAME,Bloomberg Industry Classification System level 1
+D,Industry and classification fields,9,BICS_LEVEL_2_INDUSTRY_GROUP_NAME,BICS level 2 industry group
+D,Industry and classification fields,10,BICS_LEVEL_3_INDUSTRY_NAME,BICS level 3 industry
+D,Industry and classification fields,11,BICS_LEVEL_4_SUB_INDUSTRY_NAME,BICS level 4 sub-industry
+E,Equity-specific fields,1,EQY_SH_OUT,Total shares outstanding
+E,Equity-specific fields,2,EQY_FREE_FLOAT_PCT,Percentage of shares available for public trading
+E,Equity-specific fields,3,EQY_SH_OUT_REAL,Real shares outstanding
+E,Equity-specific fields,4,EQY_PRIM_SHARES_OUT,Primary shares outstanding
+E,Equity-specific fields,5,EQY_DVD_YLD_IND,Indicated dividend yield
+E,Equity-specific fields,6,EQY_DVD_YLD_12M,Trailing 12-month dividend yield
+E,Equity-specific fields,7,EQY_BETA,Equity beta
+E,Equity-specific fields,8,EQY_SPLIT_DT,Stock split date
+E,Equity-specific fields,9,EQY_SPLIT_RATIO,Stock split ratio
+E,Equity-specific fields,10,EQY_PRIM_SECURITY_COMP_EXCH,Primary security exchange
+E,Equity-specific fields,11,VOTING_RIGHTS,Voting rights associated with security
+E,Equity-specific fields,12,PAR_AMT,Par or nominal value
+E,Equity-specific fields,13,MARKET_CAP,Market capitalization
+E,Equity-specific fields,14,CUR_MKT_CAP,Current market capitalization
+F,Fixed-income fields,1,CPN,Coupon rate
+F,Fixed-income fields,2,CPN_FREQ,Coupon payment frequency
+F,Fixed-income fields,3,CPN_TYP,Coupon type
+F,Fixed-income fields,4,MATURITY,Bond maturity date
+F,Fixed-income fields,5,ISSUE_DT,Original issue date
+F,Fixed-income fields,6,FIRST_CPN_DT,First coupon payment date
+F,Fixed-income fields,7,LAST_CPN_DT,Last coupon payment date
+F,Fixed-income fields,8,DAY_CNT_DES,Day-count convention
+F,Fixed-income fields,9,AMT_ISSUED,Original amount issued
+F,Fixed-income fields,10,AMT_OUTSTANDING,Current outstanding amount
+F,Fixed-income fields,11,PAR_AMT,Face or nominal value
+F,Fixed-income fields,12,CALLABLE,Indicates whether the bond is callable
+F,Fixed-income fields,13,PUTABLE,Indicates whether the bond is putable
+F,Fixed-income fields,14,CONVERTIBLE,Indicates whether the bond is convertible
+F,Fixed-income fields,15,SINKABLE,Indicates whether the bond has sinking-fund provisions
+F,Fixed-income fields,16,COLLAT_TYP,Collateral type
+F,Fixed-income fields,17,REDEMP_VAL,Redemption value
+F,Fixed-income fields,18,ISSUE_PX,Original issue price
+F,Fixed-income fields,19,FIXED_FLOAT,Fixed or floating rate classification
+F,Fixed-income fields,20,RESET_FREQ,Floating-rate reset frequency
+F,Fixed-income fields,21,FLOATER,Floating-rate security indicator
+F,Fixed-income fields,22,BASE_CPI,Base consumer price index for inflation-linked securities
+F,Fixed-income fields,23,ACCRUED_INT,Accrued interest
+F,Fixed-income fields,24,YLD_CNV_MID,Mid-market yield to convention
+F,Fixed-income fields,25,RTG_MOODY,Moody's credit rating
+F,Fixed-income fields,26,RTG_SP,S&P credit rating
+F,Fixed-income fields,27,RTG_FITCH,Fitch credit rating
+G,Derivatives – futures and options,1,OPT_PUT_CALL,Option put/call indicator
+G,Derivatives – futures and options,2,OPT_STRIKE_PX,Option strike price
+G,Derivatives – futures and options,3,OPT_EXPIRE_DT,Option expiration date
+G,Derivatives – futures and options,4,OPT_UNDL_TICKER,Underlying security ticker
+G,Derivatives – futures and options,5,OPT_UNDL_ID,Underlying security identifier
+G,Derivatives – futures and options,6,OPT_CONT_SIZE,Option contract size
+G,Derivatives – futures and options,7,FUT_CONT_SIZE,Futures contract size
+G,Derivatives – futures and options,8,FUT_FIRST_DELIV_DT,First delivery date
+G,Derivatives – futures and options,9,FUT_LAST_TRADE_DT,Last trading date
+G,Derivatives – futures and options,10,FUT_NOTICE_FIRST,First notice date
+G,Derivatives – futures and options,11,FUT_NOTICE_LAST,Last notice date
+G,Derivatives – futures and options,12,FUT_MONTH_YR,Futures contract month and year
+G,Derivatives – futures and options,13,FUT_ROOT_TICKER,Root futures ticker
+G,Derivatives – futures and options,14,FUT_CUR_GEN_TICKER,Current generic futures ticker
+H,Mutual funds and ETFs,1,FUND_TYP,Fund type classification
+H,Mutual funds and ETFs,2,FUND_MGR,Fund manager name
+H,Mutual funds and ETFs,3,FUND_ASSET_CLASS,Fund asset class
+H,Mutual funds and ETFs,4,FUND_NET_ASSETS,Total net assets of fund
+H,Mutual funds and ETFs,5,FUND_TOTAL_ASSETS,Total fund assets
+H,Mutual funds and ETFs,6,FUND_INCEPT_DT,Fund inception date
+H,Mutual funds and ETFs,7,FUND_DOMICILE,Fund country of domicile
+H,Mutual funds and ETFs,8,FUND_LEGAL_NAME,Legal name of the fund
+H,Mutual funds and ETFs,9,FUND_FAMILY,Fund family name
+H,Mutual funds and ETFs,10,FUND_STRATEGY,Investment strategy classification
+H,Mutual funds and ETFs,11,FUND_BENCHMARK,Fund benchmark
+H,Mutual funds and ETFs,12,FUND_BASE_CRNCY,Fund base currency
+I,Corporate actions and lifecycle fields,1,DVD_EX_DT,Dividend ex-date
+I,Corporate actions and lifecycle fields,2,DVD_PAY_DT,Dividend payment date
+I,Corporate actions and lifecycle fields,3,DVD_RECORD_DT,Dividend record date
+I,Corporate actions and lifecycle fields,4,DVD_DECLARED_DT,Dividend declaration date
+I,Corporate actions and lifecycle fields,5,DVD_SH_LAST,Last dividend per share
+I,Corporate actions and lifecycle fields,6,DVD_CRNCY,Dividend currency
+I,Corporate actions and lifecycle fields,7,EQY_SPLIT_DT,Equity split date
+I,Corporate actions and lifecycle fields,8,EQY_SPLIT_RATIO,Equity split ratio
+I,Corporate actions and lifecycle fields,9,DELISTING_DATE,Security delisting date
+I,Corporate actions and lifecycle fields,10,MATURITY,Contractual maturity date
+I,Corporate actions and lifecycle fields,11,FIRST_TRADE_DT,First trading date
+I,Corporate actions and lifecycle fields,12,SECURITY_STATUS,Security lifecycle or trading status
+I,Corporate actions and lifecycle fields,13,ACTIVE,Active security indicator
+I,Corporate actions and lifecycle fields,14,INACTIVE_FLAG,Inactive security indicator
+J,Additional issuer and company reference fields,1,ID_BB_ULTIMATE_PARENT_CO,Ultimate parent company identifier
+J,Additional issuer and company reference fields,2,ID_LEI,Legal Entity Identifier
+J,Additional issuer and company reference fields,3,LEGAL_ENTITY,Legal entity name
+J,Additional issuer and company reference fields,4,PARENT_COMP_NAME,Parent company name
+J,Additional issuer and company reference fields,5,ULT_PARENT_COMP_NAME,Ultimate parent company name
+J,Additional issuer and company reference fields,6,CNTRY_OF_INCORPORATION,Country of incorporation
+J,Additional issuer and company reference fields,7,CNTRY_OF_RISK,Country of risk
+J,Additional issuer and company reference fields,8,INDUSTRY_SECTOR,Issuer industry sector
+J,Additional issuer and company reference fields,9,INDUSTRY_GROUP,Issuer industry group
+J,Additional issuer and company reference fields,10,INDUSTRY_SUBGROUP,Issuer industry subgroup

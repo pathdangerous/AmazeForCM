@@ -134,8 +134,11 @@ export async function walk(page: Page, shot: Shot = none, hooks: StepHooks = {})
       await page.getByLabel("Open to every user").check(); // the owner chooses visibility at go-live
     } else {
       // one proposal is edited on the first step that offers an Edit button
-      if (!edited && (await page.getByRole("button", { name: "Edit", exact: true }).count()) > 0) {
-        await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+      // 7.37a: visible ones only, and one that goes away is no edit. D8's SHORTNAME now maps to the Bloomberg short_name at
+      // 0.95 (a pre-accepted card that keeps its Edit); while the next step loads, that card is still in the page for a
+      // moment, and a click on it would wait for a button that is gone
+      const edit = page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true });
+      if (!edited && (await edit.count()) > 0 && await edit.first().click({ timeout: 5_000 }).then(() => true, () => false)) {
         const text = page.getByLabel("Definition").or(page.getByLabel("Description")).first();
         if (await text.isVisible()) {
           await text.fill(`${await text.inputValue()} (checked by the operator)`);

@@ -159,6 +159,11 @@ CONFLICTS = CONFLICTS + (ScheduleNotSet,)
 from core.repositories.errors import OnboardingRejected  # noqa: E402
 
 CONFLICTS = CONFLICTS + (OnboardingRejected,)
+# phase 7.37a: another feed is the current master source of this kind and provider (typed master_source_exists)
+from core.repositories.errors import MasterSourceExists, SecurityNotFound  # noqa: E402
+
+CONFLICTS = CONFLICTS + (MasterSourceExists,)
+NOT_FOUND = NOT_FOUND + (SecurityNotFound,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:
