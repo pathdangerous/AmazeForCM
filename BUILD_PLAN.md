@@ -543,6 +543,23 @@ it. T4 on go-live each stakeholder gets the completion summary, once per go-live
   story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
   `alembic upgrade head` on dev and on Replit (migration 0053).
 
+## Phase 7.36 — The configured feed as code plus a scheduling file (Azure Data Factory)
+
+Plan: `docs/plans/phase-7.36.md`. Branch `phase-7.36` from `main` `9293ed6`. **No model call. No migration.** Owner ask
+(Bhupen): the configured feed becomes code plus a scheduling file an enterprise scheduler runs (Azure Data Factory, as in
+MacroIQ), so the platform does not depend on our scheduler or on the LLM; completion of the job triggers a report. T1 the
+generated code also holds `jobs/<feed_code>.job.json` (schedule, load dependencies, SLA ladders by side with recipients by id,
+file-name pattern, the program, the completion step), built by code, byte-identical for the same input. T2 from it,
+`adf/<feed_code>/pipeline.json` (check dependencies, the Spark program on Databricks, report completion) and
+`adf/<feed_code>/trigger.json` (a ScheduleTrigger; none for a one-time feed); an unknown time zone is `adf_timezone_unknown`
+and nothing is exported. T3 the Code view lists them; the README says what to set in ADF; the code hash changes for every
+feed (a passed pipeline run must be repeated before the next go-live).
+
+- Out of scope: deploying to ADF; Amaze's endpoints the pipeline calls (readiness and "Report completion": 7.36b); other
+  schedulers; changing our runtime scheduler.
+- **Done when:** `pytest -q -n 6`, the backend UI suite and the operator story pass; `tests/test_demo_data_scores.py` passes
+  unchanged. One commit. Do not merge or push.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

@@ -16,7 +16,12 @@ from core.domain.code_version import CodeVersion
 from core.domain.load import Load
 from core.engine.codegen import GeneratedCode, generate_code
 from core.engine.run import LoadPlan, configuration_of, references_of
+from core.engine.scheduling import JobSettings
 from core.repositories.code_versions import CodeVersionRepository
+from core.repositories.dependencies import DependencyRepository
+from core.repositories.file_patterns import FilePatternRepository
+from core.repositories.schedules import FeedScheduleRepository
+from core.repositories.sla import SlaRepository
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.loads import LoadRepository
@@ -27,7 +32,16 @@ def code_for_feed(session: Session, feed_id: UUID) -> GeneratedCode:
     feed = FeedRepository(session).get(feed_id)
     profile = FeedProfileRepository(session).latest(feed_id)
     return generate_code(feed_code=feed.code, feed_name=feed.name, configuration=configuration_of(session, feed_id),
-                         header=[c.name for c in profile.columns] if profile else [])
+                         header=[c.name for c in profile.columns] if profile else [], job=job_settings(session, feed_id))
+
+
+def job_settings(session: Session, feed_id: UUID) -> JobSettings:
+    """7.36: the settings in force that the job definition holds (schedule, dependencies, SLA, file-name pattern)."""
+    deps = DependencyRepository(session).current(feed_id)
+    pattern = FilePatternRepository(session).current(feed_id)
+    return JobSettings(schedule=FeedScheduleRepository(session).current(feed_id),
+                       dependencies=[d.code for d in deps.depends_on] if deps else [],
+                       sla=SlaRepository(session).current(feed_id), file_pattern=pattern.pattern if pattern else None)
 
 
 def engine_plan_for(session: Session, feed_id: UUID, load: Load) -> LoadPlan:

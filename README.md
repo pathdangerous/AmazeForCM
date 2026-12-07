@@ -265,6 +265,37 @@ $env:SHOTS_SET="final"; npx playwright test -c playwright.workspace.config.ts  #
 
 The path is written once in `e2e/operator_flow.ts`; the story and the shots both use it.
 
+### Scheduling (Azure Data Factory) (phase 7.36)
+
+Each feed's generated code (the Code view; a go-live stores it as a code version) holds, beside the program, a job
+definition and its Azure Data Factory export. They are built by code from the feed's settings; no model is called. Nothing is
+deployed from here: import the files into ADF yourself.
+
+| File | What it does |
+|---|---|
+| `jobs/<feed_code>.job.json` | Our own job definition, the source of truth: the schedule (kind, frequency, weekday or day of month, expected time, wait period, time zone; a one-time feed has no recurrence), the load dependencies, the SLA ladders by side (recipients by user id and contact id, never an email), the file-name pattern, the program to run and the completion step (`report`). |
+| `adf/<feed_code>/pipeline.json` | Pipeline `amaze_<feed_code>`: `Check dependencies` (asks Amaze), `Dependencies ready` (otherwise the run fails with Amaze's message, error code `waiting_on_dependency`), `Run feed program` (`pipeline/<feed_code>_spark.py` on Databricks, given the file to load), `Report completion` (posts the program's outcome to Amaze, on success and on failure). |
+| `adf/<feed_code>/trigger.json` | Trigger `amaze_<feed_code>_schedule`, a ScheduleTrigger at the expected time: Day; Week (business days Monday to Friday, or the weekday); Month (the day, or -1 for the last day). None for a one-time feed or a feed with no schedule. |
+
+A schedule in a time zone missing from the table in `core/engine/scheduling.py` is not exported (`adf_timezone_unknown`):
+the feed's README says so, and only the job definition is written.
+
+To set in ADF:
+
+1. A Databricks linked service named `AmazeDatabricks` (workspace URL, authentication, and the cluster: an existing
+   interactive cluster or a new job cluster with PySpark).
+2. Upload each `pipeline/<feed_code>_spark.py` to `dbfs:/amaze/pipeline/`.
+3. The pipeline parameter `amazeBaseUrl`: the Amaze API's base URL (set its default value, or pass it from the trigger).
+4. Import the pipeline, then the trigger, and start the trigger.
+
+Not built yet (phase 7.36b): the two Amaze endpoints the pipeline calls,
+`GET /api/amaze/scheduler/feeds/{feedCode}/dependencies` (answer `outcome`, `message`, `input_path`) and
+`POST /api/amaze/scheduler/runs`, and how ADF authenticates to them. When the program fails and the report succeeds, ADF
+shows the run as succeeded; Amaze learns the real outcome from the report.
+
+The code hash includes these files, so a change to the schedule, the dependencies, the SLA or the file pattern is a new code
+version: a feed whose pipeline run passed must run the pipeline again before its next go-live.
+
 The database protects its own rules: append-only tables (`proposal_log`, `approvals`,
 `glossary_elements`, `mappings`, `rules`, and from phase 2 `product_elements`, `product_grants`,
 `requirement_elements`, `requirement_terms`, `consumer_requests`, and from phase 3

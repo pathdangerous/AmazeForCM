@@ -376,6 +376,19 @@ Order of precedence when they disagree:
   **The code SHA-256 changed for every feed: a feed with a passed pipeline run must run the pipeline again before its next
   go-live.** Existing go-lives still load (`configuration_changed()` compares ids, not the hash); `sql_parse` reads only
   `*.sql`. `tests/test_feed_program.py` proves equivalence with the engine on both demo feeds. Never hand-edit the program.
+- Phase 7.36 (`docs/plans/phase-7.36.md`, **no migration, no model call, our runtime scheduler unchanged**): the generated
+  code also holds `jobs/<feed_code>.job.json` (format `amaze.job/1`: schedule, load dependencies by feed code, SLA ladders by
+  side with recipients by user id and contact id, never an email and no free-text note, the file-name pattern, the program,
+  `on_complete` `report`; a one-time feed has no recurrence) and its Azure Data Factory export `adf/<feed_code>/pipeline.json`
+  (Check dependencies, Dependencies ready (If Condition, a Fail activity `waiting_on_dependency` with Amaze's message), Run
+  feed program (`DatabricksSparkPython`, linked service `AmazeDatabricks`, `dbfs:/amaze/pipeline/<feed_code>_spark.py`),
+  Report completion on `Completed`) and `adf/<feed_code>/trigger.json` (a ScheduleTrigger; none for a one-time feed or no
+  schedule). Built by `core/engine/scheduling.py` (pure; `code_for_feed()` passes `job_settings()`, the versions in force);
+  same input, byte-identical output. A time zone not in `ADF_TIME_ZONES` is the typed `adf_timezone_unknown`: no `adf/`
+  file, the feed README says why. **The code SHA-256 changed for every feed, and now also changes with the schedule, the
+  dependencies, the SLA or the file pattern: a feed with a passed pipeline run must run the pipeline again before its next
+  go-live.** `sql_parse` still reads only `*.sql`. The two Amaze endpoints the pipeline calls (readiness and "Report
+  completion") are not built: 7.36b. Nothing is deployed to ADF.
 - Phase 7.27 (`docs/plans/phase-7.27.md`, migration `0045`): **Get this data**, the consumer's whole table or a part of it. The one new
   model call is the `QueryBuilderAgent` (A2, approver: the requester who asked, prompt `query_builder.v1`): it returns a `QuerySpec`
   (columns, filters, sort; **no SQL anywhere in its schema**) and `to_proposals()` normalises it (an unknown column, an operator the
