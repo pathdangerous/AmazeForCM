@@ -31,7 +31,8 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.domain.sla import SlaConfig, event_words
+from core.domain.sla import SIDES, SlaConfig, event_words
+from core.repositories.contacts import ContactRepository
 from core.repositories.dependencies import DependencyRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.sla import SlaRepository
@@ -39,6 +40,7 @@ from core.repositories.tables import BreachClosureRow, EscalationSendRow, LoadRo
 from core.steps.deliveries import DeliveriesShown, deliveries_for_feed
 from core.steps.dependencies import wait_words
 from core.steps.feed_page import StoredFileCheck, stored_file_check, stored_file_waiting
+from core.steps.messages import record_message
 from core.steps.result import StepResult
 from ports.notify.base import Notifier
 
@@ -155,25 +157,36 @@ def _open(session: Session, feed_id: UUID, sla: SlaConfig, *, now: datetime, del
 
 
 def _send(session: Session, feed, configs: SlaRepository, *, now: datetime, notifier: Notifier) -> int:
+    """Each side's ladder on its own (7.31b): a level is sent once per breach and side. Users are told in-app as in 7.31; each
+    contact gets a message_sends row in the same transaction (in-app through its user, else recorded external_pending)."""
     sent = 0
     ladders: dict[UUID, SlaConfig] = {}
+    contacts = ContactRepository(session)
     for breach in _open_rows(session, feed.id):
-        ladder = ladders.setdefault(breach.sla_config_id, configs.get(breach.sla_config_id)).levels(breach.event)
-        done = set(session.scalars(select(EscalationSendRow.level).where(EscalationSendRow.breach_id == breach.id)))
-        for level in ladder:
-            if level.level in done:
-                continue
-            if breach.breached_at + timedelta(minutes=level.minutes) > now:
-                break  # the next levels are later still
-            session.add(EscalationSendRow(feed_id=feed.id, breach_id=breach.id, level=level.level,
-                                          recipients=list(level.recipients), sent_at=now))
-            session.flush()  # the row first: a second check at once waits on the feed lock, then finds it
-            subject = f"SLA {event_words(breach.event)} level {level.level}: {feed.code}"
-            body = (f"{breach.detail} Level {level.level} of the SLA, {level.minutes} minutes after the breach "
-                    f"({_when(breach.breached_at)}).")
-            for person in level.recipients:
-                notifier.notify(recipient=person, subject=subject, body=body, link=f"#/feed/{feed.id}/schedule")
-            sent += 1
+        config = ladders.setdefault(breach.sla_config_id, configs.get(breach.sla_config_id))
+        done = {(side, level) for side, level in session.execute(
+            select(EscalationSendRow.side, EscalationSendRow.level).where(EscalationSendRow.breach_id == breach.id))}
+        for side in SIDES:
+            for level in config.levels(breach.event, side):
+                if (side, level.level) in done:
+                    continue
+                if breach.breached_at + timedelta(minutes=level.minutes) > now:
+                    break  # the next levels are later still
+                row = EscalationSendRow(feed_id=feed.id, breach_id=breach.id, level=level.level, side=side,
+                                        recipients=list(level.recipients), contacts=list(level.contacts), sent_at=now)
+                session.add(row)
+                session.flush()  # the row first: a second check at once waits on the feed lock, then finds it
+                provider = " (provider side)" if side == "sender" else ""
+                subject = f"SLA {event_words(breach.event)} level {level.level}{provider}: {feed.code}"
+                body = (f"{breach.detail} Level {level.level} of the SLA, {level.minutes} minutes after the breach "
+                        f"({_when(breach.breached_at)}).")
+                link = f"#/feed/{feed.id}/schedule"
+                for person in level.recipients:
+                    notifier.notify(recipient=person, subject=subject, body=body, link=link)
+                for contact in contacts.current_of(level.contacts).values():
+                    record_message(session, notifier, feed_id=feed.id, contact=contact, subject=subject, body=body,
+                                   link=link, reason="sla_escalation", escalation_send_id=row.id)
+                sent += 1
     return sent
 
 

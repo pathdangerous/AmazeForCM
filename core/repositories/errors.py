@@ -94,6 +94,13 @@ class PipelineNotPassed(RepositoryError):
     """Step 11 (phase 7.17): the code of the configuration being approved has no passed pipeline run. The API answers 409."""
 
 
+class ScheduleNotSet(RepositoryError):
+    """Phase 7.31b, typed outcome schedule_not_set: Approve & next on the onboarding's Schedule & SLA step with no schedule, or a
+    go-live of a feed whose onboarding has that step and it is not done. The API answers 409."""
+
+    outcome = "schedule_not_set"
+
+
 class HasDependents(RepositoryError):
     """Phase 7.32a, typed outcome has_dependents: another feed's current dependencies name this feed, so it is not deleted
     (the message names them; amaze_delete_feed() refuses too). The API answers 409."""

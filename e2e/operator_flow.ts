@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 
 // The operator's path of phase 7.8 (plan goal 1), written once and used by two specs: e2e/tests/operator_story.spec.ts
 // (the test) and e2e/screens/workspace.spec.ts (the same path with shots). One operator (Olive Operator, four-eyes
-// off) uploads the synthetic security master, walks the nine steps of the workspace (one edited proposal, flagged
+// off) uploads the synthetic security master, walks the ten steps of the workspace (7.31b: Schedule & SLA after the
+// rules; one edited proposal, flagged
 // rules rejected), the first load is released, and a consumer finds the product, previews it and downloads it.
 // Mock provider (LLM_PROVIDER=mock), amaze_test / e2e_story. NOT RUN when written (budget rule of the session).
 
@@ -75,6 +76,13 @@ export async function walk(page: Page, shot: Shot = none, hooks: StepHooks = {})
     const stepChanged = async () => (await current.count()) > 0
       && (await current.first().getAttribute("data-testid")) !== step;
     if (await stepChanged()) continue;
+    if (step === "step-schedule") {
+      // 7.31b: Schedule & SLA, after the rules. No agent; the schedule from the upload is enough to go on, and the step
+      // names the optional parts not set yet
+      await expect(page.getByTestId("schedule-step")).toBeVisible();
+      await expect(page.getByTestId("schedule-current")).toContainText("Recurring");
+      await expect(page.getByTestId("schedule-step-not-set")).toContainText(/Not set yet: |Everything in this step is set/);
+    }
     if (hooks[step] && !hooked.has(step)) {
       hooked.add(step);
       await hooks[step](page);

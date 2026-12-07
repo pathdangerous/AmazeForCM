@@ -227,17 +227,34 @@ export const getMonitoring = (day: string | null, devUser: string) =>
 // ---- phase 7.31: SLAs by event, with escalation levels (a person's setting; the check is code)
 export type SlaEvent = "late" | "failed" | "running_long";
 export const SLA_EVENTS: SlaEvent[] = ["late", "failed", "running_long"];
-export type SlaLevelT = { level: number; minutes: number; recipients: string[] };
-export type SlaBody = { late: SlaLevelT[]; failed: SlaLevelT[]; running_long: SlaLevelT[]; running_long_minutes: number | null;
-                        note?: string | null };
+// phase 7.31b: a level names users and/or contacts; the sender side (the provider) is optional
+export type SlaLevelT = { level: number; minutes: number; recipients: string[]; contacts?: string[] };
+export type SlaSide = "receiver" | "sender";
+export type SlaLadders = { late: SlaLevelT[]; failed: SlaLevelT[]; running_long: SlaLevelT[] };
+export type SlaBody = SlaLadders & { sender?: SlaLadders; running_long_minutes: number | null; note?: string | null };
 export type SlaConfigT = SlaBody & { id: string; feed_id: string; version: number; created_at: string; decided_by: string };
+export type ContactSendT = { contact_id: string; name: string; channel: "inapp" | "external_pending"; email: string | null;
+  user_id: string | null };
 export type SlaBreachT = { id: string; feed_id: string; event: SlaEvent; due_at: string | null; load_id: string | null;
   breached_at: string; opened_at: string; detail: string; closed_at: string | null; closed_reason: string | null;
-  sends: { level: number; recipients: string[]; sent_at: string }[] };
+  sends: { level: number; recipients: string[]; sent_at: string; side?: SlaSide; contacts?: ContactSendT[] }[] };
 export type SlaAnswer =
   | { outcome: "sla_shown"; feed_id: string; current: SlaConfigT; versions: SlaConfigT[]; breaches: SlaBreachT[];
-      counts: Record<SlaEvent, number>; arrived_not_loaded: boolean; backend_users: string[] }
-  | { outcome: "sla_not_set"; feed_id: string; arrived_not_loaded: boolean; backend_users: string[] };
+      counts: Record<SlaEvent, number>; arrived_not_loaded: boolean; backend_users: string[]; contacts?: ContactT[] }
+  | { outcome: "sla_not_set"; feed_id: string; arrived_not_loaded: boolean; backend_users: string[]; contacts?: ContactT[] };
+
+// ---- phase 7.31b: contacts (ours or the provider's) and a feed's stakeholders
+export type ContactBody = { name: string; email: string; organisation: string; side: SlaSide; user_id: string | null };
+export type ContactT = ContactBody & { id: string; contact_id: string; version: number; created_at: string; decided_by: string };
+export type ContactsAnswer = { outcome: "contacts_listed"; contacts: ContactT[]; users: string[] };
+export type StakeholdersT = { id: string; feed_id: string; version: number; users: string[]; contacts: string[];
+  decided_by: string; created_at: string };
+export type SummarySentT = { go_live_id: string; channel: "inapp" | "external_pending"; user_id: string | null;
+  contact_id: string | null; email: string | null; sent_at: string };
+export type StakeholdersAnswer =
+  | { outcome: "stakeholders_shown"; feed_id: string; current: StakeholdersT; versions: StakeholdersT[]; sent: SummarySentT[];
+      contacts: ContactT[]; users: string[] }
+  | { outcome: "stakeholders_not_set"; feed_id: string; contacts: ContactT[]; users: string[] };
 
 // ---- phase 7.32a: the feeds a feed depends on, and its open wait (GET/POST /feeds/{id}/load-dependencies)
 export type DependencyFeedT = { feed_id: string; code: string; name: string };
@@ -716,7 +733,8 @@ export async function confirmUpload(uploadId: string, devUser: string, body: {
 // ---- phase 7.8, task 7.2: the onboarding workspace (/api/amaze/onboardings)
 
 // phase 7.22: mapping first; "glossary" is shown as "Glossary requests"
-export const ONBOARDING_STEPS = ["upload", "profile", "mapping", "glossary", "transformations", "rules", "go_live",
+// phase 7.31b: "schedule" is shown as "Schedule & SLA" (an onboarding made before it has no such step)
+export const ONBOARDING_STEPS = ["upload", "profile", "mapping", "glossary", "transformations", "rules", "schedule", "go_live",
                                  "first_load", "product_ready"] as const;
 export type StepName = (typeof ONBOARDING_STEPS)[number];
 export type StepState = "waiting" | "agent_working" | "needs_decision" | "ready" | "done" | "stale" | "failed";
@@ -792,6 +810,7 @@ export type StepInputs = {
   rule_templates?: RuleTemplate[]; // rules step: templates a person may pick (T7)
   rule_references?: RuleReference[]; // rules step (7.32b): the other feeds' data a rule of one's own may read
   completion?: Completion | null; // go-live: the completion report (T2), read only
+  not_set?: string[]; // Schedule & SLA (7.31b): the parts not set yet
 };
 export type KeyPolicy = { policy: "hold" | "keep_last" | "flag"; key_columns: string[]; reason: string };
 export type Visibility = "open" | "restricted";

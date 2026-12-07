@@ -18,9 +18,12 @@ from core.domain.proposal import Proposal
 
 # phase 7.22: mapping before glossary ("glossary" is shown as "Glossary requests"). The database checks the set of names, not
 # their order, so the order lives here only.
-StepName = Literal["upload", "profile", "mapping", "glossary", "transformations", "rules", "go_live", "first_load",
-                   "product_ready"]
+# phase 7.31b (0053): "schedule" ("Schedule & SLA") after the rules; a session made before 0053 has no such key and skips it
+StepName = Literal["upload", "profile", "mapping", "glossary", "transformations", "rules", "schedule", "go_live",
+                   "first_load", "product_ready"]
 ONBOARDING_STEPS: tuple[str, ...] = get_args(StepName)  # in order
+NO_JOB_STEPS: tuple[str, ...] = ("schedule",)  # a step with no agent and no job: entered as ready (7.31b)
+JOB_STEPS: tuple[str, ...] = tuple(s for s in ONBOARDING_STEPS if s not in NO_JOB_STEPS)  # ck_onboarding_jobs_step
 
 StepState = Literal["waiting", "agent_working", "needs_decision", "ready", "done", "stale", "failed"]
 STEP_STATES: tuple[str, ...] = get_args(StepState)
@@ -253,6 +256,7 @@ class StepInputs(BaseModel):
     # rules step (7.32b): the references a rule of the person's own may tick: {feed_code, element_key}
     rule_references: list[dict[str, str]] = []
     completion: dict[str, Any] | None = None  # go-live (T2): the completion report, as plain data
+    not_set: list[str] = []  # Schedule & SLA (7.31b): the parts not set yet, in the panel's order
 
 
 CannotMapState = Literal["undecided", "ignored", "requested", "held"]

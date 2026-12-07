@@ -20,11 +20,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.domain.contacts import Contact
 from core.domain.sla import EVENTS, SlaConfig, SlaEvent, SlaInput
+from core.repositories.contacts import ContactRepository
 from core.repositories.feeds import FeedRepository
 from core.repositories.schedules import FeedScheduleRepository
 from core.repositories.sla import SlaRepository
-from core.repositories.tables import BreachClosureRow, EscalationSendRow, SlaBreachRow
+from core.repositories.tables import BreachClosureRow, EscalationSendRow, MessageSendRow, SlaBreachRow
 from core.steps.errors import StepInputError
 from core.steps.result import StepResult
 from ports.identity.base import User
@@ -41,12 +43,26 @@ class SlaSaved(StepResult):
     sla: SlaConfig
 
 
+class ContactSend(BaseModel):
+    """Phase 7.31b: what a contact on a sent level got: in-app (through its user) or recorded external_pending (its email)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    contact_id: UUID
+    name: str
+    channel: Literal["inapp", "external_pending"]
+    email: str | None
+    user_id: str | None
+
+
 class Send(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     level: int
     recipients: list[str]
     sent_at: datetime
+    side: Literal["receiver", "sender"] = "receiver"  # phase 7.31b
+    contacts: list[ContactSend] = []
 
 
 class Breach(BaseModel):
@@ -66,7 +82,9 @@ class Breach(BaseModel):
 
     @property
     def level(self) -> int:
-        return max((s.level for s in self.sends), default=0)
+        """The highest receiver-side level sent (7.31's meaning); a breach with only sender sends gives its highest of those."""
+        ours = [s.level for s in self.sends if s.side == "receiver"]
+        return max(ours or [s.level for s in self.sends], default=0)
 
 
 class SlaShown(StepResult):
@@ -78,6 +96,7 @@ class SlaShown(StepResult):
     counts: dict[str, int]  # per event, over the same breaches
     arrived_not_loaded: bool = False  # a drop-folder file newer than the last fetch: arrived, not loaded
     backend_users: list[str] = []  # who a level may name (set by the API from the Identity port)
+    contacts: list[Contact] = []  # phase 7.31b: the contacts a level may name (their latest versions)
 
 
 class SlaNotSet(StepResult):
@@ -85,6 +104,7 @@ class SlaNotSet(StepResult):
     feed_id: UUID
     arrived_not_loaded: bool = False
     backend_users: list[str] = []
+    contacts: list[Contact] = []
 
 
 SlaResult = Annotated[SlaShown | SlaNotSet, Field(discriminator="outcome")]
@@ -97,8 +117,11 @@ def set_sla(session: Session, *, feed_id: UUID, sla: SlaInput, user: User, known
     unknown = sorted(sla.recipients() - set(known_users))
     if unknown:
         raise InvalidSla(f"Not a backend user: {', '.join(unknown)}")
+    missing = sorted(str(c) for c in sla.contact_ids() - set(ContactRepository(session).current_of(sla.contact_ids())))
+    if missing:  # phase 7.31b: the database refuses it too
+        raise InvalidSla(f"Not a contact: {', '.join(missing)}")
     schedule = FeedScheduleRepository(session).current(feed_id)
-    if sla.late and schedule is not None and schedule.kind == "one_time":
+    if (sla.late or sla.sender.late) and schedule is not None and schedule.kind == "one_time":
         raise InvalidSla("A one-time feed has no late event: it expects no deliveries")
     return SlaSaved(sla=SlaRepository(session).add_version(feed_id=feed_id, sla=sla, decided_by=user.id))
 
@@ -108,11 +131,12 @@ def sla_of(session: Session, feed_id: UUID, *, now: datetime | None = None) -> S
     now = now or datetime.now(UTC)
     FeedRepository(session).get(feed_id)
     versions = SlaRepository(session).list_for_feed(feed_id)
+    contacts = ContactRepository(session).list_current()
     if not versions:
-        return SlaNotSet(feed_id=feed_id)
+        return SlaNotSet(feed_id=feed_id, contacts=contacts)
     shown = breaches(session, [feed_id], since=now - timedelta(days=SHOWN_DAYS))
     return SlaShown(feed_id=feed_id, current=versions[-1], versions=versions, breaches=shown,
-                    counts={e: sum(b.event == e for b in shown) for e in EVENTS})
+                    counts={e: sum(b.event == e for b in shown) for e in EVENTS}, contacts=contacts)
 
 
 def breaches(session: Session, feed_ids: Sequence[UUID], *, since: datetime | None = None,
@@ -127,9 +151,18 @@ def breaches(session: Session, feed_ids: Sequence[UUID], *, since: datetime | No
     ids = [r.id for r in rows]
     closures = {c.breach_id: c for c in session.scalars(select(BreachClosureRow).where(BreachClosureRow.breach_id.in_(ids)))}
     sends: dict[UUID, list[Send]] = {}
-    for s in session.scalars(select(EscalationSendRow).where(EscalationSendRow.breach_id.in_(ids))
-                             .order_by(EscalationSendRow.level)):
-        sends.setdefault(s.breach_id, []).append(Send(level=s.level, recipients=list(s.recipients), sent_at=s.sent_at))
+    rows_sent = session.scalars(select(EscalationSendRow).where(EscalationSendRow.breach_id.in_(ids))
+                                .order_by(EscalationSendRow.side, EscalationSendRow.level)).all()
+    told: dict[UUID, list[MessageSendRow]] = {}  # phase 7.31b: each contact's message, per send
+    for m in session.scalars(select(MessageSendRow).where(MessageSendRow.escalation_send_id.in_([s.id for s in rows_sent]))):
+        told.setdefault(m.escalation_send_id, []).append(m)
+    names = ContactRepository(session).current_of(m.contact_id for found in told.values() for m in found)
+    for s in rows_sent:
+        contacts = [ContactSend(contact_id=m.contact_id, name=names[m.contact_id].name if m.contact_id in names else "?",
+                                channel=m.channel, email=m.email, user_id=m.user_id)
+                    for m in sorted(told.get(s.id, []), key=lambda m: str(m.contact_id))]
+        sends.setdefault(s.breach_id, []).append(Send(level=s.level, recipients=list(s.recipients), sent_at=s.sent_at,
+                                                      side=s.side, contacts=contacts))
     return [Breach(id=r.id, feed_id=r.feed_id, event=r.event, due_at=r.due_at, load_id=r.load_id, breached_at=r.breached_at,
                    opened_at=r.opened_at, detail=r.detail,
                    closed_at=closures[r.id].closed_at if r.id in closures else None,

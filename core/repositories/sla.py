@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.domain.sla import EVENTS, SlaConfig, SlaInput, SlaLevel
+from core.domain.sla import EVENTS, SIDES, SideLevels, SlaConfig, SlaInput, SlaLevel
 from core.repositories.tables import SlaConfigRow, SlaLevelRow
 
 
@@ -23,11 +23,13 @@ class SlaRepository:
                            running_long_minutes=sla.running_long_minutes)
         self._session.add(row)
         self._session.flush()
-        for event in EVENTS:
-            for level in sla.levels(event):  # in order: the guard needs each level after the one before
-                self._session.add(SlaLevelRow(feed_id=feed_id, sla_config_id=row.id, event=event, level=level.level,
-                                              minutes=level.minutes, recipients=list(level.recipients)))
-                self._session.flush()
+        for side in SIDES:
+            for event in EVENTS:
+                for level in sla.levels(event, side):  # in order: the guard needs each level after the one before
+                    self._session.add(SlaLevelRow(feed_id=feed_id, sla_config_id=row.id, event=event, level=level.level,
+                                                  minutes=level.minutes, recipients=list(level.recipients), side=side,
+                                                  contacts=list(level.contacts)))
+                    self._session.flush()
         self._session.refresh(row)  # created_at is the database's clock
         return self._config(row)
 
@@ -47,7 +49,10 @@ class SlaRepository:
     def _config(self, row: SlaConfigRow) -> SlaConfig:
         levels = self._session.scalars(select(SlaLevelRow).where(SlaLevelRow.sla_config_id == row.id)
                                        .order_by(SlaLevelRow.event, SlaLevelRow.level)).all()
-        by_event = {e: [SlaLevel(level=lv.level, minutes=lv.minutes, recipients=list(lv.recipients))
-                        for lv in levels if lv.event == e] for e in EVENTS}
+        def side(name: str) -> dict[str, list[SlaLevel]]:
+            return {e: [SlaLevel(level=lv.level, minutes=lv.minutes, recipients=list(lv.recipients), contacts=list(lv.contacts))
+                        for lv in levels if lv.event == e and lv.side == name] for e in EVENTS}
+
         return SlaConfig(id=row.id, feed_id=row.feed_id, version=row.version, created_at=row.created_at,
-                         decided_by=row.decided_by, note=row.note, running_long_minutes=row.running_long_minutes, **by_event)
+                         decided_by=row.decided_by, note=row.note, running_long_minutes=row.running_long_minutes,
+                         sender=SideLevels(**side("sender")), **side("receiver"))

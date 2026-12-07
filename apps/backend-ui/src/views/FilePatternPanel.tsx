@@ -5,7 +5,9 @@ import { apiGet, apiPost, describeError, type FilePatternAnswer, type FilePatter
 // Phase 7.35: the drop folder's file-name pattern in the feed page's Schedule section (plan docs/plans/phase-7.35.md). A person's
 // setting, by the backend team: tokens {yyyy} {MM} {dd}, the rest literal. Below it, the files the pattern ignores (T3): shown
 // only, no action. The server refuses a pattern with no date token, a token twice or an unknown token (422, in words).
-export default function FilePatternPanel({ feedId, me, devUser }: { feedId: string; me: User | null; devUser: string }) {
+export default function FilePatternPanel({ feedId, me, devUser, onSaved }: {
+  feedId: string; me: User | null; devUser: string; onSaved?: () => void; // 7.31b: the onboarding step reads again
+}) {
   const [answer, setAnswer] = useState<FilePatternAnswer | null>(null);
   const [reads, setReads] = useState(0);
   const [draft, setDraft] = useState<string | null>(null);
@@ -35,6 +37,7 @@ export default function FilePatternPanel({ feedId, me, devUser }: { feedId: stri
                                                      : "Nothing changed: this is the pattern already in force.");
       setDraft(null);
       setReads((n) => n + 1);
+      onSaved?.();
     } catch (err: unknown) {
       setError(describeError(err));
     } finally {

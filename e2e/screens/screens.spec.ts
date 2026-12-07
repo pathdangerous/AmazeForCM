@@ -189,6 +189,8 @@ test("the phase 7.5 screens, S1 to S25", async ({ browser }) => {
   await openFeed(backend);
   await backend.getByTestId("approve-go-live").click();
   await expect(backend.getByTestId("go-live-latest")).toContainText("Version 1");
+  // 7.31b, as in the PoC story: no onboarding session, so no Schedule & SLA step; no stakeholders, no summary
+  await expect(backend.getByTestId("stakeholders-current")).toContainText("No stakeholders set");
   await openRequirement(consumer, requirementHref);
   await expect(consumer.getByTestId("progress")).toContainText("approved");
   await shot(consumer, "S17-requirement-approved");

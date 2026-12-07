@@ -92,6 +92,27 @@ const hooks: StepHooks = {
     const id = await other.getAttribute("data-testid"); // the card stops matching once Reject is pressed: pin it by id
     await reject(page, page.getByTestId(id!), "Not needed for the demo.");
   },
+  // 7.31b: Schedule & SLA, in one place during onboarding. Riley and the provider's contact are stakeholders; the SLA's failed
+  // event pages Eden on our side and records a message for the provider's contact (no email leaves Amaze)
+  "step-schedule": async (page) => {
+    const step = page.getByTestId("schedule-step");
+    await expect(step.getByTestId("schedule-step-not-set")).toHaveText(
+      "Not set yet: SLA, Load dependencies, File-name pattern, Stakeholders. Only the schedule is needed to go on.");
+    await step.getByTestId("stakeholders-change").click();
+    await step.getByTestId("stakeholder-user-dev-requester").check();
+    await step.getByTestId("stakeholder-contact-Pat Provider").check();
+    await step.getByTestId("stakeholders-save").click();
+    await expect(step.getByTestId("stakeholders-note")).toHaveText("Saved as version 1.");
+    await step.getByTestId("sla-change").click();
+    await step.getByTestId("sla-failed-add").click();
+    await step.getByTestId("sla-failed-level-1-user-dev-exceptions").check();
+    await step.getByTestId("sla-sender-failed-add").click();
+    await step.getByTestId("sla-sender-failed-level-1-contact-Pat Provider").check();
+    await step.getByTestId("sla-save").click();
+    await expect(step.getByTestId("sla-current-sender-failed")).toHaveText("Failed, provider side: level 1 Pat Provider at 0 min");
+    await expect(step.getByTestId("schedule-step-not-set")).toHaveText(
+      "Not set yet: Load dependencies, File-name pattern. Only the schedule is needed to go on.");
+  },
   // T2: the completion report before go-live
   "step-go_live": async (page) => {
     const report = page.getByTestId("completion-report");
@@ -110,6 +131,17 @@ const hooks: StepHooks = {
 };
 
 test("the demo: version 1 to released, then version 2 with drift, code version 2 and its diff", async ({ page, browser }) => {
+  // 7.31b: the provider's contact, made on Govern -> Contacts before the onboarding; no app user, so nothing is delivered
+  await page.goto(`${BACKEND}#/contacts`);
+  await signIn(page, OPERATOR);
+  await page.getByTestId("contact-add").click();
+  await page.getByTestId("contact-name").fill("Pat Provider");
+  await page.getByTestId("contact-email").fill("pat@vendor.example");
+  await page.getByTestId("contact-organisation").fill("Synthetic Vendor");
+  await page.getByTestId("contact-side").selectOption("sender");
+  await page.getByTestId("contact-save").click();
+  await expect(page.getByTestId("contact-row-Pat Provider")).toContainText("none (recorded, not sent)");
+
   await upload(page);
   await expect(page.getByText("Run all agents")).toHaveCount(0); // 7.22: removed
   await walk(page, undefined, hooks);
@@ -117,6 +149,10 @@ test("the demo: version 1 to released, then version 2 with drift, code version 2
   // the feed page: code version 1 (T3)
   await page.goto(`${BACKEND}#/feeds`);
   await page.getByTestId(`feed-link-${FEED_CODE}`).click();
+  // 7.31b, T4: at go-live each stakeholder got the summary; the provider's contact is recorded, not sent
+  const sent = page.getByTestId("stakeholders-sent");
+  await expect(sent).toContainText("Onboarding summary to Pat Provider, external, not sent (pat@vendor.example)", { timeout: 30_000 });
+  await expect(sent).toContainText("Onboarding summary to Riley Requester, in the app");
   const code = page.getByTestId("section-code");
   await expect(code.getByTestId("code-meta")).toContainText("Version 1, approved by dev-operator", { timeout: 30_000 });
   // 7.17: the run the owner needed before approving is listed under the version it became, with its stages and commit hash

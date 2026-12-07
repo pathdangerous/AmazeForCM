@@ -420,6 +420,30 @@ Order of precedence when they disagree:
   check (feed page "!", 7.31 SLA) agree. The date is `source_fetches.as_of_date` (a fetched row only; no load trigger changed)
   and shows on Loads through `loads.fetch_id`. Follow-up, not done: the as-of date as the business date for SLAs and 7.32a.
   `amaze_delete_feed()` (new version) deletes the feed's patterns. Never work around these checks.
+- Phase 7.31b (`docs/plans/phase-7.31b.md`, migration `0053`): escalation to both sides, Schedule & SLA during onboarding, the
+  onboarding summary to stakeholders. **No model call. No message leaves the system:** a send to a contact with no app user is
+  a `message_sends` row with channel `external_pending` and its email, never delivered (`NOTIFY_PROVIDER` stays `inapp`).
+  `contacts` (append-only; one row per version of a `contact_id`; the guard needs the previous version plus 1; email shape is a
+  CHECK; `side` receiver = us, sender = the provider; an optional `user_id` the step checks against Identity, typed
+  `unknown_user` 422): Govern -> Contacts, `GET/POST /api/amaze/contacts`, `POST /api/amaze/contacts/{contact_id}` (a new
+  version), set by `backend_team`. The 7.31 SLA gains an optional sender ladder (`SlaInput.sender`; a 7.31 body is receiver-only)
+  and contacts on a level (`sla_levels.side`, `.contacts`); the 7.31 rules hold per side; `escalation_sends` is unique per breach,
+  side and level. **Changed guards:** `amaze_guard_sla_level()` (previous level per side; users or contacts; contacts exist),
+  `amaze_guard_escalation_send()` (level n needs n-1 of the same side), `ck_sla_levels_recipients` and
+  `ck_escalation_sends_recipients` (users plus contacts), `amaze_valid_step_states()` (nine keys, `schedule` optional),
+  `ck_onboarding_sessions_current_step` and `ck_onboarding_events_step` (plus `schedule`), `amaze_delete_feed()` (also
+  `message_sends`, `feed_stakeholders`). Users named directly are told in-app exactly as in 7.31 (no `message_sends` row); a
+  contact with a user id is told in-app through that user. Monitoring's "open at level n" is the receiver side's. The onboarding
+  step `schedule` ("Schedule & SLA", after Rules, before Go-live) has no agent and no job (entered `ready`); its panel is the
+  feed page's own (schedule, SLA, load dependencies, file-name pattern, stakeholders: the same endpoints and tables); it is done
+  when a schedule exists (`ScheduleNotSet`, typed `schedule_not_set`, 409) and lists what is not set (`StepInputs.not_set`).
+  Confirm still writes the schedule (7.21), so an uploaded feed can pass the step at once. A session made before 0053 has no
+  `schedule` key and skips the step (`_next_step()` follows the session's own keys; Back never adds it). `decide_go_live()` refuses
+  (`schedule_not_set`) a feed whose onboarding has the step not `done`; a feed with no session goes live as before.
+  `feed_stakeholders` (append-only, versioned per feed: users of the app, a requester too, and contacts; `backend_team`;
+  `GET/POST /api/amaze/feeds/{id}/stakeholders`). On an approved go-live, `decide_go_live()` calls `tell_stakeholders()` in the
+  same transaction: subject `Onboarded: <code>`, the completion report's `words` and the link `#/feed/<id>`, one `message_sends`
+  row per stakeholder per go-live (unique keys); a rejection sends nothing. Never work around these checks.
 - Phase 7.26 (`docs/plans/phase-7.26.md`, migration `0043`): three personas, **no model call added**. The role `exception_manager` and
   the dev user `dev-exceptions` (Eden Exceptions: `exception_manager`, `operations`); `dev-operator` (Olive) keeps the onboarding roles
   and no longer holds `operations`. Propose fixes, a fix by hand, a rerun, the first step of an `exception_fix` (and of an

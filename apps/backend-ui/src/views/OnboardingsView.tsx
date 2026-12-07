@@ -7,8 +7,9 @@ import { formatWhen } from "../theme";
 import { STEP_LABELS } from "./Stepper";
 
 function progress(row: OnboardingRow): string {
-  const done = ONBOARDING_STEPS.filter((s) => row.step_states[s] === "done").length;
-  return `${Math.min(done + (row.status === "done" ? 0 : 1), ONBOARDING_STEPS.length)} of ${ONBOARDING_STEPS.length}`;
+  const steps = ONBOARDING_STEPS.filter((s) => s in row.step_states); // 7.31b: an older onboarding has no Schedule & SLA
+  const done = steps.filter((s) => row.step_states[s] === "done").length;
+  return `${Math.min(done + (row.status === "done" ? 0 : 1), steps.length)} of ${steps.length}`;
 }
 
 export default function OnboardingsView({ devUser }: { devUser: string }) {

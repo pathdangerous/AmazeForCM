@@ -526,6 +526,23 @@ do not match.
   demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
   `alembic upgrade head` on dev and on Replit (migration 0052).
 
+## Phase 7.31b — Escalation to both sides, Schedule & SLA during onboarding, the summary to stakeholders
+
+Plan: `docs/plans/phase-7.31b.md`. Branch `phase-7.31b` from `main` `578071d`. **No model call.** Migration 0053. Owner ask
+(Bhupen): escalations reach the provider's people as well as ours; the schedule, SLA, escalation and dependencies are set in one
+place during onboarding; the people a feed is for hear when it is onboarded. No message leaves the system: a send to someone
+outside the app is recorded (`external_pending`), not delivered. T1 contacts (append-only, versioned per contact; a Contacts page
+under Govern). T2 the 7.31 SLA gains a sender side and contacts as recipients; sends unique per breach, side and level. T3 the
+onboarding step "Schedule & SLA" after Rules (schedule, SLA, load dependencies, file-name pattern, stakeholders: the feed page's
+own settings), done when a schedule exists; go-live refused until it is done (`schedule_not_set`); older onboardings never need
+it. T4 on go-live each stakeholder gets the completion summary, once per go-live.
+
+- Out of scope: real email or Teams (`NOTIFY_PROVIDER` stays `inapp`); fetching at each feed's time; the as-of date as the
+  business date; moving the schedule question out of confirm.
+- **Done when:** `pytest -q -n 6`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`), the operator story, the demo
+  story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or push. Run
+  `alembic upgrade head` on dev and on Replit (migration 0053).
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

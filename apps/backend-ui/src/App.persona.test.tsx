@@ -60,12 +60,13 @@ test("a menu is defined for each persona and every page is in it or under More; 
   expect(menuFor("dev-exceptions").landing).toBe("monitoring");
 });
 
-test("Olive lands on Onboardings and sees Onboard and Govern (Glossary, Defects) first, the rest under More", async () => {
+test("Olive lands on Onboardings and sees Onboard and Govern (Glossary, Defects, Contacts) first, the rest under More", async () => {
   shell(false);
   renderWithTheme(<App />);
   const n = await nav();
   await waitFor(() => expect(window.location.hash).toBe("#/onboardings"));
-  expect(groups(n)).toEqual([["Onboard", ["Onboardings", "Feeds"]], ["Govern", ["Glossary", "Defects"]]]);
+  // phase 7.31b: Contacts, under Govern
+  expect(groups(n)).toEqual([["Onboard", ["Onboardings", "Feeds"]], ["Govern", ["Glossary", "Defects", "Contacts"]]]);
   expect(within(n).queryByRole("link", { name: "Monitoring" })).toBeNull();
   expect(within(n).queryByRole("link", { name: "Exception manager" })).toBeNull();
   const more = within(n).getByTestId("nav-more");

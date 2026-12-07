@@ -1042,3 +1042,49 @@ async def test_saving_a_file_pattern_commits_the_version(own_schema):
         assert saved.status_code == 200, saved.text
     assert committed(own_schema, "SELECT version, pattern, decided_by FROM feed_file_patterns") == [
         (1, "BBG_{yyyy}{MM}{dd}.csv", "dev-backend-team")]
+
+
+CONTACT = {"name": "Pat Provider", "email": "pat@vendor.example", "organisation": "Synthetic Vendor", "side": "sender"}
+
+
+@pytest.mark.anyio
+async def test_adding_a_contact_commits_version_1(own_schema):
+    """Phase 7.31b: POST /contacts commits the contact's first version."""
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post("/api/amaze/contacts", json=CONTACT, headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, name, email, side, decided_by FROM contacts") == [
+        (1, "Pat Provider", "pat@vendor.example", "sender", "dev-backend-team")]
+
+
+@pytest.mark.anyio
+async def test_editing_a_contact_commits_the_next_version(own_schema):
+    """Phase 7.31b: POST /contacts/{contact_id} commits the next version of the same contact."""
+    from core.domain.contacts import ContactInput
+    from core.repositories.contacts import ContactRepository
+
+    with get_sessionmaker(own_schema)() as session:
+        first = ContactRepository(session).add_version(contact=ContactInput(**CONTACT), decided_by="dev-backend-team")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/contacts/{first.contact_id}", json={**CONTACT, "email": "pat.p@vendor.example"},
+                                  headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT contact_id, version, email FROM contacts ORDER BY version") == [
+        (first.contact_id, 1, "pat@vendor.example"), (first.contact_id, 2, "pat.p@vendor.example")]
+
+
+@pytest.mark.anyio
+async def test_saving_stakeholders_commits_the_version(own_schema):
+    """Phase 7.31b: POST /feeds/{id}/stakeholders commits the new version."""
+    from core.repositories.feeds import FeedRepository
+
+    with get_sessionmaker(own_schema)() as session:
+        feed = FeedRepository(session).create_candidate(code="syn_commit_stake", name="Commit stakeholders")
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        saved = await client.post(f"/api/amaze/feeds/{feed.id}/stakeholders", json={"users": ["dev-requester"], "contacts": []},
+                                  headers={"X-Dev-User": "dev-backend-team"})
+        assert saved.status_code == 200, saved.text
+    assert committed(own_schema, "SELECT version, users, decided_by FROM feed_stakeholders") == [
+        (1, ["dev-requester"], "dev-backend-team")]

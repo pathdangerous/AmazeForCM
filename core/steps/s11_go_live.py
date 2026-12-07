@@ -58,6 +58,7 @@ from core.repositories.errors import (
     OwnerNotADataOwner,
     PipelineNotPassed,
     ProposalAlreadyDecided,
+    ScheduleNotSet,
     WrongProposalKind,
 )
 from core.repositories.feed_profiles import FeedProfileRepository
@@ -66,12 +67,15 @@ from core.repositories.feeds import FeedRepository
 from core.repositories.glossary import GlossaryRepository
 from core.repositories.go_lives import GoLiveRepository
 from core.repositories.loads import LoadRepository
+from core.repositories.onboarding import OnboardingRepository
 from core.repositories.proposals import ProposalRepository
 from core.repositories.source_fetches import SourceFetchRepository
 from core.repositories.transformations import TransformationRepository
 from core.repositories.pipeline_runs import PipelineRunRepository
 from core.steps.codegen import code_for_feed, store_code_version
+from core.steps.completion import completion_report
 from core.steps.errors import BackToStepNeeded, needs_a_note
+from core.steps.stakeholders import tell_stakeholders
 from core.steps.result import StepResult
 from core.steps.s1_scope import RunsAgent
 from core.steps.s12_arrival import clear_stale_load
@@ -87,6 +91,7 @@ class ApprovedScheduled(StepResult):
     go_live: GoLive
     hypercare_until: date
     daily_run_utc: str  # when the daily job loads the feed from now on
+    stakeholders_told: int = 0  # 7.31b: stakeholders sent the onboarding summary (in-app or recorded external_pending)
 
 
 class RejectedBackToStep(StepResult):
@@ -279,6 +284,10 @@ def decide_go_live(session: Session, *, proposal_id: UUID, user: User, decision:
             notifier.notify(recipient=person, subject=f"Sent back to step {back_to_step}: {feed.code}",
                             body=f"{user.display_name} rejected the go-live of {feed.code}: {note}")
         return RejectedBackToStep(back_to_step=back_to_step, note=note)
+    onboarding = OnboardingRepository(session).get_by_feed(feed.id)  # 7.31b: an onboarding with Schedule & SLA must pass it
+    if onboarding is not None and onboarding.step_states.get("schedule", "done") != "done":
+        raise ScheduleNotSet(f"schedule_not_set: the onboarding of feed {feed.code!r} has not done Schedule & SLA "
+                             f"({onboarding.step_states['schedule']}); finish that step before go-live")
     payload = proposal.payload
     current_mappings = sorted(str(m.id) for m in MappingRepository(session).current_for_feed(feed.id))
     current_rules = sorted(str(r.id) for r in RuleRepository(session).current_for_feed(feed.id))
@@ -304,4 +313,7 @@ def decide_go_live(session: Session, *, proposal_id: UUID, user: User, decision:
         notifier.notify(recipient=person, subject=f"Feed goes live: {feed.code}",
                         body=f"{user.display_name} approved the go-live of {feed.code}. It is loaded every day at "
                              f"{daily_run_utc} UTC; every load is reported until {until.isoformat()} (hypercare).")
-    return ApprovedScheduled(go_live=live, hypercare_until=until, daily_run_utc=daily_run_utc)
+    # 7.31b, T4: each stakeholder gets the completion summary, once per go-live (no model call)
+    told = tell_stakeholders(session, feed_id=feed.id, feed_code=feed.code, go_live_id=live.id,
+                             summary=completion_report(session, feed.id).words, notifier=notifier)
+    return ApprovedScheduled(go_live=live, hypercare_until=until, daily_run_utc=daily_run_utc, stakeholders_told=told)

@@ -42,8 +42,9 @@ def runs(s, feed_id) -> int:
 
 
 def test_the_order_is_mapping_before_glossary_requests():
-    assert ONBOARDING_STEPS == ("upload", "profile", "mapping", "glossary", "transformations", "rules", "go_live",
-                                "first_load", "product_ready")
+    assert ONBOARDING_STEPS == ("upload", "profile", "mapping", "glossary", "transformations", "rules",
+                                "schedule",  # 7.31b: Schedule & SLA
+                                "go_live", "first_load", "product_ready")
 
 
 def test_registering_in_the_onboarding_queues_no_glossary_run_and_the_mapping_step_follows(db_session, glossary, tmp_path):

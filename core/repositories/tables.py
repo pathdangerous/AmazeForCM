@@ -42,7 +42,7 @@ from core.domain.glossary import DATA_TYPES
 from core.domain.impact import IMPACT_KINDS, SEVERITIES
 from core.domain.load import ARRIVAL_OUTCOMES, CERTIFICATION_OUTCOMES, LOAD_STATUSES
 from core.domain.mapping import GLOSSARY_RUN_REASONS, GLOSSARY_RUN_STATUSES
-from core.domain.onboarding import EVENT_NAMES, JOB_STATUSES, ONBOARDING_STEPS, RUN_MODES, SESSION_STATUSES
+from core.domain.onboarding import EVENT_NAMES, JOB_STATUSES, JOB_STEPS, ONBOARDING_STEPS, RUN_MODES, SESSION_STATUSES
 from core.domain.product import VISIBILITIES
 from core.domain.proposal import PROPOSAL_KINDS
 from core.domain.requirement import REQUIREMENT_STATUSES
@@ -1061,11 +1061,12 @@ class SlaLevelRow(Base):
 
     __tablename__ = "sla_levels"
     __table_args__ = (
-        UniqueConstraint("sla_config_id", "event", "level"),
+        UniqueConstraint("sla_config_id", "side", "event", "level"),  # 0053: per side
         CheckConstraint(_in("event", SLA_EVENTS), name="event"),
         CheckConstraint("level BETWEEN 1 AND 4", name="level"),
         CheckConstraint("minutes BETWEEN 0 AND 10080", name="minutes"),
-        CheckConstraint("cardinality(recipients) >= 1", name="recipients"),
+        CheckConstraint("cardinality(recipients) + cardinality(contacts) >= 1", name="recipients"),
+        CheckConstraint("side IN ('receiver', 'sender')", name="side"),
     )
 
     id: Mapped[uuid.UUID] = _id()
@@ -1076,6 +1077,9 @@ class SlaLevelRow(Base):
     level: Mapped[int] = mapped_column(Integer)
     minutes: Mapped[int] = mapped_column(Integer)
     recipients: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    # phase 7.31b (0053): which ladder (receiver = us, sender = the provider) and the contacts it names besides the users
+    side: Mapped[str] = mapped_column(Text, default="receiver", server_default=text("'receiver'"))
+    contacts: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
 
 
 class SlaBreachRow(Base):
@@ -1110,9 +1114,10 @@ class EscalationSendRow(Base):
 
     __tablename__ = "escalation_sends"
     __table_args__ = (
-        UniqueConstraint("breach_id", "level"),
+        UniqueConstraint("breach_id", "side", "level"),  # 0053: per side
         CheckConstraint("level BETWEEN 1 AND 4", name="level"),
-        CheckConstraint("cardinality(recipients) >= 1", name="recipients"),
+        CheckConstraint("cardinality(recipients) + cardinality(contacts) >= 1", name="recipients"),
+        CheckConstraint("side IN ('receiver', 'sender')", name="side"),
     )
 
     id: Mapped[uuid.UUID] = _id()
@@ -1122,6 +1127,92 @@ class EscalationSendRow(Base):
     level: Mapped[int] = mapped_column(Integer)
     recipients: Mapped[list[str]] = mapped_column(ARRAY(Text))
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    side: Mapped[str] = mapped_column(Text, default="receiver", server_default=text("'receiver'"))  # 0053
+    contacts: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
+
+
+class ContactRow(Base):
+    """Phase 7.31b: one version of a contact (contact_id is stable). Append-only (migration 0053); the guard needs the next
+    version of the contact. side: receiver (us) or sender (the provider). user_id: the app user who reads in-app for it."""
+
+    __tablename__ = "contacts"
+    __table_args__ = (
+        UniqueConstraint("contact_id", "version"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="name"),
+        CheckConstraint(r"email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'", name="email"),
+        CheckConstraint("length(btrim(organisation)) BETWEEN 1 AND 200", name="organisation"),
+        CheckConstraint("side IN ('receiver', 'sender')", name="side"),
+        CheckConstraint("user_id IS NULL OR length(btrim(user_id)) > 0", name="user_id"),
+        CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    contact_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text)
+    email: Mapped[str] = mapped_column(Text)
+    organisation: Mapped[str] = mapped_column(Text)
+    side: Mapped[str] = mapped_column(Text)
+    user_id: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class FeedStakeholdersRow(Base):
+    """Phase 7.31b: one version of a feed's stakeholders, the people the feed is for (users and contacts). Append-only
+    (migration 0053); the guard needs the next version and existing contacts."""
+
+    __tablename__ = "feed_stakeholders"
+    __table_args__ = (UniqueConstraint("feed_id", "version"), CheckConstraint("version >= 1", name="version"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    users: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'::text[]"))
+    contacts: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class MessageSendRow(Base):
+    """Phase 7.31b: one message to a contact on an SLA level, or to a stakeholder at go-live. Append-only (migration 0053).
+    channel inapp: told in the app (user_id); external_pending: recorded with the contact's email, never delivered."""
+
+    __tablename__ = "message_sends"
+    __table_args__ = (
+        CheckConstraint("reason IN ('sla_escalation', 'onboarding_summary')", name="reason"),
+        CheckConstraint(
+            "(reason = 'sla_escalation' AND escalation_send_id IS NOT NULL AND go_live_id IS NULL AND contact_id IS NOT NULL) "
+            "OR (reason = 'onboarding_summary' AND go_live_id IS NOT NULL AND escalation_send_id IS NULL)",
+            name="reason_source"),
+        CheckConstraint("channel IN ('inapp', 'external_pending')", name="channel"),
+        CheckConstraint("(channel = 'external_pending' AND contact_id IS NOT NULL AND email IS NOT NULL AND user_id IS NULL) "
+                        "OR (channel = 'inapp' AND user_id IS NOT NULL AND email IS NULL)", name="channel_target"),
+        CheckConstraint("length(btrim(subject)) > 0", name="subject"),
+        CheckConstraint("length(btrim(body)) > 0", name="body"),
+        Index("uq_message_sends_escalation_contact", "escalation_send_id", "contact_id", unique=True,
+              postgresql_where=text("reason = 'sla_escalation'")),
+        Index("uq_message_sends_summary_contact", "go_live_id", "contact_id", unique=True,
+              postgresql_where=text("reason = 'onboarding_summary' AND contact_id IS NOT NULL")),
+        Index("uq_message_sends_summary_user", "go_live_id", "user_id", unique=True,
+              postgresql_where=text("reason = 'onboarding_summary' AND contact_id IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    escalation_send_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("escalation_sends.id"))
+    go_live_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("feed_go_lives.id"))
+    user_id: Mapped[str | None] = mapped_column(Text)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    channel: Mapped[str] = mapped_column(Text)
+    email: Mapped[str | None] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(Text)
 
 
 class BreachClosureRow(Base):
@@ -1630,7 +1721,7 @@ class OnboardingJobRow(Base):
 
     __tablename__ = "onboarding_jobs"
     __table_args__ = (
-        CheckConstraint(_in("step", ONBOARDING_STEPS), name="step"),
+        CheckConstraint(_in("step", JOB_STEPS), name="step"),  # 7.31b: Schedule & SLA has no job
         CheckConstraint(_in("status", JOB_STATUSES), name="status"),
         CheckConstraint("attempt >= 0", name="attempt"),
         CheckConstraint("status <> 'running' OR lease_until IS NOT NULL", name="running_has_a_lease"),

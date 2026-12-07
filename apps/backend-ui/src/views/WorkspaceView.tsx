@@ -4,7 +4,7 @@ import { LoadingSkeleton, StickyFooter } from "../../../ui-shared/phase711";
 import {
   addItem, apiGet, approveConfident, approveStep, decideCannotMap, decideItem, DecisionNeeded, describeError, editItem, enterStep,
   getTimeline, getWorkspace, goBack, ITEM_STEPS, ONBOARDING_STEPS, setKeyPolicy, uploadFeedFile, type Health, type KeyPolicy, type OnboardingItem, type StepName,
-  type TimelineEntry, type Visibility, type Workspace,
+  type TimelineEntry, type User, type Visibility, type Workspace,
 } from "../api";
 import AgentPanel from "./AgentPanel";
 import AddItem from "./steps/AddItem";
@@ -16,13 +16,16 @@ import MappingPanel from "./steps/MappingPanel";
 import ProductReadyPanel from "./steps/ProductReadyPanel";
 import ProfilePanel from "./steps/ProfilePanel";
 import RulesPanel from "./steps/RulesPanel";
+import SchedulePanel from "./steps/SchedulePanel";
 import type { ItemActions } from "./steps/shared";
 import TransformationsPanel from "./steps/TransformationsPanel";
 
 const POLL_MS = 2000;
 
 // The onboarding workspace (phase 7.8, tasks 7.2 and 7.3b): stepper, the viewed step's panel, the agent panel, a footer.
-export default function WorkspaceView({ id, devUser, people = {} }: { id: string; devUser: string; people?: Record<string, string> }) {
+export default function WorkspaceView({ id, devUser, people = {}, me = null }: {
+  id: string; devUser: string; people?: Record<string, string>; me?: User | null; // me: who may change Schedule & SLA (7.31b)
+}) {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [viewedWs, setViewedWs] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -176,7 +179,8 @@ export default function WorkspaceView({ id, devUser, people = {} }: { id: string
   };
 
   // One Back control: it goes back to the earlier done step being viewed (clicked in the stepper).
-  const backTo: StepName | null = !atCurrent && shown !== "upload" && shownState === "done"
+  // (7.31b: not to Schedule & SLA: it has no agent to run again, and its settings stay editable when viewed)
+  const backTo: StepName | null = !atCurrent && shown !== "upload" && shown !== "schedule" && shownState === "done"
     && ONBOARDING_STEPS.indexOf(shown) < ONBOARDING_STEPS.indexOf(current) ? shown : null;
   const preAccepted = atCurrent ? ws.items.filter((i) => i.status === "pending" && i.pre_accepted).length : 0;
   const confident = atCurrent ? ws.items.filter((i) => i.status === "pending" && i.pre_accepted && !i.waiting_for).length : 0;
@@ -239,6 +243,8 @@ export default function WorkspaceView({ id, devUser, people = {} }: { id: string
     main = <TransformationsPanel {...panel} onKeyPolicy={(p) => void saveKeyPolicy(p)} keyPolicyError={keyPolicyError} />;
   } else if (shown === "rules") {
     main = <RulesPanel {...panel} devUser={devUser} />;
+  } else if (shown === "schedule") { // phase 7.31b: the feed page's own settings, no agent
+    main = <SchedulePanel ws={view} me={me} devUser={devUser} people={people} onChanged={() => void load()} />;
   } else if (shown === "go_live") {
     main = <GoLiveSummary {...panel} visibility={visibility} onVisibility={setVisibilityChoice} devUser={devUser} />;
   } else if (shown === "first_load") {

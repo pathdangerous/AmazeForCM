@@ -6,7 +6,9 @@ import { formatWhen } from "../theme";
 // Phase 7.32a, T4: "Depends on" in the feed page's Schedule section (plan docs/plans/phase-7.32a.md). A person's setting, by the
 // backend team: the registered feeds this one waits for before it is loaded. Native checkboxes. Below: the open wait, and the
 // feeds that depend on this one. The server refuses a cycle, the feed itself or an unregistered feed (422).
-export default function DependenciesPanel({ feedId, me, devUser }: { feedId: string; me: User | null; devUser: string }) {
+export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
+  feedId: string; me: User | null; devUser: string; onSaved?: () => void; // 7.31b: the onboarding step reads again
+}) {
   const [answer, setAnswer] = useState<DependenciesAnswer | null>(null);
   const [reads, setReads] = useState(0);
   const [draft, setDraft] = useState<string[] | null>(null);
@@ -36,6 +38,7 @@ export default function DependenciesPanel({ feedId, me, devUser }: { feedId: str
       setNote(`Saved as version ${saved.version.version}.`);
       setDraft(null);
       setReads((n) => n + 1);
+      onSaved?.();
     } catch (err: unknown) {
       setError(describeError(err));
     } finally {

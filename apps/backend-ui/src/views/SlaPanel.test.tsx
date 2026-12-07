@@ -111,3 +111,43 @@ test("the form refuses minutes that do not increase and running long without its
   for (let n = 3; n <= 4; n += 1) fireEvent.click(screen.getByTestId("sla-failed-add"));
   expect((screen.getByTestId("sla-failed-add") as HTMLButtonElement).disabled).toBe(true);
 });
+
+// Phase 7.31b, T2: the provider's side, contacts on a level, and a send to a contact outside the app shown as not sent.
+const PAT = { id: "r1", contact_id: "00000000-0000-4000-8000-0000000000c7", version: 1, created_at: "2026-12-07T08:00:00Z",
+              decided_by: "dev-operator", name: "Pat Provider", email: "pat@vendor.example", organisation: "Synthetic Vendor",
+              side: "sender" as const, user_id: null };
+
+test("a provider-side level names a contact; the post carries the sender side", async () => {
+  const saved = { outcome: "sla_saved", sla: { ...CONFIG, version: 2 } };
+  const stub = show({ ...NOT_SET, contacts: [PAT] }, EDEN, "recurring", { [`POST ${URL}`]: saved });
+  fireEvent.click(await screen.findByTestId("sla-change"));
+  fireEvent.click(screen.getByTestId("sla-failed-add"));
+  fireEvent.click(screen.getByTestId("sla-failed-level-1-user-dev-exceptions"));
+  fireEvent.click(screen.getByTestId("sla-sender-failed-add"));
+  expect(screen.getByTestId("sla-errors").textContent).toContain("Failed (provider side) level 1: choose at least one person or contact");
+  fireEvent.click(screen.getByTestId("sla-sender-failed-level-1-contact-Pat Provider"));
+  await waitFor(() => expect((screen.getByTestId("sla-save") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByTestId("sla-save"));
+  await screen.findByTestId("sla-note");
+  const post = stub.mock.calls.find(([u, init]) => String(u) === URL && init?.method === "POST")!;
+  expect(JSON.parse(post[1]?.body as string)).toEqual({
+    late: [], running_long: [], running_long_minutes: null,
+    failed: [{ level: 1, minutes: 0, recipients: ["dev-exceptions"] }],
+    sender: { late: [], running_long: [], failed: [{ level: 1, minutes: 0, recipients: [], contacts: [PAT.contact_id] }] },
+  });
+});
+
+test("the ladder in force names the provider side, and a send to a contact outside the app says it was not sent", async () => {
+  const config = { ...CONFIG, sender: { late: [], running_long: [],
+                                        failed: [{ level: 1, minutes: 0, recipients: [], contacts: [PAT.contact_id] }] } };
+  const breach = { ...BREACH, sends: [...BREACH.sends, { level: 1, side: "sender", recipients: [], sent_at: "2026-12-04T10:00:30Z",
+    contacts: [{ contact_id: PAT.contact_id, name: "Pat Provider", channel: "external_pending", email: "pat@vendor.example",
+                 user_id: null }] }] };
+  show({ ...SHOWN, current: config, versions: [config], breaches: [breach], contacts: [PAT] });
+  expect((await screen.findByTestId("sla-current-sender-failed")).textContent).toBe(
+    "Failed, provider side: level 1 Pat Provider at 0 min");
+  const sends = screen.getAllByTestId("sla-send").map((s) => s.textContent ?? "");
+  expect(sends.filter((s) => s.startsWith("Provider side level 1 to Pat Provider (external, not sent: pat@vendor.example), ")))
+    .toHaveLength(1);
+  expect(sends.filter((s) => s.startsWith("Level 1 to Eden Exceptions, "))).toHaveLength(1);
+});

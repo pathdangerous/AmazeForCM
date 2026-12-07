@@ -40,9 +40,10 @@ def session(sessions, feed):
 
 # ---------------------------------------------------------------- sessions
 
-def test_the_steps_are_the_nine_in_order():
-    assert ONBOARDING_STEPS == ("upload", "profile", "mapping", "glossary", "transformations", "rules", "go_live",
-                                "first_load", "product_ready")
+def test_the_steps_are_the_ten_in_order():
+    assert ONBOARDING_STEPS == ("upload", "profile", "mapping", "glossary", "transformations", "rules",
+                                "schedule",  # 7.31b: Schedule & SLA (an older session has the other nine only)
+                                "go_live", "first_load", "product_ready")
 
 
 def test_a_new_session_has_uploaded_and_stands_at_profile(session, feed):

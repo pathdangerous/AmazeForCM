@@ -55,6 +55,7 @@ from core.domain.manual import (
 )
 from core.domain.mapping import GlossaryProposalPayload, MappingProposalPayload
 from core.domain.onboarding import (
+    NO_JOB_STEPS,
     ONBOARDING_STEPS,
     AgentNote,
     ApproveOptions,
@@ -96,8 +97,14 @@ from core.repositories.errors import (
     StepJobActive,
     StepNotEnterable,
     StepNotReady,
+    ScheduleNotSet,
 )
 from core.repositories.certifications import LoadCertificationRepository
+from core.repositories.dependencies import DependencyRepository
+from core.repositories.file_patterns import FilePatternRepository
+from core.repositories.schedules import FeedScheduleRepository
+from core.repositories.sla import SlaRepository
+from core.steps.stakeholders import current_stakeholders
 from core.repositories.configuration import MappingRepository, RuleRepository
 from core.repositories.feed_profiles import FeedProfileRepository
 from core.repositories.feed_registrations import FeedRegistrationRepository
@@ -240,8 +247,23 @@ def _system(proposal: Proposal) -> User:
                 roles=list(proposal.required_approver_roles))
 
 
-def _next_step(step: str) -> str:
-    return ONBOARDING_STEPS[ONBOARDING_STEPS.index(step) + 1]
+def _next_step(step: str, states: Mapping[str, str]) -> str:
+    """The next step this session has: a session made before 0053 has no Schedule & SLA and skips it (7.31b)."""
+    return next(s for s in ONBOARDING_STEPS[ONBOARDING_STEPS.index(step) + 1:] if s in states)
+
+
+def schedule_parts_not_set(session: Session, feed_id: UUID) -> list[str]:
+    """Schedule & SLA (7.31b): the parts of the step not set yet, in the panel's order. Only "Schedule" blocks the step."""
+    feed = FeedRepository(session).get(feed_id)
+    deps = DependencyRepository(session).current(feed_id)
+    pattern = FilePatternRepository(session).current(feed_id)
+    people = current_stakeholders(session, feed_id)
+    parts = [("Schedule", FeedScheduleRepository(session).current(feed_id) is None),
+             ("SLA", SlaRepository(session).current(feed_id) is None),
+             ("Load dependencies", deps is None or not deps.depends_on),
+             ("File-name pattern", feed.connector == "dropzone" and (pattern is None or pattern.pattern is None)),
+             ("Stakeholders", people is None or not (people.users or people.contacts))]
+    return [name for name, missing in parts if missing]
 
 
 def confidence_of(proposal: Proposal, scores: Mapping[str, Mapping[str, float]] | None = None) -> float | None:
@@ -416,6 +438,11 @@ def _reject_pending(session: Session, sessions: OnboardingRepository, sess: Onbo
 
 def _enter(session: Session, sess: OnboardingSession, step: str, *, actor: str, rerun: bool) -> None:
     sessions, jobs = OnboardingRepository(session), OnboardingJobRepository(session)
+    if step in NO_JOB_STEPS:  # 7.31b: Schedule & SLA has no agent and no job; a person sets it and moves on
+        sessions.move_to(sess.id, step)
+        sessions.set_step_state(sess.id, step, "ready")
+        sessions.add_event(sess.id, step=step, event="entered", actor=actor)
+        return
     if rerun:
         _reject_pending(session, sessions, sess, step)
     sessions.move_to(sess.id, step)
@@ -505,7 +532,7 @@ def back(session: Session, *, session_id: UUID, to_step: str, user: User) -> Onb
         jobs.discard(active.id)  # its answer is no longer wanted: the lease check discards it
     sessions.add_event(session_id, step=to_step, event="back", actor=user.id, detail={"from": sess.current_step})
     for later in ONBOARDING_STEPS[ONBOARDING_STEPS.index(to_step) + 1:]:
-        if sess.step_states[later] != "waiting":
+        if sess.step_states.get(later, "waiting") != "waiting":  # a session without Schedule & SLA never gains it
             sessions.set_step_state(session_id, later, "stale")
             sessions.add_event(session_id, step=later, event="stale", actor=user.id)
     _enter(session, sess, to_step, actor=user.id, rerun=True)
@@ -895,7 +922,7 @@ def approve_and_next(session: Session, *, session_id: UUID, user: User, ctx: Onb
         return StepAdvance(moved=False, current_step=step, approved=approved, waiting_for=SECOND_PERSON)
     sessions.set_step_state(session_id, step, "done")
     sessions.add_event(session_id, step=step, event="done", actor=user.id)
-    following = _next_step(step)
+    following = _next_step(step, sess.step_states)
     _enter(session, sessions.get(session_id), following, actor=user.id, rerun=sess.step_states[following] == "stale")
     return StepAdvance(moved=True, current_step=following, approved=approved)
 
@@ -1051,6 +1078,9 @@ def _approve(session: Session, sess: OnboardingSession, step: str, items: list[O
                            backend_team=_with_role(ctx, "backend_team"), operations=_with_role(ctx, "operations"),
                            role_holders=lambda role: _with_role(ctx, role))
             approved.append(item.proposal_id)
+    elif step == "schedule":  # 7.31b: done when a schedule exists; the SLA, dependencies, pattern and stakeholders are optional
+        if FeedScheduleRepository(session).current(sess.feed_id) is None:
+            raise ScheduleNotSet("schedule_not_set: set the schedule (recurring or one-time) before going on")
     else:
         raise StepNotReady(f"{step} has nothing to approve")
     return approved, waiting
@@ -1514,6 +1544,8 @@ def _step_inputs(session: Session, sess: OnboardingSession, step: str, items: li
             rows = StandardRecordRepository(session).count(test.id)
             facts.append(InputFact(label="Test load",
                                    value=f"{test.status.replace('_', ' ')}" + (f", {rows} rows" if rows else "")))
+    if step == "schedule":
+        found["not_set"] = schedule_parts_not_set(session, feed_id)
     if step == "first_load":
         facts += first_load_facts(session, feed_id)
         found["load_summary"] = latest_load_summary(session, feed_id)
@@ -1544,7 +1576,7 @@ def workspace(session: Session, *, session_id: UUID, settings: Settings | None =
         return found[-1].detail.get("message") if found else None
 
     views = []
-    for name in ONBOARDING_STEPS:
+    for name in [s for s in ONBOARDING_STEPS if s in sess.step_states]:  # 7.31b: an older session has no Schedule & SLA
         state = sess.step_states[name]
         detail = why_failed(name) if state == "failed" else None
         if name == step and any(i.waiting_for for i in current_items):
@@ -1584,6 +1616,8 @@ def workspace(session: Session, *, session_id: UUID, settings: Settings | None =
         blocked = f"{len(blocking)} item(s) need a decision first."
     elif undecided := _undecided_columns(session, sess, step):
         blocked = _cannot_map_message(undecided)
+    elif step == "schedule" and FeedScheduleRepository(session).current(sess.feed_id) is None:
+        blocked = "Set the schedule first (recurring or one-time): the step is done when a schedule exists."
     else:
         blocked = None
     key_policy = None

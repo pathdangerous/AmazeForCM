@@ -4,7 +4,7 @@ import { StatusChip } from "./phase711";
 
 export const STEP_LABELS: Record<StepName, string> = {
   upload: "Onboard", profile: "Profile", mapping: "Mapping", glossary: "Glossary requests", transformations: "Transformations",
-  rules: "Rules", go_live: "Go-live", first_load: "First load", product_ready: "Product ready",
+  rules: "Rules", schedule: "Schedule & SLA", go_live: "Go-live", first_load: "First load", product_ready: "Product ready",
 };
 export const STATE_LABELS: Record<StepState, string> = {
   waiting: "waiting", agent_working: "waiting for agent", needs_decision: "needs decision", ready: "ready",

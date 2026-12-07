@@ -28,49 +28,74 @@ class SlaLevel(BaseModel):
 
     level: Annotated[int, Field(ge=1)]
     minutes: Annotated[int, Field(ge=0, le=10080)]  # at most a week after the breach
-    recipients: list[UserId]
+    recipients: list[UserId] = []  # backend users, told in-app
+    contacts: list[UUID] = []  # phase 7.31b: contacts (contact_id); in-app through their user, else recorded external_pending
 
 
-class SlaInput(BaseModel):
+Side = Literal["receiver", "sender"]
+SIDES: tuple[Side, ...] = ("receiver", "sender")
+
+
+class SideLevels(BaseModel):
+    """Phase 7.31b: the provider's (sender) ladder of each event. Optional: empty is off."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     late: list[SlaLevel] = []
     failed: list[SlaLevel] = []
     running_long: list[SlaLevel] = []
+
+
+def _check_ladder(levels: list[SlaLevel], words: str) -> None:
+    if len(levels) > MAX_LEVELS:
+        raise ValueError(f"{words}: at most {MAX_LEVELS} levels")
+    if [lv.level for lv in levels] != list(range(1, len(levels) + 1)):
+        raise ValueError(f"{words}: the levels must be numbered 1, 2, ... with no gap")
+    for lv in levels:
+        if not lv.recipients and not lv.contacts:
+            raise ValueError(f"{words} level {lv.level}: at least one recipient (a person or a contact)")
+        if len(set(lv.recipients)) != len(lv.recipients) or len(set(lv.contacts)) != len(lv.contacts):
+            raise ValueError(f"{words} level {lv.level}: a recipient is named twice")
+    if levels and levels[0].minutes != 0:
+        raise ValueError(f"{words}: level 1 is at 0 minutes")
+    for before, after in zip(levels, levels[1:]):
+        if after.minutes <= before.minutes:
+            raise ValueError(f"{words} level {after.level}: more minutes than level {before.level}")
+
+
+class SlaInput(BaseModel):
+    """The receiver side (us) is the 7.31 shape (late, failed, running_long); `sender` is the provider's side (7.31b). A 7.31
+    body is still valid and means receiver-only."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    late: list[SlaLevel] = []
+    failed: list[SlaLevel] = []
+    running_long: list[SlaLevel] = []
+    sender: SideLevels = SideLevels()
     running_long_minutes: Annotated[int, Field(ge=1, le=1440)] | None = None  # N: a load still received N minutes after
     note: Annotated[str, StringConstraints(max_length=500)] | None = None
 
     @model_validator(mode="after")
     def _ladders_fit(self) -> SlaInput:
-        for event in EVENTS:
-            levels = self.levels(event)
-            words = event_words(event)
-            if len(levels) > MAX_LEVELS:
-                raise ValueError(f"{words}: at most {MAX_LEVELS} levels")
-            if [lv.level for lv in levels] != list(range(1, len(levels) + 1)):
-                raise ValueError(f"{words}: the levels must be numbered 1, 2, ... with no gap")
-            for lv in levels:
-                if not lv.recipients:
-                    raise ValueError(f"{words} level {lv.level}: at least one recipient")
-                if len(set(lv.recipients)) != len(lv.recipients):
-                    raise ValueError(f"{words} level {lv.level}: a recipient is named twice")
-            if levels and levels[0].minutes != 0:
-                raise ValueError(f"{words}: level 1 is at 0 minutes")
-            for before, after in zip(levels, levels[1:]):
-                if after.minutes <= before.minutes:
-                    raise ValueError(f"{words} level {after.level}: more minutes than level {before.level}")
-        if self.running_long and self.running_long_minutes is None:
+        for side in SIDES:
+            for event in EVENTS:
+                _check_ladder(self.levels(event, side), event_words(event) + (" (sender side)" if side == "sender" else ""))
+        if (self.running_long or self.sender.running_long) and self.running_long_minutes is None:
             raise ValueError("running long: say after how many minutes a load is running long")
         return self
 
-    def levels(self, event: str) -> list[SlaLevel]:
-        return list(getattr(self, event))
+    def levels(self, event: str, side: str = "receiver") -> list[SlaLevel]:
+        return list(getattr(self if side == "receiver" else self.sender, event))
 
     def events_on(self) -> list[SlaEvent]:
-        return [e for e in EVENTS if self.levels(e)]
+        return [e for e in EVENTS if any(self.levels(e, side) for side in SIDES)]
 
     def recipients(self) -> set[str]:
-        return {r for e in EVENTS for lv in self.levels(e) for r in lv.recipients}
+        return {r for side in SIDES for e in EVENTS for lv in self.levels(e, side) for r in lv.recipients}
+
+    def contact_ids(self) -> set[UUID]:
+        return {c for side in SIDES for e in EVENTS for lv in self.levels(e, side) for c in lv.contacts}
 
 
 class SlaConfig(SlaInput):

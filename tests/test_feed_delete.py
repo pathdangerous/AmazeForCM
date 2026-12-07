@@ -37,7 +37,9 @@ DIRECT = ("code_versions", "feed_go_lives", "feed_key_policies", "feed_profiles"
           # 0049 (phase 7.32a): a feed's dependencies, its waits and their closures
           "feed_dependencies", "dependency_waits", "dependency_wait_closures",
           # 0052 (phase 7.35): a drop-folder feed's file-name pattern versions
-          "feed_file_patterns")
+          "feed_file_patterns",
+          # 0053 (phase 7.31b): a feed's stakeholders and the messages sent to contacts and stakeholders
+          "feed_stakeholders", "message_sends")
 CHILDREN = {
     "load_stages": "load_id IN (SELECT id FROM loads WHERE feed_id = :f)",
     "product_elements": "product_id IN (SELECT id FROM products WHERE feed_id = :f)",

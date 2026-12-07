@@ -27,9 +27,9 @@ from apps.api.jobs import (
     register_report_job,
     register_sla_check,
 )
-from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, defect_pages, defect_suggestions, defects, dependencies, dev_identity,
+from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, contacts, defect_pages, defect_suggestions, defects, dependencies, dev_identity,
                               exceptions, file_pattern, glossary_upload, health, impact, market_api, monitoring, notifications, onboarding, overview,
-                              reports, rule_rows, schedules, sla, uploads)
+                              reports, rule_rows, schedules, sla, stakeholders, uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
 from ports.identity import get_identity
@@ -152,6 +152,8 @@ app.include_router(schedules.router)
 app.include_router(sla.router)  # phase 7.31
 app.include_router(dependencies.router)  # phase 7.32a
 app.include_router(file_pattern.router)  # phase 7.35
+app.include_router(contacts.router)  # phase 7.31b
+app.include_router(stakeholders.router)  # phase 7.31b
 app.include_router(reports.router)
 app.include_router(audit.router)
 app.include_router(glossary_upload.router)

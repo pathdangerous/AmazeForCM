@@ -2,6 +2,7 @@ import { Anchor, NativeSelect, Title } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
+import ContactsView from "./views/ContactsView";
 import DefectsView from "./views/DefectsView";
 import ExceptionManagerView from "./views/ExceptionManagerView";
 import FeedRegistryView from "./views/FeedRegistryView";
@@ -31,6 +32,7 @@ const VIEWS = {
   feeds: "Feeds",
   glossary: "Glossary",
   defects: "Defects",
+  contacts: "Contacts",
   status: "Status",
   notifications: "Notifications",
   reports: "Reports",
@@ -59,7 +61,7 @@ const NAV_OF: Record<View, keyof typeof VIEWS> = {
   overview: "overview", monitoring: "monitoring", exceptions: "exceptions",
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
   glossary: "glossary", defects: "defects", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
-  settings: "settings",
+  settings: "settings", contacts: "contacts",
 };
 
 function elementFromHash(): string | null {
@@ -261,6 +263,7 @@ function App() {
                         changed={changed} onChange={onChange} initialKey={elementKey} />
         )}
         {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} roles={me?.roles ?? []} />}
+        {view === "contacts" && <ContactsView devUser={me ? selected : ""} me={me} people={people} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (
@@ -269,7 +272,7 @@ function App() {
           }} />
         )}
         {view === "onboarding" && onboardingId && (
-          <WorkspaceView id={onboardingId} devUser={me ? selected : ""} people={people} />
+          <WorkspaceView id={onboardingId} devUser={me ? selected : ""} people={people} me={me} />
         )}
         {view === "feeds" && !feedId && <FeedRegistryView devUser={me ? selected : ""} people={people} me={me} search={feedSearch} />}
         {view === "feeds" && feedId && (

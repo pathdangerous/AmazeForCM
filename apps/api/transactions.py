@@ -149,6 +149,12 @@ NOT_FOUND = NOT_FOUND + (ApiKeyNotFound,)
 from core.repositories.errors import HasDependents  # noqa: E402
 
 CONFLICTS = CONFLICTS + (HasDependents,)
+# phase 7.31b: an unknown contact is not found; Approve & next on Schedule & SLA, or a go-live, with the step not done
+from core.repositories.errors import ScheduleNotSet  # noqa: E402
+from core.steps.contacts import ContactNotFound  # noqa: E402
+
+NOT_FOUND = NOT_FOUND + (ContactNotFound,)
+CONFLICTS = CONFLICTS + (ScheduleNotSet,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

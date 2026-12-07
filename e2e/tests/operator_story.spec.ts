@@ -6,7 +6,7 @@ import { BACKEND, CONSUMER, consume, upload, walk } from "../operator_flow";
 // downloads and shows the whole table (phase 7.27: there is no preview). Mock provider, four-eyes off (the default of REQUIRE_FOUR_EYES in the run).
 //   cd e2e; npx playwright test tests/operator_story.spec.ts
 
-test("the operator story: upload, nine steps, release, download and show the whole table", async ({ browser }) => {
+test("the operator story: upload, ten steps (7.31b: Schedule & SLA), release, download and show the whole table", async ({ browser }) => {
   const backend = await (await browser.newContext()).newPage();
   await upload(backend);
   await walk(backend);

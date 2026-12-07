@@ -70,6 +70,7 @@ from ports.llm.base import LLMUnavailable
 from ports.llm.mock import MockProvider
 from ports.notify.inapp import InAppNotifier
 from ports.storage.local import LocalBlobStore
+from tests.schedules import DEFAULT_INPUT
 
 DEMO = Path(__file__).resolve().parent.parent / "fixtures" / "synthetic" / "Synthetic_Security_Master.xlsx"
 IDENTITY = DevIdentity()
@@ -142,7 +143,10 @@ class World:
     settings: Settings
 
 
-def make_world(db_session, tmp_path, *, provider=None, four_eyes: bool = False, **settings_over) -> World:
+def make_world(db_session, tmp_path, *, provider=None, four_eyes: bool = False, schedule=DEFAULT_INPUT,
+               **settings_over) -> World:
+    """7.31b: the feed has a schedule, as /confirm always writes one, so the Schedule & SLA step can be done; schedule=None
+    makes a feed with none (the step then refuses with schedule_not_set)."""
     FourEyesRepository(db_session).set(four_eyes, set_by="test", reason="Synthetic.")
     db_session.commit()
     blobs, dropzone = LocalBlobStore(tmp_path / "blob"), tmp_path / "dropzone"
@@ -151,7 +155,7 @@ def make_world(db_session, tmp_path, *, provider=None, four_eyes: bool = False, 
     uploaded = confirm_upload(
         db_session, upload_id=upload.upload_id, filename=DEMO.name, feed_code="syn_security_master",
         feed_name="Security master", sheet=None, header_row=None, blob_store=blobs, user=OPERATOR,
-        notifier=InAppNotifier(db_session), backend_team=["dev-operator"], dropzone_root=dropzone)
+        notifier=InAppNotifier(db_session), backend_team=["dev-operator"], dropzone_root=dropzone, schedule=schedule)
     db_session.commit()
     settings = Settings(_env_file=None, dropzone_root=dropzone, **settings_over)
 
@@ -642,7 +646,7 @@ def four_eyes_on_the_rules_wait_for_a_second_person_who_then_moves_the_step_on(w
     assert not again.moved and again.waiting_for == "a second person"
 
     done = approve(w, user=CHECKER)
-    assert done.moved and current(w).current_step == "go_live"
+    assert done.moved and current(w).current_step == "schedule"  # 7.31b: Schedule & SLA comes after the rules
     approvals = [(a.role, a.decided_by) for i in ws.items for a in ProposalRepository(db_session).approvals(i.proposal_id)]
     assert ("data_steward", "dev-operator") in approvals and ("checker", "dev-checker") in approvals
 
@@ -661,7 +665,8 @@ def a_first_load_that_is_held_fails_the_step_and_shows_the_outcome(w: World) -> 
     assert after.step_states["first_load"] == "failed" and after.status == "active"
     assert after.current_step == "first_load" and after.step_states["product_ready"] == "waiting"
     ws = view(w)
-    assert "held" in ws.progress and "trust score" in ws.progress and ws.steps[7].detail == ws.progress
+    first_load = next(s for s in ws.steps if s.name == "first_load")  # 7.31b: by name, the steps are ten now
+    assert "held" in ws.progress and "trust score" in ws.progress and first_load.detail == ws.progress
     assert not ws.can_approve
     # follow-up item 2: the panel's facts and message are the latest load's; earlier loads are timeline lines
     assert ws.inputs.load_summary and "held" in ws.inputs.load_summary
@@ -692,6 +697,9 @@ def a_first_load_that_is_held_fails_the_step_and_shows_the_outcome(w: World) -> 
     # and the way on works against the guards (versions, not edits): the rules again, a next go-live version, the load
     work(w)  # the rules job answers again
     settle(w, "rejected")  # this time the operator rejects the rules that flag rows
+    approve(w)
+    # 7.31b: Schedule & SLA was stale; it is entered again as ready (no agent) and passed with the schedule in force
+    assert current(w).current_step == "schedule" and current(w).step_states["schedule"] == "ready"
     approve(w)
     work(w)  # the go-live step: a test load and the summary
     assert current(w).current_step == "go_live"
