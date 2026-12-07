@@ -27,8 +27,8 @@ AUTO_ACCEPT_CONFIDENCE the item is shown as pre-accepted (an event by `system`);
 Approve & next. Below it, or None (a tie), the item needs a decision. An item the operator edits is accepted by the
 editor (a `pre_accepted` event with the editor as actor).
 
-Lock order of the calls that take locks here: the feed row, then the session row, then the proposal rows (the
-workers' finishing transaction takes only the session row, so no cycle). Agents arrive as arguments (StepAgents): this
+Lock order of the calls that take locks here (lock_onboarding()): the source lock, the feed row, the session row, then
+the proposal rows (the workers' finishing transaction takes only the session row, so no cycle). Agents arrive as arguments (StepAgents): this
 module never imports `agents` or `ports.llm`. Repositories flush; the caller commits (run_job commits its own).
 """
 
@@ -466,7 +466,7 @@ def approve_confident(session: Session, *, session_id: UUID, step: str, user: Us
     the current step, through the step's own decision function, one approval row per item (rule 1). Confident: pending,
     pre-accepted by confidence (or by its editor) and not waiting for a second person. The step does not move on.
     StepNotEnterable: not an item step, or not the step this onboarding is on; StepNotReady: no answer yet."""
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     if step not in ITEM_STEPS or sess.status == "done" or step != sess.current_step:
         raise StepNotEnterable(f"Approve all confident is for the current step, one of {', '.join(ITEM_STEPS)}; "
                                f"this onboarding is on {sess.current_step}, not {step}")
@@ -484,10 +484,14 @@ def approve_confident(session: Session, *, session_id: UUID, step: str, user: Us
                              workspace=workspace(session, session_id=session_id, settings=ctx.settings))
 
 
-def _locked(session: Session, session_id: UUID) -> OnboardingSession:
-    """The feed row, then the session row, both fresh. Every action starts here: OnboardingRejected (7.36d)."""
-    sessions = OnboardingRepository(session)
-    FeedRepository(session).lock(sessions.get(session_id).feed_id)
+def lock_onboarding(session: Session, session_id: UUID) -> OnboardingSession:
+    """The source lock, the feed row, then the session row, both fresh: the one lock order (7.36e), the same as
+    sign_off()'s, which an action here may call. Every action starts here: OnboardingRejected (7.36d)."""
+    sessions, feeds = OnboardingRepository(session), FeedRepository(session)
+    feed = feeds.get(sessions.get(session_id).feed_id)
+    if feed.source_code:
+        lock_source(session, feed.source_code)
+    feeds.lock(feed.id)
     sess = sessions.lock(session_id)
     refuse_rejected(session, sess)
     return sess
@@ -517,7 +521,7 @@ def start_session(session: Session, *, feed_id: UUID, user: User) -> OnboardingS
 def enter_step(session: Session, *, session_id: UUID, step: str, user: User) -> OnboardingSession:
     """Run the current step's agent again (after a failure, or a stale step). StepNotEnterable: not the current step,
     a step that is done, or a finished session. StepJobActive: the agent is already working."""
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     if sess.status == "done" or step != sess.current_step or step not in AGENT_STEPS + ("first_load",):
         raise StepNotEnterable(f"{step} is not the step this onboarding is on ({sess.current_step})")
     state = sess.step_states[step]
@@ -532,7 +536,7 @@ def enter_step(session: Session, *, session_id: UUID, step: str, user: User) -> 
 def back(session: Session, *, session_id: UUID, to_step: str, user: User) -> OnboardingSession:
     """Go back to a step already reached: every later step that was entered becomes stale, the step's pending
     proposals are rejected by `system`, and its agent runs again. BackNotAllowed once the owner approved go-live."""
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     if sess.status == "done" or to_step not in BACKABLE:
         raise BackNotAllowed(f"Back goes to one of {', '.join(BACKABLE)}, on an unfinished onboarding; not to {to_step}")
     if ONBOARDING_STEPS.index(to_step) > ONBOARDING_STEPS.index(sess.current_step):
@@ -918,7 +922,7 @@ def approve_and_next(session: Session, *, session_id: UUID, user: User, ctx: Onb
     at go-live with a pending item (StepNotReady otherwise); at go-live only the registration's owner may change it
     (NotAnApprover)."""
     options = options or ApproveOptions()
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     step = sess.current_step
     if sess.status == "done" or sess.step_states[step] not in ("ready", "needs_decision"):
         raise StepNotReady(f"{step} has no answer to approve ({sess.step_states[step]})")
@@ -986,7 +990,7 @@ def decide_cannot_map(session: Session, *, session_id: UUID, action: str, column
     feed's run, ask again in a moment; StepNotEnterable, NotAnApprover from the step it goes through."""
     if action not in ("ignore", "request", "hold"):
         raise ValueError(f"{action!r} is not a choice for a cannot-map column")
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     step = sess.current_step
     if sess.status == "done" or step not in ("mapping", "glossary"):
         raise StepNotEnterable(f"A column is chosen for at mapping or glossary; this onboarding is on {step}")
@@ -1160,7 +1164,7 @@ def edit_item(session: Session, *, session_id: UUID, proposal_id: UUID, payload:
     call (ProposalRepository.edit), event `edited` ("edited by"), and the editor's own acceptance (`pre_accepted` with
     the editor as actor). The agent's answer in the log stays as it was. ProposalEditRefused, ProposalAlreadyDecided,
     NotAnApprover, StepNotEnterable (not an item of the current step)."""
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     proposals = ProposalRepository(session)
     old = proposals.get(proposal_id)
     step = _item_step(session, sess, old)
@@ -1191,11 +1195,7 @@ def decide_summary(session: Session, *, session_id: UUID, proposal_id: UUID, use
     reject too. Reject (7.36d): the rejected sign-off now, with the note as its reason, which ends the onboarding.
     ProposalNotFound, ProposalAlreadyDecided, NotAnApprover, SignoffDoesNotFit (Reject with no note),
     OnboardingRejected."""
-    if decision == "rejected":  # sign_off() takes the source lock; it comes before the feed row
-        feed = FeedRepository(session).get(OnboardingRepository(session).get(session_id).feed_id)
-        if feed.source_code:
-            lock_source(session, feed.source_code)
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     proposal = ProposalRepository(session).get(proposal_id)
     if proposal.feed_id != sess.feed_id:
         raise ProposalNotFound(f"Proposal {proposal_id} is not an item of onboarding {session_id}")
@@ -1231,7 +1231,7 @@ def _item_step(session: Session, sess: OnboardingSession, proposal: Proposal) ->
 def reject_item(session: Session, *, session_id: UUID, proposal_id: UUID, user: User, note: str,
                 ctx: OnboardingContext | None = None) -> Proposal:
     """A person rejects one item of the current step (its step's own decision, with the note)."""
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     proposal = ProposalRepository(session).get(proposal_id)
     step = _item_step(session, sess, proposal)
     notifier = get_notifier(ctx.settings, session=session) if ctx else None
@@ -1260,7 +1260,7 @@ MANUAL_ROLES: dict[str, list[str]] = {"profile_action": ["backend_team"], "gloss
 
 
 def _step_for_adding(session: Session, session_id: UUID, kind: str) -> tuple[OnboardingSession, str]:
-    sess = _locked(session, session_id)
+    sess = lock_onboarding(session, session_id)
     step = sess.current_step
     if sess.status == "done" or STEP_OF_KIND.get(kind) != step:
         raise StepNotEnterable(f"A {kind} item is added at {STEP_OF_KIND.get(kind, 'no step')}; "

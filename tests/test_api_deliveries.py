@@ -1,7 +1,8 @@
 """Phase 7.21, T3/T4: GET /api/amaze/feeds/{id}/deliveries and GET /api/amaze/deliveries/overview (plan 2.12 to 2.14).
 
-Read only. Loads are put on days before today's real date at 00:30 UTC, and the schedule is daily at 00:00 with 1440 minutes of
-grace, so today's delivery is always still awaited and every figure is the same whatever the time of day the test runs."""
+Read only. No wall clock (7.36e): the route has no `now`, so the deliveries module's clock is set to NOW. Loads are put on
+days before TODAY at 00:30 UTC, and the schedule is daily at 00:00 with 1440 minutes of grace, so TODAY's delivery is still
+awaited."""
 
 from __future__ import annotations
 
@@ -23,7 +24,19 @@ TEAM = {"X-Dev-User": "dev-backend-team"}
 STEWARD = {"X-Dev-User": "dev-data-steward"}
 REQUESTER = {"X-Dev-User": "dev-requester"}
 DAILY = ScheduleInput(kind="recurring", frequency="daily", expected_time=time(0, 0), grace_minutes=1440)
-TODAY = datetime.now(UTC).replace(hour=0, minute=30, second=0, microsecond=0)
+TODAY = datetime(2026, 11, 6, 0, 30, tzinfo=UTC)
+NOW = TODAY.replace(hour=12)
+
+
+class FixedClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    monkeypatch.setattr("core.steps.deliveries.datetime", FixedClock)
 
 
 @pytest.fixture

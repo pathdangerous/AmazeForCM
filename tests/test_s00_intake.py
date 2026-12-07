@@ -334,7 +334,8 @@ def test_the_demo_file_is_confirmed_and_profiles_through_step_02_unchanged(db_se
     assert result.profile.spec.source_code == "upl_demo_security_master" and result.profile.coverage == []
 
 
-def test_one_hundred_thousand_rows_are_inspected_confirmed_and_profiled_in_time(db_session, blobs):
+@pytest.mark.serial
+def test_one_hundred_thousand_rows_are_inspected_confirmed_and_profiled_in_time(db_session, blobs, within):
     header = ",".join(["id"] + [f"col_{i}" for i in range(1, 10)])
     body = "".join(",".join([str(n)] + [f"v{n % 97}_{c}" for c in range(1, 10)]) + "\n" for n in range(100_000))
     data = (header + "\n" + body).encode()
@@ -350,7 +351,7 @@ def test_one_hundred_thousand_rows_are_inspected_confirmed_and_profiled_in_time(
     elapsed = time.perf_counter() - started
     print(f"\n100,000 rows x 10 columns: inspect + confirm + profile in {elapsed:.2f} s")
     assert isinstance(result, Profiled) and result.profile.row_count == 100_000 and len(result.profile.columns) == 10
-    assert elapsed < 20
+    within(elapsed, 20)
 
 
 # ---------------------------------------------------------------- settings

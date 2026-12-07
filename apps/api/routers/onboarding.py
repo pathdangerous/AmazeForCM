@@ -64,6 +64,7 @@ from core.repositories.proposals import ProposalRepository
 from core.steps.onboarding import (
     OnboardingContext,
     decide_summary,
+    lock_onboarding,
     refuse_rejected,
     add_item,
     approve_and_next,
@@ -235,8 +236,7 @@ def decide_item(session_id: UUID, proposal_id: UUID, body: DecisionBody, session
 
     def work():
         sessions = OnboardingRepository(session)
-        sess = sessions.lock(session_id)  # OnboardingNotFound: 404
-        refuse_rejected(session, sess)
+        sess = lock_onboarding(session, session_id)  # OnboardingNotFound: 404
         if ProposalRepository(session).get(proposal_id).feed_id != sess.feed_id:
             raise ProposalNotFound(f"Proposal {proposal_id} is not an item of onboarding {session_id}")
         result = decide_proposal(session, proposal_id=proposal_id, body=body, user=user, identity=identity,

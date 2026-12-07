@@ -93,7 +93,8 @@ def test_the_other_file_was_not_written_or_read(sandbox, files):
     assert not (files / "other.csv.out.csv").exists()
 
 
-def test_a_rule_over_the_time_limit_is_stopped(files):
+@pytest.mark.serial
+def test_a_rule_over_the_time_limit_is_stopped(files, within):
     box = Sandbox(timeout_seconds=0.2)
     box.load_csv(files / "f.csv")
     box.lock()
@@ -101,7 +102,7 @@ def test_a_rule_over_the_time_limit_is_stopped(files):
     with pytest.raises(RuleTimedOut, match="0.2"):
         box.run_rule("SELECT a._row FROM (SELECT range AS _row FROM range(100000)) a, "
                      "(SELECT range AS b FROM range(100000)) c WHERE a._row + c.b = -1")
-    assert time.monotonic() - started < 3
+    within(time.monotonic() - started, 3)
     assert box.run_rule("SELECT _row FROM raw WHERE a = '2'") == [2]  # the next rule still runs
     box.close()
 

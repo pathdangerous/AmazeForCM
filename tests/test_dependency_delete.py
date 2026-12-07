@@ -4,7 +4,7 @@ has_dependents naming them, and amaze_delete_feed() (migration 0049) refuses too
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -44,8 +44,9 @@ def test_deleting_the_dependent_feed_removes_its_versions_waits_and_closures(db_
     a, b = a_feed(db_session, "syn_dd_a"), a_feed(db_session, "syn_dd_b")
     set_dependencies(db_session, feed_id=b, depends_on=[a], user=TEAM)
     repo = DependencyRepository(db_session)
-    wait = repo.add_wait(feed_id=b, business_date=date(2026, 12, 1), waiting_on=[a], at=datetime.now(UTC))
-    repo.close_wait(wait, reason="business_date_over", detail="Synthetic.", at=datetime.now(UTC))
+    at = datetime(2026, 12, 1, 7, 0, tzinfo=UTC)
+    wait = repo.add_wait(feed_id=b, business_date=at.date(), waiting_on=[a], at=at)
+    repo.close_wait(wait, reason="business_date_over", detail="Synthetic.", at=at)
     done = step_delete(db_session, b, tmp_path)
     assert (done.rows_deleted["feed_dependencies"], done.rows_deleted["dependency_waits"],
             done.rows_deleted["dependency_wait_closures"]) == (1, 1, 1)

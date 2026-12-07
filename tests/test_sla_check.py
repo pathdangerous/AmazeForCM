@@ -2,23 +2,26 @@
 sends each level once (the row before anyone is told), and closes a breach when its cause is over. No model call, no fetch,
 no load.
 
-The schedule is the tests' default (daily 06:30 UTC, 120 minutes wait period); `due` is its next instant after the go-live, so
-every `now` here is in the future of the database's clock and the deliveries are judged exactly as 7.21 judges them."""
+The schedule is the tests' default (daily 06:30 UTC, 120 minutes wait period). No wall clock (7.36e): a test that judges a
+late delivery gives the go-live its time, NOW, and `due` is the first 06:30 after it. SLA_TEST_NOW moves NOW's time of day.
+The other tests judge only against a load's own stored time."""
 
 from __future__ import annotations
 
+import os
 import threading
-from datetime import UTC, datetime, time, timedelta
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from core.domain.sla import SlaInput
 from core.repositories.feeds import FeedRepository
 from core.repositories.loads import LoadRepository
 from core.repositories.sla import SlaRepository
-from core.repositories.tables import EscalationSendRow, ProposalLogEntry, SlaBreachRow
+from core.repositories.tables import EscalationSendRow, FeedGoLiveRow, ProposalLogEntry, SlaBreachRow
 from core.steps.deliveries import record_missing_alerts
 from core.steps.sla import breaches
 from core.steps.sla_check import check_feed, check_slas
@@ -33,16 +36,35 @@ LADDER = [{"level": 1, "minutes": 0, "recipients": ["dev-exceptions"]},
           {"level": 2, "minutes": LEVEL2, "recipients": ["dev-operator"]}]
 
 
+NOW = datetime.combine(date(2026, 11, 2), time.fromisoformat(os.environ.get("SLA_TEST_NOW", "06:25")), tzinfo=UTC)
+
+
 def next_due() -> datetime:
-    now = datetime.now(UTC)
-    due = datetime.combine(now.date(), time(6, 30), tzinfo=UTC)
-    return due if due > now + timedelta(minutes=5) else due + timedelta(days=1)
+    due = datetime.combine(NOW.date(), time(6, 30), tzinfo=UTC)
+    return due if due > NOW else due + timedelta(days=1)
 
 
-def live_feed(session, code: str, **sla) -> tuple:
+@contextmanager
+def gone_live_at(at: datetime | None):
+    """Go-live rows made inside carry `at` instead of the database's clock; None changes nothing."""
+    def stamp(_mapper, _connection, row):
+        row.created_at = at
+
+    if at is None:
+        yield
+        return
+    event.listen(FeedGoLiveRow, "before_insert", stamp)
+    try:
+        yield
+    finally:
+        event.remove(FeedGoLiveRow, "before_insert", stamp)
+
+
+def live_feed(session, code: str, *, live_at: datetime | None = None, **sla) -> tuple:
     feed = FeedRepository(session).create_candidate(code=code, name=code)
     registered_feed(session, feed.id)  # the default schedule, version 1
-    gl = go_live(session, feed.id)
+    with gone_live_at(live_at):
+        gl = go_live(session, feed.id)
     if sla:
         SlaRepository(session).add_version(feed_id=feed.id, sla=SlaInput.model_validate(sla), decided_by="dev-backend-team")
     return feed.id, gl
@@ -62,7 +84,7 @@ def sent_levels(session, feed) -> list[int]:
 
 
 def test_late_opens_at_due_plus_wait_and_escalates_once_per_level(db_session):
-    feed, _ = live_feed(db_session, "syn_sla_late", late=LADDER)
+    feed, _ = live_feed(db_session, "syn_sla_late", live_at=NOW, late=LADDER)
     due = next_due()
     before = db_session.scalar(select(func.count()).select_from(ProposalLogEntry))
     assert check(db_session, feed, due + GRACE - timedelta(minutes=1)).opened == 0
@@ -82,7 +104,7 @@ def test_late_opens_at_due_plus_wait_and_escalates_once_per_level(db_session):
 
 
 def test_a_load_received_after_level_1_closes_the_breach_and_stops_level_2(db_session):
-    feed, _ = live_feed(db_session, "syn_sla_late_closed", late=LADDER)
+    feed, _ = live_feed(db_session, "syn_sla_late_closed", live_at=NOW, late=LADDER)
     due = next_due()
     check(db_session, feed, due + GRACE)
     certified_load(db_session, feed, "released", received_at=due + GRACE + timedelta(minutes=5))
@@ -93,7 +115,7 @@ def test_a_load_received_after_level_1_closes_the_breach_and_stops_level_2(db_se
 
 
 def test_a_drop_folder_file_that_arrived_opens_no_late_breach(db_session):
-    feed, _ = live_feed(db_session, "syn_sla_arrived", late=LADDER)
+    feed, _ = live_feed(db_session, "syn_sla_arrived", live_at=NOW, late=LADDER)
     result = check(db_session, feed, next_due() + GRACE, arrived=True)
     assert result.opened == 0 and result.arrived_not_loaded is True
 
@@ -134,8 +156,8 @@ def test_a_breach_older_than_a_day_is_not_opened(db_session):
 
 
 def test_a_feed_without_an_sla_late_event_keeps_the_daily_missing_alert(db_session):
-    plain, _ = live_feed(db_session, "syn_sla_none")
-    with_sla, _ = live_feed(db_session, "syn_sla_with_late", late=LADDER)
+    plain, _ = live_feed(db_session, "syn_sla_none", live_at=NOW)
+    with_sla, _ = live_feed(db_session, "syn_sla_with_late", live_at=NOW, late=LADDER)
     after = next_due() + GRACE + timedelta(minutes=1)
     notifier = InAppNotifier(db_session)
     assert len(record_missing_alerts(db_session, feed_id=plain, notifier=notifier, now=after)) == 1
@@ -147,7 +169,7 @@ def committed(test_database_url, offline_ddl):
     with fresh_schema(test_database_url, "sla_race") as (engine, _url, _schema):
         replay_ddl(engine, offline_ddl)
         with Session(engine) as session:
-            feed, _ = live_feed(session, "syn_sla_race", late=LADDER)
+            feed, _ = live_feed(session, "syn_sla_race", live_at=NOW, late=LADDER)
             session.commit()
         yield engine, feed
 

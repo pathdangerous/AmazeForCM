@@ -2,8 +2,8 @@
 now, the rerun) each feed A that B depends on must have a released scheduled load received on B's business date. If one has
 not, B is neither fetched nor loaded, one dependency_waits row is written and the answer is waiting_on_dependency.
 
-The clock is injected: NOW is the latest 07:00 UTC in the past, so B's default schedule (daily 06:30 UTC, 120 minutes wait
-period) gives the business date NOW.date(), and every received_at here is in the database clock's past."""
+The clock is injected: NOW is a fixed 07:00 UTC, so B's default schedule (daily 06:30 UTC, 120 minutes wait period) gives
+the business date NOW.date() (7.36e: no wall clock)."""
 
 from __future__ import annotations
 
@@ -34,13 +34,7 @@ TEAM = DevIdentity().get_user("dev-backend-team")
 CSV = b"instr_id,trade_date,traded_qty\nsyn-0001,2026-11-02,120500\n"
 
 
-def latest_seven() -> datetime:
-    now = datetime.now(UTC)
-    at = datetime.combine(now.date(), time(7, 0), tzinfo=UTC)
-    return at if at < now else at - timedelta(days=1)
-
-
-NOW = latest_seven()
+NOW = datetime(2026, 11, 2, 7, 0, tzinfo=UTC)  # a Monday
 
 
 @pytest.fixture

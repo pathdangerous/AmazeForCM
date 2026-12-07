@@ -161,7 +161,8 @@ def test_manifest_json_fields():
     assert list(json.loads(raw)) == sorted(json.loads(raw))
 
 
-def test_large_file_fast():
+@pytest.mark.serial
+def test_large_file_fast(within):
     header = ",".join(f"c{i}" for i in range(10))
     lines = [header] + [",".join(f"v{r}_{c}" for c in range(10)) for r in range(100_000)]
     data = ("\n".join(lines) + "\n").encode()
@@ -170,4 +171,4 @@ def test_large_file_fast():
     out = canonical_csv(table)
     elapsed = time.perf_counter() - start
     assert m.row_count == 100_000 and out.count(b"\n") == 100_001
-    assert elapsed < 10, elapsed
+    within(elapsed, 10)

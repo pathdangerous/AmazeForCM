@@ -10,6 +10,7 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers -m \"not live\""
 markers = [
     "live: calls the real Azure OpenAI model; excluded from the default run, run with pytest -m live",
+    "serial: asserts a wall-clock limit (the `within` fixture), checked by pytest -q -m serial, not under -n",
 ]
 # Every warning fails the run. API tests use httpx.AsyncClient, not Starlette's TestClient, so the
 # httpx2 deprecation warning cannot appear (tests/test_no_starlette_testclient.py keeps it that way).

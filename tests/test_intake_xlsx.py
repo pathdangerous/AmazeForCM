@@ -221,7 +221,8 @@ def test_demo_file():  # the demo file is committed (phase 7.8, D8): never skipp
     assert [r[idx] for r in table.rows].count("100001 SY Equity") == 2
 
 
-def test_large_workbook_fast():
+@pytest.mark.serial
+def test_large_workbook_fast(within):
     # Phase 7.8, test-time ceiling (old -> new, recorded in the progress file): 20,000 rows in 20 s -> 5,000 rows in
     # 10 s. openpyxl itself reads about 40,000 cells a second here, so 20,000 rows cost 10 s of the suite; the
     # developer's 100,000-row requirement is the CSV test (tests/test_s00_intake.py). Written in write-only mode:
@@ -238,4 +239,4 @@ def test_large_workbook_fast():
     table, m = read(data)
     elapsed = time.perf_counter() - start
     assert m.row_count == 5_000 and len(table.header) == 10
-    assert elapsed < 10, elapsed
+    within(elapsed, 10)

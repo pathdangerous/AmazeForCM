@@ -161,6 +161,17 @@ def replay_ddl(engine: Engine, ddl: str) -> None:
 
 
 @pytest.fixture
+def within():
+    """within(elapsed, limit): a wall-clock limit (phase 7.36e). Beside other xdist workers the machine's load decides the
+    time, so the limit is checked only outside the pool: `pytest -q -m serial`. The test is marked `serial`."""
+    def check(elapsed: float, limit: float) -> None:
+        if "PYTEST_XDIST_WORKER" not in os.environ:
+            assert elapsed < limit, f"{elapsed:.2f} s, limit {limit} s"
+
+    return check
+
+
+@pytest.fixture
 def db_session(migrated_engine) -> Session:
     """A session whose work is rolled back at the end of the test, commits included."""
     with migrated_engine.connect() as connection:

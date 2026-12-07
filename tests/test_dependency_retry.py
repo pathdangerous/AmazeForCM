@@ -20,7 +20,7 @@ from core.steps.dependencies import retry_waits, set_dependencies
 from tests.conftest import fresh_schema, replay_ddl
 from tests.configured import certified_load
 from tests.test_dependency_waits import NOW, TEAM, feed_a, job, scheduled_loads, sources, world  # noqa: F401 (fixtures)
-from tests.test_sla_check import GRACE, LADDER, check, live_feed, next_due
+from tests.test_sla_check import GRACE, LADDER, NOW as GONE_LIVE, check, live_feed, next_due
 
 pytestmark = pytest.mark.anyio
 
@@ -56,7 +56,7 @@ def test_a_wait_whose_business_date_is_over_is_closed_without_loading(db_session
 
 
 def test_a_late_breach_opened_while_b_waits_names_the_feeds_it_waits_on(db_session):
-    b, _ = live_feed(db_session, "syn_dr_late", late=LADDER)
+    b, _ = live_feed(db_session, "syn_dr_late", live_at=GONE_LIVE, late=LADDER)
     a = feed_a(db_session, "syn_dr_upstream")
     set_dependencies(db_session, feed_id=b, depends_on=[a], user=TEAM)
     due = next_due()

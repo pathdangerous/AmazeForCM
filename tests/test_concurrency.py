@@ -958,7 +958,8 @@ async def test_a_profile_during_a_signoff_waits_for_it_and_never_gives_a_500(own
                                  "JOIN feed_profiles p ON p.id = s.profile_id") == [(1, 1)]
 
 
-async def test_a_pick_and_a_fetch_of_the_same_feed_at_once_both_succeed(own_schema, flow, tmp_path, monkeypatch):
+@pytest.mark.serial
+async def test_a_pick_and_a_fetch_of_the_same_feed_at_once_both_succeed(own_schema, flow, tmp_path, monkeypatch, within):
     """The daily fetch holds the feed (FOR NO KEY UPDATE, slowed just after its lock); another requirement
     picks the same source: its source_choices insert takes FOR KEY SHARE on the feed, which does not wait.
     No deadlock; both commit."""
@@ -1004,7 +1005,7 @@ async def test_a_pick_and_a_fetch_of_the_same_feed_at_once_both_succeed(own_sche
     assert out == {"first": {vendor_code: "fetched"}, "second": "source_picked", "overlap": True}, out
     # the pick committed while the fetch waited; the fetch then read who selects the feed, so it is onboarding
     assert committed(own_schema, "SELECT status FROM requirements WHERE id = :id", id=f.id) == [("onboarding",)]
-    assert time.monotonic() - started < 5
+    within(time.monotonic() - started, 5)
 
 
 # ---------------------------------------------------------------- a locked read is fresh (independent review, finding 8)
