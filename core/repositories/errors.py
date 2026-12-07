@@ -114,6 +114,18 @@ class SecurityNotFound(RepositoryError):
     outcome = "security_not_found"
 
 
+class ConflictNotFound(RepositoryError):
+    """Phase 7.37b, typed outcome conflict_not_found: no match conflict has this id. The API answers 404."""
+
+    outcome = "conflict_not_found"
+
+
+class ConflictAlreadyDecided(RepositoryError):
+    """Phase 7.37b, typed outcome conflict_already_decided: a match conflict is decided once. The API answers 409."""
+
+    outcome = "conflict_already_decided"
+
+
 class HasDependents(RepositoryError):
     """Phase 7.32a, typed outcome has_dependents: another feed's current dependencies name this feed, so it is not deleted
     (the message names them; amaze_delete_feed() refuses too). The API answers 409."""

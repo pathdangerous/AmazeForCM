@@ -8,6 +8,8 @@ mnemonics are read by an existing seed element (the section map's `elements`): t
 (the same key), ID_ISIN by isin and ID_CUSIP by cusip (owner's decision: their aliases isin_id and cusip_id score 1.0, so a
 new element would tie). issuer_name gave its alias `issuer` to the new element `issuer` (owner's decision; the bond feed's
 ISSUER column now maps to it).
+Phase 7.37b, T0 (owner's decision): eight more mnemonics are read by the seed element of the same concept, through an alias
+(the mnemonic in lower case), and their 7.37a elements are gone: 56 Bloomberg elements, 89 in all.
 """
 
 import json
@@ -32,6 +34,10 @@ PRICING = {
 }
 ORIGINAL = SECURITY_MASTER | PRICING
 BLOOMBERG = set(load_sections()["elements"].values()) - ORIGINAL
+# 7.37b, T0: the seed element each of these mnemonics is read by, through the mnemonic as an alias
+ALIASED = {"ID_BB_GLOBAL": "figi", "ID_SEDOL1": "sedol", "ID_LEI": "issuer_lei", "ID_MIC_PRIM_EXCH": "exchange_mic",
+           "SECURITY_TYP": "instrument_type", "MARKET_SECTOR_DES": "asset_class", "CRNCY": "currency",
+           "QUOTE_CRNCY": "price_currency"}
 NOT_STRING = {
     "id_bb_company": "integer", "id_bb_sec_num_src": "integer", "id_common": "integer", "id_bb_parent_co": "integer",
     "id_bb_ultimate_parent_co": "integer", "market_sector": "integer", "eqy_split_dt": "date",
@@ -45,8 +51,10 @@ NOT_STRING = {
 
 def test_the_33_original_elements_plus_one_per_new_bloomberg_mnemonic():
     elements = load_seed_elements()
-    assert (len(ORIGINAL), len(BLOOMBERG), len(elements)) == (33, 64, 97)
-    assert {"isin", "cusip", "ticker", "country_of_risk", "issuer_name"} == set(load_sections()["elements"].values()) & ORIGINAL
+    assert (len(ORIGINAL), len(BLOOMBERG), len(elements)) == (33, 56, 89)
+    assert {"isin", "cusip", "ticker", "country_of_risk", "issuer_name", *ALIASED.values()} == set(
+        load_sections()["elements"].values()) & ORIGINAL
+    assert not {m.lower() for m in ALIASED} & {e["key"] for e in elements}  # their 7.37a elements are gone
     by_domain = {}
     for e in elements:
         by_domain.setdefault(e["domain"], set()).add(e["key"])
@@ -60,7 +68,9 @@ def test_every_element_is_a_valid_draft_with_aliases():
         if draft.key == "issuer_name":  # 7.37a: `issuer` moved to the Bloomberg element
             assert draft.aliases == ["issuer_legal_name"]
         elif draft.key in ORIGINAL:
-            assert 2 <= len(draft.aliases) <= 3, draft.key
+            mnemonic = [m.lower() for m, key in ALIASED.items() if key == draft.key]  # 7.37b: last, after the original
+            assert draft.aliases[len(draft.aliases) - len(mnemonic):] == mnemonic, draft.key
+            assert 2 <= len(draft.aliases) - len(mnemonic) <= 3, draft.key
         else:
             assert draft.aliases == [], draft.key  # an alias could tie another feed's column
 
@@ -165,9 +175,9 @@ def test_no_domain_phrase_is_an_element_phrase():
 # ---- 4. seeding
 
 
-def test_seeding_twice_inserts_97_then_0(db_session):
-    assert seed_glossary(db_session) == (97, 0)
-    assert seed_glossary(db_session) == (0, 97)
+def test_seeding_twice_inserts_89_then_0(db_session):
+    assert seed_glossary(db_session) == (89, 0)
+    assert seed_glossary(db_session) == (0, 89)
     repo = GlossaryRepository(db_session)
-    assert repo.domains() == [("pricing", 14), ("security_master", 83)]
+    assert repo.domains() == [("pricing", 14), ("security_master", 75)]
     assert all(e.version == 1 and e.created_by == "seed" for e in repo.list_current())

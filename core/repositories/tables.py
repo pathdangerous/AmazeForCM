@@ -1340,7 +1340,8 @@ class SecurityXrefRow(Base):
     __tablename__ = "security_xref"
     __table_args__ = (Index("ix_security_xref_internal_id_id_type", "internal_id", "id_type"),
                       CheckConstraint("length(btrim(value)) > 0", name="value"),
-                      CheckConstraint("provider = 'bloomberg'", name="provider"))
+                      CheckConstraint("provider = 'bloomberg'", name="provider"),
+                      CheckConstraint("invalid_reason IS NULL OR length(btrim(invalid_reason)) > 0", name="invalid_reason"))
 
     id: Mapped[uuid.UUID] = _id()
     created_at: Mapped[datetime] = _created_at(clock=True)
@@ -1350,6 +1351,7 @@ class SecurityXrefRow(Base):
     id_type: Mapped[str] = mapped_column(Text)
     value: Mapped[str] = mapped_column(Text)
     provider: Mapped[str] = mapped_column(Text)
+    invalid_reason: Mapped[str | None] = mapped_column(Text)  # 0056 (7.37b): why the value failed its check; never matched
 
 
 class _SecurityVersion:
@@ -1427,6 +1429,47 @@ class MasteringRunRow(Base):
     gone: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     skipped_rows: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class MatchConflictRow(Base):
+    """Phase 7.37b: a record of a released load not mastered because its identifiers name more than one security (or one
+    another record of the load took). Held for a person. Append-only (migration 0056); every option is a security."""
+
+    __tablename__ = "match_conflicts"
+    __table_args__ = (UniqueConstraint("load_id", "row_number"), CheckConstraint("row_number >= 1", name="row_number"),
+                      CheckConstraint("length(btrim(provider_id)) > 0", name="provider_id"),
+                      CheckConstraint("jsonb_typeof(record) = 'object'", name="record"),
+                      CheckConstraint("jsonb_typeof(pointed) = 'array'", name="pointed"),
+                      CheckConstraint("cardinality(options) >= 1", name="options"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    row_number: Mapped[int] = mapped_column(Integer)
+    provider_id: Mapped[str] = mapped_column(Text)
+    record: Mapped[dict[str, Any]] = mapped_column(JSONB)  # the standard record's values, by element key
+    pointed: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    options: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    new_allowed: Mapped[bool] = mapped_column(Boolean)
+
+
+class MatchConflictDecisionRow(Base):
+    """Phase 7.37b: a person's decision on a match conflict, once (unique): same_as one of its options, or new_security.
+    Append-only (migration 0056)."""
+
+    __tablename__ = "match_conflict_decisions"
+    __table_args__ = (UniqueConstraint("conflict_id"),
+                      CheckConstraint("decision IN ('same_as', 'new_security')", name="decision"),
+                      CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"))
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    conflict_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("match_conflicts.id"))
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    decision: Mapped[str] = mapped_column(Text)
+    internal_id: Mapped[str] = mapped_column(Text, ForeignKey("securities.internal_id"))
+    decided_by: Mapped[str] = mapped_column(Text)
 
 
 class ImpactRecordRow(Base):

@@ -210,6 +210,8 @@ Implement these as typed results in `core/steps/`. Names in `snake_case`.
 - **20 Create product**: `created`, `data_not_in_domains`
 - **Mastering (phase 7.37a, after step 15)**: `mastered`, `mastering_failed`, `already_mastered`, `not_released`,
   `not_a_master_source`; the setting's `master_source_exists`; the Masters page's `security_not_found`
+- **Match conflicts (phase 7.37b)**: `conflicts_listed`, `conflict_decided`; refused `conflict_not_found`,
+  `conflict_already_decided`, `choice_not_offered`
 - Requester messages: "Your data is getting onboarded; we will notify you once it is ready.", then "Ready" or "Access restricted".
 
 ## Plugins used in this project, and which one wins
@@ -551,6 +553,23 @@ Order of precedence when they disagree:
   backend role. Matching on other identifiers is 7.37b. The grown glossary changed the D8 file's onboarding (owner's
   decision): COUNTRY is covered by `country`, SHORTNAME is an alias of `short_name`, TICKER_NAME is left to the steward
   (`ticker` or `name`; the demo story picks `ticker`). Never work around these checks.
+- Phase 7.37b (`docs/plans/phase-7.37b.md`, migration `0056`): a security is recognised by any identifier. **No model call in
+  mastering or matching.** T0: ten Bloomberg columns read a seed element (`REUSED` in `core/steps/master_sections.py`;
+  eight through the mnemonic as an alias of `figi`, `sedol`, `issuer_lei`, `exchange_mic`, `instrument_type`, `asset_class`,
+  `currency`, `price_currency`); the seed glossary has **89** elements; the provider id `ID_BB_GLOBAL` is read by `figi`.
+  `core/steps/identifiers.py` checks ISIN, CUSIP, SEDOL1/2 and LEI check digits and the FIGI shape; an invalid value is kept
+  in `security_xref` with `invalid_reason` and never matched. Matching (`core/steps/mastering.py`, `Index`): (1) the
+  provider's own id, as delivered; then, valid values only, (2) a current xref FIGI, (3) ISIN with `ID_MIC_PRIM_EXCH`,
+  (4) SEDOL1, (5) CUSIP with `COUNTRY`. All steps run: one internal ID named by every step that found one decides; a step
+  naming two, two steps naming different ones, or a security another record of the load already took, is a
+  `match_conflicts` row (the record, `pointed`, `options`, `new_allowed`), not mastered, while the rest of the load masters;
+  the securities it names are not marked gone. A recognised record adds its identifiers (a new FIGI included) to the
+  security's xref; `provider_id` stays the first FIGI. Masters -> Match conflicts (`core/steps/match_conflicts.py`,
+  `GET /api/amaze/masters/conflicts`, `POST .../conflicts/{id}/decision`, `backend_team`): Same as <option> or New security
+  (only while the record's FIGI is no security's), once (`match_conflict_decisions`, unique per conflict; the guard checks the
+  choice); the record is mastered as of its load by `write_records()`. Locks: the feed row, then `amaze_security_master`.
+  Both tables are append-only and deleted with their feed; the downgrade stops while a conflict or an invalid mark exists.
+  Olive's and Eden's menus show the Masters group. Never work around these checks.
 - From `0028` (phase 7.12, T7, `docs/plans/phase-7.12.md`): a proposal is made by an agent (`origin = 'agent'`, a `proposal_log_id`, no `author`) or by a person (`origin = 'manual'`, an `author`, no `proposal_log_id`). Never write a made-up `proposal_log` row for a manual item: no model was called (rule 4 logs model calls). A person adds only glossary, mapping, transformation and rule items (`add_item()` in `core/steps/onboarding.py`, `POST /api/amaze/onboardings/{id}/items`); a go-live note is an edit of the review summary's `notes`. A manual mapping may name any existing glossary element, and a column may be left out (`excluded`: an approved proposal and no mappings row, so it is not loaded). A manual or edited rule is back-tested by `check_manual_rule()` (the agent's own back-test code) before it is written, with no connection held; a failure is `ManualRuleRefused`, 422. Never work around these checks.
 - A glossary builder run is a `glossary_runs` row (one active run per feed), queued in the same transaction as the registration or the steward's request, and run by the worker in `apps/api/jobs.py` with a lease (`GLOSSARY_RUN_LEASE_SECONDS`); an answer that arrives after its lease was taken again is discarded (logged, not used). No agent input holds the whole glossary: each column or term gets at most 10 candidate elements (`core/steps/candidates.py`); a test enforces this.
 - Step 02 reads the file only through `BlobStore.get()` and runs DuckDB with no database connection held, like a model call: read, end the transaction, profile, lock, check again, write.

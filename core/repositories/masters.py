@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from core.repositories.tables import (
     MasteringRunRow,
+    MatchConflictDecisionRow,
+    MatchConflictRow,
     SecurityEquityRow,
     SecurityEventRow,
     SecurityIssuerRow,
@@ -96,3 +98,38 @@ class MasterRepository:
         self._session.add(row)
         self._session.flush()
         return row
+
+    # ---------------------------------------------------------------- match conflicts (phase 7.37b, migration 0056)
+
+    def add_conflict(self, **values: Any) -> MatchConflictRow:
+        row = MatchConflictRow(**values)
+        self._session.add(row)
+        self._session.flush()
+        return row
+
+    def conflict(self, conflict_id: UUID) -> MatchConflictRow | None:
+        return self._session.get(MatchConflictRow, conflict_id)
+
+    def decision_of(self, conflict_id: UUID) -> MatchConflictDecisionRow | None:
+        d = MatchConflictDecisionRow
+        return self._session.scalars(select(d).where(d.conflict_id == conflict_id)).first()
+
+    def add_decision(self, **values: Any) -> MatchConflictDecisionRow:
+        row = MatchConflictDecisionRow(**values)
+        self._session.add(row)
+        self._session.flush()
+        self._session.refresh(row)  # created_at is the database's clock
+        return row
+
+    def conflicts(self) -> list[tuple[MatchConflictRow, MatchConflictDecisionRow | None]]:
+        """Every conflict, newest first, with its decision if any."""
+        c, d = MatchConflictRow, MatchConflictDecisionRow
+        rows = self._session.execute(select(c, d).outerjoin(d, d.conflict_id == c.id)
+                                     .order_by(c.created_at.desc(), c.row_number))
+        return [(conflict, decision) for conflict, decision in rows]
+
+    def decisions_naming(self, internal_id: str) -> list[tuple[MatchConflictRow, MatchConflictDecisionRow]]:
+        c, d = MatchConflictRow, MatchConflictDecisionRow
+        rows = self._session.execute(select(c, d).join(d, d.conflict_id == c.id)
+                                     .where(d.internal_id == internal_id).order_by(d.created_at))
+        return [(conflict, decision) for conflict, decision in rows]

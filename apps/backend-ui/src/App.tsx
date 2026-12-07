@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
 import ContactsView from "./views/ContactsView";
+import ConflictsView from "./views/ConflictsView";
 import MastersView from "./views/MastersView";
 import DefectsView from "./views/DefectsView";
 import ExceptionManagerView from "./views/ExceptionManagerView";
@@ -35,6 +36,7 @@ const VIEWS = {
   defects: "Defects",
   contacts: "Contacts",
   masters: "Security master",
+  conflicts: "Match conflicts",
   status: "Status",
   notifications: "Notifications",
   reports: "Reports",
@@ -64,7 +66,7 @@ const NAV_OF: Record<View, keyof typeof VIEWS> = {
   overview: "overview", monitoring: "monitoring", exceptions: "exceptions",
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
   glossary: "glossary", defects: "defects", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
-  settings: "settings", contacts: "contacts", masters: "masters",
+  settings: "settings", contacts: "contacts", masters: "masters", conflicts: "conflicts",
 };
 
 function securityFromHash(): string | null {
@@ -275,6 +277,7 @@ function App() {
         {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} roles={me?.roles ?? []} />}
         {view === "contacts" && <ContactsView devUser={me ? selected : ""} me={me} people={people} />}
         {view === "masters" && <MastersView devUser={me ? selected : ""} internalId={securityId} />}
+        {view === "conflicts" && <ConflictsView devUser={me ? selected : ""} me={me} people={people} />}
         {view === "notifications" && <NotificationsView rows={inbox.rows} error={inbox.error} onRefresh={inbox.refresh} />}
         {view === "onboardings" && <OnboardingsView devUser={me ? selected : ""} />}
         {view === "onboard" && (

@@ -281,13 +281,23 @@ export type MasterSourceSavedT = { outcome: "master_source_saved"; version: Mast
 export type SecurityListedT = { internal_id: string; provider: string; provider_id: string; name: unknown; ticker: unknown;
   isin: string | null; security_type: unknown; country: unknown; in_latest_load: boolean };
 export type SecuritiesListedT = { outcome: "securities_listed"; total: number; securities: SecurityListedT[] };
-export type FieldChangeT = { version: number; load_id: string; value: unknown };
+export type FieldChangeT = { version: number; load_id: string; value: unknown; invalid_reason?: string | null };
 export type FieldShownT = { mnemonic: string; description: string; value: unknown; load_id: string | null;
   history: FieldChangeT[] };
 export type SectionShownT = { section: string; title: string; table: string; fields: FieldShownT[] };
 export type SecurityShownT = { outcome: "security_shown"; internal_id: string; provider: string; provider_id: string;
   feed_id: string; feed_code: string; first_load_id: string; in_latest_load: boolean; sections: SectionShownT[];
-  events: { event: string; load_id: string; at: string }[]; loads: { id: string; received_at: string | null }[] };
+  events: { event: string; load_id: string; at: string }[]; loads: { id: string; received_at: string | null }[];
+  decisions?: { conflict_id: string; decision: string; decided_by: string; at: string; load_id: string }[] };
+// ---- phase 7.37b: match conflicts (GET /masters/conflicts, POST /masters/conflicts/{id}/decision)
+export type ConflictPointedT = { step: string; identifiers: Record<string, string>; internal_ids: string[] };
+export type ConflictT = { id: string; created_at: string; load_id: string; feed_id: string; row_number: number;
+  provider_id: string; record: Record<string, unknown>; pointed: ConflictPointedT[];
+  options: { internal_id: string; name: unknown }[]; new_allowed: boolean;
+  decision: { decision: "same_as" | "new_security"; internal_id: string; decided_by: string; at: string } | null };
+export type ConflictsListedT = { outcome: "conflicts_listed"; open: number; conflicts: ConflictT[] };
+export type ConflictDecidedT = { outcome: "conflict_decided"; conflict_id: string; decision: "same_as" | "new_security";
+  internal_id: string; versions: number };
 export type WaitingOnDependencyT = { outcome: "waiting_on_dependency"; feed_id: string; business_date: string;
   waiting_on: DependencyFeedT[]; since: string | null; message: string };
 export type SlaChecked = { outcome: "sla_checked"; now: string; feeds: number; opened: number; sent: number; closed: number;

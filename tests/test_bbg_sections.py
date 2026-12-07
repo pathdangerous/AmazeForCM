@@ -62,7 +62,12 @@ def test_every_column_names_the_glossary_element_it_is_read_by():
 
     m = load_sections()
     assert list(m["elements"]) == m["columns"]
-    assert {k: v for k, v in m["elements"].items() if v != k.lower()} == {"ID_ISIN": "isin", "ID_CUSIP": "cusip"}
+    assert {k: v for k, v in m["elements"].items() if v != k.lower()} == {
+        "ID_ISIN": "isin", "ID_CUSIP": "cusip",
+        # 7.37b, T0 (owner's decision on the 7.37a plan, section 9): the seed element of the same concept
+        "ID_BB_GLOBAL": "figi", "ID_SEDOL1": "sedol", "ID_LEI": "issuer_lei", "ID_MIC_PRIM_EXCH": "exchange_mic",
+        "SECURITY_TYP": "instrument_type", "MARKET_SECTOR_DES": "asset_class", "CRNCY": "currency",
+        "QUOTE_CRNCY": "price_currency"}
     assert set(m["elements"].values()) <= {e["key"] for e in load_seed_elements()}
 
 

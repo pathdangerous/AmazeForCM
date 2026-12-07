@@ -22,9 +22,13 @@ SECTIONS_FILE = ROOT / "fixtures" / "masters" / "bbg_sections.json"
 TABLES = {"A": "security_xref", "B": "security_master", "C": "security_master", "D": "security_master",
           "E": "security_equity", "J": "security_issuer"}
 PROVIDER, PROVIDER_ID = "bloomberg", "ID_BB_GLOBAL"
-# The glossary element each column is read by is the mnemonic in lower case, except where an existing seed element already
-# holds the meaning and a new one would tie with it (its alias has the same words): the owner's decision in 7.37a.
-REUSED = {"ID_ISIN": "isin", "ID_CUSIP": "cusip"}
+# The glossary element each column is read by is the mnemonic in lower case, except where an existing seed element holds the
+# same concept: ID_ISIN and ID_CUSIP (7.37a: a new element would tie with their aliases), and eight more, which the seed
+# reads through the mnemonic as an alias (7.37b, T0: the owner's decision on the 7.37a plan, section 9).
+REUSED = {"ID_ISIN": "isin", "ID_CUSIP": "cusip",
+          "ID_BB_GLOBAL": "figi", "ID_SEDOL1": "sedol", "ID_LEI": "issuer_lei", "ID_MIC_PRIM_EXCH": "exchange_mic",
+          "SECURITY_TYP": "instrument_type", "MARKET_SECTOR_DES": "asset_class", "CRNCY": "currency",
+          "QUOTE_CRNCY": "price_currency"}
 
 
 def build_sections(skeleton: Path = SKELETON_FILE) -> dict[str, Any]:

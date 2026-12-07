@@ -18,6 +18,8 @@ fixtures/masters/bbg_sections.json (69), equities only. Built after the two data
 own, so their values are unchanged.
   SYN_BBG_Security_Master_v1.csv   100 equities, every field filled
   SYN_BBG_Security_Master_v2.csv   3 market caps, a name and a sector changed; 3 new securities; 2 gone (101 rows)
+  SYN_BBG_Security_Master_v3.csv   7.37b, from v2: 2 new FIGIs with the same ISIN and MIC (kept IDs), the same ISIN on
+                                   another MIC (a new ID), and a record whose ISIN and SEDOL1 name two securities (103 rows)
 
 Run: python make_demo_data.py [output folder]. Deterministic (fixed seed).
 """
@@ -427,7 +429,33 @@ def make_bbg() -> dict:
     moved["INDUSTRY_SECTOR"], moved["GICS_SECTOR_NAME"] = other[0], other[3]
     v2 += every[N_BBG:]                                          # 3 new
     write_csv(OUT / "SYN_BBG_Security_Master_v2.csv", v2)
-    return {"v1_rows": len(v1), "v2_rows": len(v2)}
+
+    # v3 (phase 7.37b), from v2: the master recognises a security by any identifier
+    v3 = [dict(r) for r in v2]
+    by_figi = {r["ID_BB_GLOBAL"]: r for r in v3}
+    for i in (30, 60):                                           # a new FIGI, the same ISIN and MIC: they keep their IDs
+        by_figi[v1[i]["ID_BB_GLOBAL"]]["ID_BB_GLOBAL"] = figi((1000 + i) * 104729 + 7777)
+
+    def own_ids(row: dict, n: int) -> dict:
+        """The identifiers a new listing has of its own (a FIGI, SEDOLs, a CUSIP, a CINS, a ticker)."""
+        while (tick := "".join(g.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(4))) in tickers:
+            pass
+        tickers.add(tick)
+        body = f"Y{n:05d}10"
+        cins_body = f"{row['COUNTRY'][0]}{n:05d}10"
+        return {**row, "ID_BB_GLOBAL": figi(n * 104729 + 7777), "ID_BB_UNIQUE": f"EQ{10**15 + n * 13:016d}",
+                "ID_SEDOL1": sedol("B", n * 37 + 1000), "ID_SEDOL2": sedol("C", n * 37 + 1000),
+                "ID_CUSIP": body + _double_add_double(body), "ID_CINS": cins_body + _double_add_double(cins_body),
+                "TICKER": tick, "ID_BB_SEC_NUM_DES": tick, "SECURITY_DES": tick,
+                "PARSEKYABLE_DES": f"{tick} {row['EXCH_CODE']} Equity"}
+
+    london = v1[14]                                              # GB, XLON: the same ISIN listed on Xetra, a new ID
+    xetra = {**london, "ID_MIC_PRIM_EXCH": "XETR", "EXCH_CODE": "GY", "PRIMARY_EXCHANGE_NAME": "Xetra",
+             "EQY_PRIM_SECURITY_COMP_EXCH": "GR", "CRNCY": "EUR", "QUOTE_CRNCY": "EUR", "SETTLE_CRNCY": "EUR"}
+    torn = {**own_ids(v1[20], 201), "ID_SEDOL1": v1[21]["ID_SEDOL1"]}  # ISIN and MIC of 20, SEDOL1 of 21: a conflict
+    v3 += [own_ids(xetra, 200), torn]
+    write_csv(OUT / "SYN_BBG_Security_Master_v3.csv", v3)
+    return {"v1_rows": len(v1), "v2_rows": len(v2), "v3_rows": len(v3)}
 
 
 if __name__ == "__main__":
@@ -438,4 +466,4 @@ if __name__ == "__main__":
         print(f"{name}: v1 {s['v1_rows']} rows, {s['v1_flagged']} flagged, trust {t1:.1f}; "
               f"v2 {s['v2_rows']} rows, {s['v2_flagged']} flagged, trust {t2:.1f}")
     s = make_bbg()  # its trust scores are measured, not stated: tests/test_demo_bbg_scores.py
-    print(f"bbg security master: v1 {s['v1_rows']} rows; v2 {s['v2_rows']} rows")
+    print(f"bbg security master: v1 {s['v1_rows']} rows; v2 {s['v2_rows']} rows; v3 {s['v3_rows']} rows")

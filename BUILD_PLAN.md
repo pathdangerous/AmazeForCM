@@ -585,6 +585,24 @@ the local zip rebuilt, the new feed's trust scores pinned in a test of their own
   the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
   commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0055).
 
+## Phase 7.37b — Recognise a security by any identifier; a person decides each conflict
+
+Plan: `docs/plans/phase-7.37b.md`. Branch `phase-7.37b` from `main` `6fdefe9`. **No model call in mastering or matching.**
+Migration 0056. Owner ask (Bhupen): "I don't want you to create a security today if that already existed." T0 eight Bloomberg
+columns read the seed element of the same concept (owner's decision on 7.37a plan §9); the seed glossary has 89 elements.
+T1 ISIN, CUSIP, SEDOL and LEI check digits and the FIGI shape are checked when mastering; an invalid value is kept in the
+cross-reference marked invalid and never matched. T2 a record is recognised by its provider id, then FIGI, ISIN with the
+primary MIC, SEDOL1, CUSIP with the country (valid values only); identifiers that disagree make a match conflict, held and
+not mastered, while the rest of the load masters. T3 Masters -> Match conflicts: the backend team decides Same as <internal
+ID> or New security, once (append-only decisions). T4 the Masters group in Olive's and Eden's menus. T5 demo file v3, Part 9
+and Part 0 of the local demo script, the local zip.
+
+- Out of scope: a second provider and the gold copy (7.37c); the bond files' LEI check digits; sections F, G, H, I; matching
+  across asset classes.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`),
+  the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
+  commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0056), then reset the demo.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

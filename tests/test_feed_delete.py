@@ -42,7 +42,9 @@ DIRECT = ("code_versions", "feed_go_lives", "feed_key_policies", "feed_profiles"
           "feed_stakeholders", "message_sends",
           # 0055 (phase 7.37a): the master-source setting and the security master mastered from the feed's loads
           "feed_master_sources", "securities", "security_xref", "security_master", "security_equity", "security_issuer",
-          "security_events", "mastering_runs")
+          "security_events", "mastering_runs",
+          # 0056 (phase 7.37b): match conflicts and their decisions
+          "match_conflicts", "match_conflict_decisions")
 CHILDREN = {
     "load_stages": "load_id IN (SELECT id FROM loads WHERE feed_id = :f)",
     "product_elements": "product_id IN (SELECT id FROM products WHERE feed_id = :f)",

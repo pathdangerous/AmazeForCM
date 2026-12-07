@@ -3,7 +3,7 @@
 // act) and still reachable by its address. A user who is not a persona keeps the full menu, as before.
 
 export type NavName = "overview" | "monitoring" | "exceptions" | "onboardings" | "feeds" | "glossary" | "defects" | "status"
-  | "notifications" | "reports" | "audit" | "settings" | "contacts" | "masters";
+  | "notifications" | "reports" | "audit" | "settings" | "contacts" | "masters" | "conflicts";
 export type NavGroup = { label: string; items: NavName[] };
 
 // The full menu: every page, in its groups (a user without a persona sees this one).
@@ -12,7 +12,7 @@ export const FULL_MENU: NavGroup[] = [
   { label: "Onboard", items: ["onboardings", "feeds"] },
   { label: "Govern", items: ["glossary", "defects", "contacts"] }, // contacts: phase 7.31b
   { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
-  { label: "Masters", items: ["masters"] }, // phase 7.37a: the security master
+  { label: "Masters", items: ["masters", "conflicts"] }, // phase 7.37a: the security master; 7.37b: its match conflicts
   { label: "Insights", items: ["reports", "audit"] },
 ];
 
@@ -26,6 +26,7 @@ const PERSONAS: Record<string, Persona> = {
     groups: [
       { label: "Onboard", items: ["onboardings", "feeds"] },
       { label: "Govern", items: ["glossary", "defects", "contacts"] },
+      { label: "Masters", items: ["masters", "conflicts"] }, // phase 7.37b: not under More
     ],
   },
   "dev-exceptions": { // Eden: the day after
@@ -34,6 +35,7 @@ const PERSONAS: Record<string, Persona> = {
       { label: "Overview", items: ["monitoring", "overview"] },
       { label: "Operate", items: ["exceptions"] },
       { label: "Govern", items: ["defects"] },
+      { label: "Masters", items: ["masters", "conflicts"] }, // phase 7.37b: not under More
       { label: "Insights", items: ["reports", "audit"] },
     ],
   },

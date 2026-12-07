@@ -29,15 +29,15 @@ async def test_domains_with_counts(client):
     assert response.status_code == 200
     assert response.json() == [
         {"domain": "pricing", "label": "Pricing", "count": 14},
-        {"domain": "security_master", "label": "Security master", "count": 83},  # 19 + 64 Bloomberg (7.37a)
+        {"domain": "security_master", "label": "Security master", "count": 75},  # 19 + 56 Bloomberg (7.37b)
     ]
 
 
 async def test_all_elements_and_domain_filter(client):
     everything = (await client.get("/api/amaze/glossary/elements", headers=STEWARD)).json()
-    assert len(everything) == 97
+    assert len(everything) == 89
     assert {"key", "name", "domain", "data_type", "definition", "aliases", "version", "created_by"} <= set(everything[0])
-    for domain, count in (("security_master", 83), ("pricing", 14)):
+    for domain, count in (("security_master", 75), ("pricing", 14)):
         listed = (await client.get("/api/amaze/glossary/elements", params={"domain": domain}, headers=STEWARD)).json()
         assert len(listed) == count
         assert {e["domain"] for e in listed} == {domain}

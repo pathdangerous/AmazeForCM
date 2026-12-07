@@ -1061,6 +1061,47 @@ async def test_marking_a_master_source_commits_the_version(own_schema):
         (1, "security_master", "bloomberg", "dev-backend-team")]
 
 
+@pytest.mark.anyio
+async def test_deciding_a_match_conflict_commits_the_decision(own_schema, tmp_path):
+    """Phase 7.37b: POST /masters/conflicts/{id}/decision commits the decision and the record mastered into the choice."""
+    import csv
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from core.steps.master_sections import load_sections
+    from core.steps.master_source import set_master_source
+    from core.steps.mastering import master_load
+    from ports.notify.inapp import InAppNotifier
+    from tests.conftest import dev_user_for
+    from tests.configured import a_registered_feed, certified_load
+
+    script = Path(__file__).resolve().parent.parent / "scripts" / "make_demo_data.py"
+    subprocess.run([sys.executable, str(script), str(tmp_path)], check=True, capture_output=True)
+    elements = load_sections()["elements"]
+    with (tmp_path / "SYN_BBG_Security_Master_v1.csv").open(encoding="utf-8", newline="") as f:
+        rows = [{elements[m]: x for m, x in r.items()} for r in list(csv.DictReader(f))[:2]]
+    torn = {**rows[0], elements["ID_BB_GLOBAL"]: "BBGXYZ123456", elements["ID_SEDOL1"]: rows[1][elements["ID_SEDOL1"]],
+            elements["ID_CUSIP"]: "037833100"}
+    with get_sessionmaker(own_schema)() as session:
+        feed = a_registered_feed(session, "syn_commit_conflict")
+        set_master_source(session, feed_id=feed, kind="security_master", provider="bloomberg",
+                          user=dev_user_for("backend_team"))
+        for load_rows in (rows, [*rows, torn]):
+            load = certified_load(session, feed, "released", values=load_rows)
+            master_load(session, load_id=load.id, notifier=InAppNotifier(session), backend_team=[])
+        conflict = session.execute(text("SELECT id, options[1] FROM match_conflicts")).one()
+        session.commit()
+    async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
+        decided = await client.post(f"/api/amaze/masters/conflicts/{conflict[0]}/decision",
+                                    json={"decision": "same_as", "internal_id": conflict[1]},
+                                    headers={"X-Dev-User": "dev-backend-team"})
+        assert decided.status_code == 200, decided.text
+    assert committed(own_schema, "SELECT decision, internal_id, decided_by FROM match_conflict_decisions") == [
+        ("same_as", conflict[1], "dev-backend-team")]
+    assert committed(own_schema, "SELECT count(*) FROM security_xref WHERE value = 'BBGXYZ123456'") == [(1,)]
+
+
 CONTACT = {"name": "Pat Provider", "email": "pat@vendor.example", "organisation": "Synthetic Vendor", "side": "sender"}
 
 

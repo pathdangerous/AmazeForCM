@@ -96,6 +96,12 @@ function SecurityDetail({ devUser, internalId }: { devUser: string; internalId: 
           {answer.events.map((e) => `${e.event === "not_in_latest_load" ? "Not in the load of" : "Back in the load of"} ${loadLabel(e.load_id)}`).join(" · ")}
         </Text>
       )}
+      {(answer.decisions ?? []).length > 0 && (  /* 7.37b: a person's decision on a match conflict that named it */
+        <Text size="sm" data-testid="security-decisions">
+          {answer.decisions!.map((d) => `Match conflict decided: ${d.decision === "same_as" ? "same as this security"
+            : "a new security"} (load of ${loadLabel(d.load_id)}) by ${d.decided_by}, ${formatWhen(d.at)}`).join(" · ")}
+        </Text>
+      )}
       {answer.sections.map((s) => (
         <section key={s.section} data-testid={`master-section-${s.section}`} style={{ marginTop: 16 }}>
           <Title order={3}>{s.section} · {s.title}</Title>
@@ -111,7 +117,11 @@ function SecurityDetail({ devUser, internalId }: { devUser: string; internalId: 
                   {s.fields.map((f) => (
                     <Table.Tr key={f.mnemonic} data-testid={`master-field-${s.section}-${f.mnemonic}`}>
                       <Table.Td><Text size="sm" fw={600}>{f.mnemonic}</Text><Text size="xs" className="muted">{f.description}</Text></Table.Td>
-                      <Table.Td>{shown(f.value)}</Table.Td>
+                      <Table.Td>{shown(f.value)}
+                        {f.history.at(-1)?.invalid_reason && (  /* 7.37b: kept, never matched */
+                          <Text size="xs" c="red" data-testid="field-invalid">Invalid: {f.history.at(-1)!.invalid_reason}</Text>
+                        )}
+                      </Table.Td>
                       <Table.Td data-testid="field-load">{loadLabel(f.load_id)}</Table.Td>
                       <Table.Td data-testid="field-history">
                         {f.history.length <= 1 ? `${f.history.length} version${f.history.length === 1 ? "" : "s"}` : (

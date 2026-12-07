@@ -14,9 +14,11 @@ afterEach(() => {
 test("the dev-user select lists the stubbed users", async () => {
   stubFetch(shellRoutes());
   renderWithTheme(<App />);
-  const select = await screen.findByTestId("dev-user");
+  // 7.37b: the file's first render pays for loading the whole App while the suite runs in parallel; the default 1 s wait
+  // was missed now and then (1027 ms), so the first render gets 5 s. What is checked is unchanged.
+  const select = await screen.findByTestId("dev-user", undefined, { timeout: 5_000 });
   expect(select.tagName).toBe("SELECT"); // a native select: the story's selectOption needs it (plan, 10.3)
-  await within(select).findByText("Blake Backend (backend_team)");
+  await within(select).findByText("Blake Backend (backend_team)", undefined, { timeout: 5_000 });
   expect(within(select).getByText("Sam Steward (data_steward)")).toBeTruthy();
   const who = await screen.findByTestId("signed-in-as");
   expect(who).toHaveProperty("textContent", "Blake Backend"); // the name only, no "Signed in as" text

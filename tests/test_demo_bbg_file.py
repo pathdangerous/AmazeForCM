@@ -21,6 +21,7 @@ from core.steps.master_sections import load_sections
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "make_demo_data.py"
 V1, V2 = "SYN_BBG_Security_Master_v1.csv", "SYN_BBG_Security_Master_v2.csv"
+V3 = "SYN_BBG_Security_Master_v3.csv"  # phase 7.37b
 # sha256 of every sheet title and row of values, measured on main ab18257 before 7.37a changed the script.
 UNCHANGED = {
     "SYN_Bond_Reference_v1.xlsx": "1438b9ed67a74eef72ef67c026c679ff466992e2931cd0631c709a130782acf7",
@@ -109,7 +110,7 @@ def test_the_file_has_exactly_the_section_maps_columns_and_every_field_filled(fo
     assert len({r["TICKER"] for r in rows}) == len(rows) and len({r["NAME"] for r in rows}) == len(rows)
 
 
-@pytest.mark.parametrize("name", [V1, V2])
+@pytest.mark.parametrize("name", [V1, V2, V3])
 def test_every_identifier_passes_its_check_digit(folder, name):
     _, rows = read(folder, name)
     for r in rows:
@@ -144,6 +145,30 @@ def test_v2_changes_three_market_caps_a_name_and_a_sector_adds_three_and_drops_t
     changed = {figi: keys for figi, keys in changed.items() if keys}
     assert sorted(changed.values()) == [["CUR_MKT_CAP", "MARKET_CAP"]] * 3 + [["GICS_SECTOR_NAME", "INDUSTRY_SECTOR"],
                                                                                ["NAME"]]
+
+
+def test_v3_moves_two_figis_adds_a_second_listing_and_a_record_whose_identifiers_disagree(folder):
+    """Phase 7.37b, T5 (plan A17), built from v2: securities 30 and 60 of v1 get a new FIGI and keep everything else; a new
+    row lists a non-US security's ISIN on another MIC with identifiers of its own; a new row carries the ISIN and MIC of one
+    security and the SEDOL1 of another."""
+    header, two = read(folder, V2)
+    header3, three = read(folder, V3)
+    _, one = read(folder, V1)
+    assert header3 == header and len(three) == len(two) + 2
+    for i, r in enumerate(two):
+        changed = sorted(k for k in r if r[k] != three[i][k])
+        moved = r["ID_BB_GLOBAL"] in (one[30]["ID_BB_GLOBAL"], one[60]["ID_BB_GLOBAL"])
+        assert changed == (["ID_BB_GLOBAL"] if moved else []), (i, changed)
+    listing, torn = three[-2], three[-1]
+    base = next(r for r in two if r["ID_ISIN"] == listing["ID_ISIN"])
+    assert not base["ID_ISIN"].startswith("US") and base["ID_MIC_PRIM_EXCH"] != listing["ID_MIC_PRIM_EXCH"]
+    for m in ("ID_BB_GLOBAL", "ID_SEDOL1", "ID_SEDOL2", "ID_CUSIP", "ID_BB_UNIQUE", "TICKER"):
+        assert listing[m] not in {r[m] for r in two}, m
+    isin_of = next(r for r in two if r["ID_ISIN"] == torn["ID_ISIN"])
+    sedol_of = next(r for r in two if r["ID_SEDOL1"] == torn["ID_SEDOL1"])
+    assert isin_of is not sedol_of and torn["ID_MIC_PRIM_EXCH"] == isin_of["ID_MIC_PRIM_EXCH"]
+    assert torn["ID_BB_GLOBAL"] not in {r["ID_BB_GLOBAL"] for r in two} and torn["ID_CUSIP"] not in {r["ID_CUSIP"] for r in two}
+    assert len({r["ID_BB_GLOBAL"] for r in three}) == len(three)
 
 
 def test_the_mock_maps_every_column_to_its_section_map_element(folder):

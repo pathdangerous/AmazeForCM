@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0055"  # old: "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0056"  # old: "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -313,6 +313,8 @@ REVIEWED_NULLABLE_CHECKS = {
         "both IS NULL, or both IS NOT NULL AND equal to a constant: never NULL",
     "mastering_runs.ck_mastering_runs_outcome":
         "outcome is NOT NULL; error only in IS (NOT) NULL tests before length(): never NULL (test_mastering.py)",
+    # 0056 (phase 7.37b)
+    "security_xref.ck_security_xref_invalid_reason": "invalid_reason IS NULL OR ...: never NULL",
 }
 
 
@@ -2053,3 +2055,42 @@ def test_0055_adds_the_security_master_and_downgrade_refuses_while_a_row_exists(
                                 "VALUES (:f, 1, 'security_master', 'bloomberg', 'p')"), {"f": feed})
     with pytest.raises(DBAPIError, match="migration 0055"):
         command.downgrade(config, "0054")
+
+
+def test_0056_adds_match_conflicts_and_downgrade_refuses_while_a_mark_exists(scratch_schema):
+    """Phase 7.37b: up, down (empty: 0055's delete function comes back, the column goes), up again; then a downgrade with an
+    invalid mark in the cross-reference stops, naming 0056."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0056")
+    assert {"match_conflicts", "match_conflict_decisions"} <= set(inspect(engine).get_table_names())
+    assert "invalid_reason" in {c["name"] for c in inspect(engine).get_columns("security_xref")}
+    assert "match_conflicts" in _function_text(engine, "amaze_delete_feed")
+    command.downgrade(config, "0055")
+    assert "match_conflicts" not in inspect(engine).get_table_names()
+    assert "invalid_reason" not in {c["name"] for c in inspect(engine).get_columns("security_xref")}
+    assert "match_conflicts" not in _function_text(engine, "amaze_delete_feed")
+    assert "securities" in _function_text(engine, "amaze_delete_feed")  # 0055's version
+    command.upgrade(config, "0056")
+    from sqlalchemy.orm import Session
+
+    from core.steps.master_sections import load_sections
+    from core.steps.master_source import set_master_source
+    from core.steps.mastering import master_load
+    from ports.notify.inapp import InAppNotifier
+    from tests.conftest import dev_user_for
+    from tests.configured import a_registered_feed, certified_load
+
+    elements = load_sections()["elements"]
+    with Session(engine) as session:  # made the way the guards allow: a released load, then its mastering
+        feed = a_registered_feed(session, "syn_mark_down")
+        set_master_source(session, feed_id=feed, kind="security_master", provider="bloomberg",
+                          user=dev_user_for("backend_team"))
+        load = certified_load(session, feed, "released",
+                              values=[{elements["ID_BB_GLOBAL"]: "BBGXYZ123456", elements["ID_ISIN"]: "US0000000009"}])
+        master_load(session, load_id=load.id, notifier=InAppNotifier(session), backend_team=[])
+        session.commit()
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM security_xref WHERE invalid_reason IS NOT NULL")).scalar_one() == 1
+    with pytest.raises(DBAPIError, match="migration 0056"):
+        command.downgrade(config, "0055")

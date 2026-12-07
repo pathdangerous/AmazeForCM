@@ -47,6 +47,7 @@ class FieldChange(BaseModel):
     version: int
     load_id: UUID
     value: Any
+    invalid_reason: str | None = None  # 7.37b: an identifier that failed its check (never matched)
 
 
 class FieldShown(BaseModel):
@@ -75,6 +76,16 @@ class LoadShown(BaseModel):
     received_at: datetime | None
 
 
+class DecisionNamed(BaseModel):
+    """7.37b: a person's decision on a match conflict that names this security."""
+
+    conflict_id: UUID
+    decision: str
+    decided_by: str
+    at: datetime
+    load_id: UUID
+
+
 class SecurityShown(StepResult):
     outcome: Literal["security_shown"] = "security_shown"
     internal_id: str
@@ -87,6 +98,7 @@ class SecurityShown(StepResult):
     sections: list[SectionShown]
     events: list[EventShown]
     loads: list[LoadShown]
+    decisions: list[DecisionNamed] = []
 
 
 def securities_list(session: Session, *, q: str | None) -> SecuritiesListed:
@@ -111,16 +123,17 @@ def securities_list(session: Session, *, q: str | None) -> SecuritiesListed:
     return SecuritiesListed(total=len(out), securities=out)
 
 
-def _changes(versions: list[tuple[int, UUID, Any]]) -> list[FieldChange]:
-    """Each version whose value differs from the one before (the first one always)."""
+def _changes(versions: list[tuple]) -> list[FieldChange]:
+    """Each version whose value differs from the one before (the first one always). A tuple is (version, load, value) or,
+    for an identifier, (version, load, value, invalid_reason)."""
     out: list[FieldChange] = []
-    for version, load_id, value in versions:
+    for version, load_id, value, *mark in versions:
         if not out or out[-1].value != value:
-            out.append(FieldChange(version=version, load_id=load_id, value=value))
+            out.append(FieldChange(version=version, load_id=load_id, value=value, invalid_reason=mark[0] if mark else None))
     return out
 
 
-def _field(mnemonic: str, description: str, versions: list[tuple[int, UUID, Any]]) -> FieldShown:
+def _field(mnemonic: str, description: str, versions: list[tuple]) -> FieldShown:
     history = _changes(versions)
     last = history[-1] if history else None
     return FieldShown(mnemonic=mnemonic, description=description, value=last.value if last else None,
@@ -132,10 +145,10 @@ def security_detail(session: Session, internal_id: str) -> SecurityShown:
     if security is None:
         raise SecurityNotFound(f"No security {internal_id}.")
     x = SecurityXrefRow
-    xref: dict[str, list[tuple[int, UUID, Any]]] = {}
+    xref: dict[str, list[tuple]] = {}
     for row in session.scalars(select(x).where(x.internal_id == internal_id).order_by(x.created_at)):
         kept = xref.setdefault(row.id_type, [])
-        kept.append((len(kept) + 1, row.load_id, row.value))
+        kept.append((len(kept) + 1, row.load_id, row.value, row.invalid_reason))
     versions = {table: list(session.scalars(select(row).where(row.internal_id == internal_id).order_by(row.version)))
                 for table, row in SECTION_ROWS.items()}
     sections = []
@@ -152,8 +165,10 @@ def security_detail(session: Session, internal_id: str) -> SecurityShown:
     e = SecurityEventRow
     events = [EventShown(event=r.event, load_id=r.load_id, at=r.created_at)
               for r in session.scalars(select(e).where(e.internal_id == internal_id).order_by(e.created_at))]
+    decisions = [DecisionNamed(conflict_id=c.id, decision=d.decision, decided_by=d.decided_by, at=d.created_at,
+                               load_id=c.load_id) for c, d in MasterRepository(session).decisions_naming(internal_id)]
     load_ids = {security.first_load_id, *(c.load_id for s in sections for f in s.fields for c in f.history),
-                *(ev.load_id for ev in events)}
+                *(ev.load_id for ev in events), *(d.load_id for d in decisions)}
     loads = [LoadShown(id=i, received_at=at) for i, at in
              session.execute(select(LoadRow.id, LoadRow.received_at).where(LoadRow.id.in_(load_ids))
                              .order_by(LoadRow.received_at))]
@@ -161,4 +176,4 @@ def security_detail(session: Session, internal_id: str) -> SecurityShown:
                          feed_id=security.feed_id, feed_code=session.get(FeedRow, security.feed_id).code,
                          first_load_id=security.first_load_id,
                          in_latest_load=internal_id not in MasterRepository(session).gone([internal_id]),
-                         sections=sections, events=events, loads=loads)
+                         sections=sections, events=events, loads=loads, decisions=decisions)

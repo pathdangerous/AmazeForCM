@@ -164,6 +164,11 @@ from core.repositories.errors import MasterSourceExists, SecurityNotFound  # noq
 
 CONFLICTS = CONFLICTS + (MasterSourceExists,)
 NOT_FOUND = NOT_FOUND + (SecurityNotFound,)
+# phase 7.37b: a match conflict decided once; an unknown one is not found (choice_not_offered is a StepInputError: 422)
+from core.repositories.errors import ConflictAlreadyDecided, ConflictNotFound  # noqa: E402
+
+CONFLICTS = CONFLICTS + (ConflictAlreadyDecided,)
+NOT_FOUND = NOT_FOUND + (ConflictNotFound,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

@@ -42,7 +42,7 @@ test("grouped links target only implemented views; unsupported mockup destinatio
   shell();
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const links = within(nav).getAllByRole("link");
-  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/masters"]); // contacts: 7.31b; masters: 7.37a
+  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/masters", "#/conflicts"]); // contacts: 7.31b; masters: 7.37a; conflicts: 7.37b
   for (const link of links) expect(allowed.has(link.getAttribute("href") ?? ""), link.textContent ?? "").toBe(true);
   expect(within(nav).getByRole("link", { name: "Security master" }).getAttribute("href")).toBe("#/masters"); // 7.37a: built
   for (const unsupported of ["Sources", "Rules library", "Approvals", "Loads", "Exceptions", "Schedules", "Reference data", "DQ dashboard", "Lineage", "Usage"]) {

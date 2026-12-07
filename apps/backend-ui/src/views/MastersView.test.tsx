@@ -86,6 +86,19 @@ test("the detail shows the sections in order, each field's load and its history"
   expect(screen.queryByRole("button", { name: /save|edit|delete/i })).toBeNull(); // read only
 });
 
+test("an invalid identifier is marked, and the decisions that named the security are listed (7.37b)", async () => {
+  const bad = { ...DETAIL.sections[0].fields[1], value: "US0000000009",
+                history: [{ version: 1, load_id: L1, value: "US0000000009", invalid_reason: "ISIN check digit is 9, should be 4" }] };
+  stubFetch({ [`GET ${LIST}/AMZ000001`]: { ...DETAIL,
+    sections: [{ ...DETAIL.sections[0], fields: [DETAIL.sections[0].fields[0], bad] }, ...DETAIL.sections.slice(1)],
+    decisions: [{ conflict_id: "c1", decision: "same_as", decided_by: "dev-backend-team", at: "2026-12-03T09:00:00Z", load_id: L2 }] } });
+  renderWithTheme(<MastersView devUser="dev-data-steward" internalId="AMZ000001" />);
+  const isin = await screen.findByTestId("master-field-A-ID_ISIN");
+  expect(within(isin).getByTestId("field-invalid").textContent).toBe("Invalid: ISIN check digit is 9, should be 4");
+  expect(screen.getByTestId("security-decisions").textContent).toContain("Match conflict decided: same as this security");
+  expect(screen.getByTestId("security-decisions").textContent).toContain("dev-backend-team");
+});
+
 test("an unknown security says so", async () => {
   stubFetch({});
   renderWithTheme(<MastersView devUser="dev-data-steward" internalId="AMZ999999" />);
