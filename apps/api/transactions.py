@@ -174,6 +174,10 @@ from core.repositories.errors import NotYourRuleSpec, PreviewRequired  # noqa: E
 
 CONFLICTS = CONFLICTS + (PreviewRequired,)
 FORBIDDEN = FORBIDDEN + (NotYourRuleSpec,)
+# phase 7.39: an unknown team is not found
+from core.steps.teams import TeamNotFound  # noqa: E402
+
+NOT_FOUND = NOT_FOUND + (TeamNotFound,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

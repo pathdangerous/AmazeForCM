@@ -12,6 +12,7 @@ from core.domain.sla import SlaInput
 from core.repositories.feeds import FeedRepository
 from core.repositories.schedules import FeedScheduleRepository
 from core.repositories.tables import ProposalLogEntry
+from core.repositories.teams import TeamRepository
 from core.steps.sla import InvalidSla, SlaNotSet, SlaSaved, SlaShown, set_sla, sla_of
 from tests.conftest import dev_user_for
 
@@ -42,8 +43,10 @@ def test_the_first_sla_is_version_1_and_an_edit_is_version_2(db_session, feed):
     assert second.sla.version == 2 and second.sla.decided_by == "dev-backend-team"
     shown = sla_of(db_session, feed)
     assert isinstance(shown, SlaShown) and [v.version for v in shown.versions] == [1, 2]
-    assert shown.current.running_long_minutes == 45 and [lv.recipients for lv in shown.current.failed] == [
-        ["dev-exceptions"], ["dev-operator"]]
+    # phase 7.39: stored as events on one-member teams (failed -> load_failed and the three other outcome events)
+    teams = TeamRepository(db_session)
+    assert shown.current.event("running_long").sla_minutes == 45 and [
+        teams.current(r.team_id).users for r in shown.current.event("load_failed").ladder] == [["dev-exceptions"], ["dev-operator"]]
     assert db_session.scalar(select(func.count()).select_from(ProposalLogEntry)) == before  # no model call
 
 
@@ -80,7 +83,7 @@ def test_a_one_time_feed_may_set_failed_and_running_long_but_not_late(db_session
         save(db_session, feed, late)
     ok = save(db_session, feed, {**FAILED, "running_long": [{"level": 1, "minutes": 0, "recipients": ["dev-operator"]}],
                                  "running_long_minutes": 30})
-    assert ok.sla.version == 1 and len(ok.sla.running_long) == 1
+    assert ok.sla.version == 1 and len(ok.sla.event("running_long").ladder) == 1
 
 
 def test_a_version_with_no_levels_switches_every_event_off(db_session, feed):

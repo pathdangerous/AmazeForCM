@@ -12,14 +12,16 @@ import type { ItemActions } from "../views/steps/shared";
 
 // Renders inside the app's MantineProvider (main.tsx does the same). jsdom has no matchMedia, which Mantine reads
 // for the colour scheme (a stub that never matches: light), and no ResizeObserver (Table.ScrollContainer).
-export function renderWithTheme(ui: ReactElement) {
+// Phase 7.39: `env: "test"` is Mantine's test mode (no transitions, no portals), for the panels with a Select or MultiSelect:
+// in jsdom a dropdown's transition never finishes, so its options stay hidden.
+export function renderWithTheme(ui: ReactElement, options: { env?: "test" } = {}) {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false, media: query, onchange: null, addEventListener: () => undefined,
     removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined,
     dispatchEvent: () => false,
   }));
-  return render(createElement(MantineProvider, { theme, cssVariablesResolver, children: ui }));
+  return render(createElement(MantineProvider, { theme, cssVariablesResolver, env: options.env, children: ui }));
 }
 
 export const USERS: User[] = [

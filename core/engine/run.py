@@ -74,6 +74,7 @@ FIRST_UNCAST = 5  # the values listed when a file is held for values that do not
 FIRST_DUPLICATES = 5  # the duplicated keys listed when a file is held for them
 MAX_DROPPED_LISTED = 1000  # the dropped row numbers kept in a stage's detail (the count is always exact)
 DUPLICATE_RULE_KEY = "duplicate_key"  # the flag of the `flag` policy, recorded like a rule's
+EMPTY_FILE_MESSAGE = "The file has a header and no data rows."  # phase 7.39: the SLA check names this failure empty_file
 PASSING_ARRIVALS = ("on_time_complete", "additive_parked")  # step 12's outcomes after which a load goes on
 
 
@@ -311,7 +312,7 @@ def _raw(plan: LoadPlan, blobs: BlobStore, box: Sandbox, path: Path, state: dict
         return _failed("raw", "not_a_table", f"DuckDB could not read the file as a CSV table: {exc}")
     rows = box.execute("SELECT count(*) FROM raw")[0][0]
     if rows == 0:
-        return _failed("raw", "no_data_rows", "The file has a header and no data rows.")
+        return _failed("raw", "no_data_rows", EMPTY_FILE_MESSAGE)
     state["rows"] = rows
     state["header"] = [r[0] for r in box.execute("DESCRIBE raw") if r[0] != "_row"]
     return StageCompleted(stage="raw", rows_in=rows, rows_out=rows,

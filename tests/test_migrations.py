@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0058"  # old: "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0059"  # old: "0058" (phase 7.38), "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -320,6 +320,15 @@ REVIEWED_NULLABLE_CHECKS = {
     # 0058 (phase 7.38). Its NULL cases are in tests/test_db_rule_specs.py.
     "proposals.ck_proposals_names_a_rule_spec":
         "kind is NOT NULL; feed_id and requirement_id IS NULL spelt out; each JSON test wrapped in COALESCE(..., false)",
+    # 0059 (phase 7.39). Their NULL cases are in tests/test_teams.py and tests/test_sla_teams.py.
+    "teams.ck_teams_group_email": "group_email IS NULL OR ...: never NULL",
+    "teams.ck_teams_on_call": "on_call IS NULL OR ...: never NULL",
+    "sla_config_events.ck_sla_config_events_sla_minutes":
+        "event is NOT NULL; sla_minutes IS NOT NULL spelt out before BETWEEN, IS NULL on the other branch: never NULL",
+    "sla_ladder_steps.ck_sla_ladder_steps_impact":
+        "level is NOT NULL; impact IS NULL / IS NOT NULL spelt out before length(): never NULL",
+    "escalation_team_sends.ck_escalation_team_sends_channel_status":
+        "channel and status are NOT NULL; address only in IS NULL: never NULL",
 }
 
 
@@ -2154,3 +2163,53 @@ def test_0058_adds_the_rule_spec_kind_and_rule_previews_and_downgrade_refuses_wh
             "ARRAY['data_steward'])"), {"l": log})
     with pytest.raises(DBAPIError, match="migration 0058"):
         command.downgrade(config, "0057")
+
+
+def test_0059_adds_teams_and_sla_events_and_downgrade_refuses_while_a_team_exists(scratch_schema):
+    """Phase 7.39: up (the five tables, the catalogue, the conversion, the new delete function), down (empty), up again."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0059")
+    tables = set(inspect(engine).get_table_names())
+    assert {"teams", "sla_event_types", "sla_config_events", "sla_ladder_steps", "escalation_team_sends"} <= tables
+    assert "escalation_team_sends" in _function_text(engine, "amaze_delete_feed")
+    assert "rule_previews" in _function_text(engine, "amaze_delete_feed")  # 0058's steps are kept
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM sla_event_types")).scalar_one() == 8
+    command.downgrade(config, "0058")
+    tables = set(inspect(engine).get_table_names())
+    assert not {"teams", "sla_event_types", "sla_config_events", "sla_ladder_steps", "escalation_team_sends"} & tables
+    assert "escalation_team_sends" not in _function_text(engine, "amaze_delete_feed")
+    command.upgrade(config, "0059")
+
+
+def test_0059_converts_a_7_31_sla_and_then_downgrade_refuses_naming_0059(scratch_schema):
+    """An SLA saved before 0059 (late with two levels, running long) becomes events on one-member teams; the downgrade stops."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0058")
+    with engine.begin() as connection:
+        feed = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_sla_conv', 'x') RETURNING id")).scalar_one()
+        sla = connection.execute(text("INSERT INTO sla_configs (feed_id, version, decided_by, running_long_minutes) "
+                                      "VALUES (:f, 1, 'p', 45) RETURNING id"), {"f": feed}).scalar_one()
+        for event, level, minutes, who in (("late", 1, 0, "dev-exceptions"), ("late", 2, 30, "dev-operator"),
+                                           ("running_long", 1, 0, "dev-operator")):
+            connection.execute(text(
+                "INSERT INTO sla_levels (feed_id, sla_config_id, event, level, minutes, recipients, side) "
+                "VALUES (:f, :c, :e, :l, :m, ARRAY[:w], 'receiver')"), {"f": feed, "c": sla, "e": event, "l": level, "m": minutes,
+                                                                        "w": who})
+    command.upgrade(config, "0059")
+    with engine.connect() as connection:
+        events = connection.execute(text("SELECT event, sla_minutes FROM sla_config_events WHERE sla_config_id = :c "
+                                         "ORDER BY event"), {"c": sla}).all()
+        assert [tuple(e) for e in events] == [("running_long", 45), ("upstream_delayed", None), ("waiting_for_file", None)]
+        steps = connection.execute(text(
+            "SELECT s.event, s.level, s.after_minutes, t.name, s.channels, s.impact FROM sla_ladder_steps s "
+            "JOIN teams t ON t.team_id = s.team_id WHERE s.sla_config_id = :c AND s.event = 'waiting_for_file' "
+            "ORDER BY s.level"), {"c": sla}).all()
+        assert [tuple(r) for r in steps] == [
+            ("waiting_for_file", 1, 0, "dev-exceptions", ["in_app"], None),
+            ("waiting_for_file", 2, 30, "dev-operator", ["in_app"], "Converted from the 7.31 ladder: impact not stated yet.")]
+        assert connection.execute(text("SELECT count(*) FROM teams")).scalar_one() == 2  # dev-operator's team is reused
+    with pytest.raises(DBAPIError, match="migration 0059"):
+        command.downgrade(config, "0058")

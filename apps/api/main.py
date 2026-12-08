@@ -29,7 +29,7 @@ from apps.api.jobs import (
 )
 from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, contacts, defect_pages, defect_suggestions, defects, dependencies, dev_identity,
                               exceptions, file_pattern, glossary_upload, health, impact, market_api, master_source, masters, monitoring, notifications,
-                              onboarding, overview, reports, rule_describe, rule_rows, schedules, sla, stakeholders, uploads)
+                              onboarding, overview, reports, rule_describe, rule_rows, schedules, sla, stakeholders, teams, uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
 from ports.identity import get_identity
@@ -157,6 +157,7 @@ app.include_router(master_source.router)  # phase 7.37a
 app.include_router(masters.router)  # phase 7.37a: the Masters page
 app.include_router(contacts.router)  # phase 7.31b
 app.include_router(stakeholders.router)  # phase 7.31b
+app.include_router(teams.router)  # phase 7.39
 app.include_router(reports.router)
 app.include_router(audit.router)
 app.include_router(glossary_upload.router)

@@ -3,14 +3,15 @@
 // act) and still reachable by its address. A user who is not a persona keeps the full menu, as before.
 
 export type NavName = "overview" | "monitoring" | "exceptions" | "onboardings" | "feeds" | "glossary" | "defects" | "status"
-  | "notifications" | "reports" | "audit" | "settings" | "contacts" | "masters" | "conflicts" | "gold-rules";
+  | "notifications" | "reports" | "audit" | "settings" | "contacts" | "teams" | "masters" | "conflicts"
+  | "gold-rules";
 export type NavGroup = { label: string; items: NavName[] };
 
 // The full menu: every page, in its groups (a user without a persona sees this one).
 export const FULL_MENU: NavGroup[] = [
   { label: "Overview", items: ["overview", "monitoring"] },
   { label: "Onboard", items: ["onboardings", "feeds"] },
-  { label: "Govern", items: ["glossary", "defects", "contacts"] }, // contacts: phase 7.31b
+  { label: "Govern", items: ["glossary", "defects", "contacts", "teams"] }, // contacts: phase 7.31b; teams: 7.39
   { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
   // phase 7.37a: the security master; 7.37b: its match conflicts; 7.37c: the gold copy rules
   { label: "Masters", items: ["masters", "conflicts", "gold-rules"] },
@@ -26,7 +27,7 @@ const PERSONAS: Record<string, Persona> = {
     landing: "onboardings",
     groups: [
       { label: "Onboard", items: ["onboardings", "feeds"] },
-      { label: "Govern", items: ["glossary", "defects", "contacts"] },
+      { label: "Govern", items: ["glossary", "defects", "contacts", "teams"] }, // teams: phase 7.39
       { label: "Masters", items: ["masters", "conflicts", "gold-rules"] }, // phase 7.37b: not under More; 7.37c: rules
     ],
   },

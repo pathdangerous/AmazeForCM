@@ -225,28 +225,43 @@ export const getMonitoring = (day: string | null, devUser: string) =>
   apiGet<MonitoringAnswer>(`/api/amaze/monitoring${day ? `?date=${day}` : ""}`, devUser);
 
 // ---- phase 7.31: SLAs by event, with escalation levels (a person's setting; the check is code)
-export type SlaEvent = "late" | "failed" | "running_long";
-export const SLA_EVENTS: SlaEvent[] = ["late", "failed", "running_long"];
-// phase 7.31b: a level names users and/or contacts; the sender side (the provider) is optional
-export type SlaLevelT = { level: number; minutes: number; recipients: string[]; contacts?: string[] };
+// phase 7.39: one SLA table per feed: events from the catalogue, each with a ladder of team rows (level, after, side, team,
+// channels, impact). The 7.31 body is still accepted by the server; the UI posts this shape only.
 export type SlaSide = "receiver" | "sender";
-export type SlaLadders = { late: SlaLevelT[]; failed: SlaLevelT[]; running_long: SlaLevelT[] };
-export type SlaBody = SlaLadders & { sender?: SlaLadders; running_long_minutes: number | null; note?: string | null };
-export type SlaConfigT = SlaBody & { id: string; feed_id: string; version: number; created_at: string; decided_by: string };
+export type SlaEventCode = "waiting_for_file" | "upstream_delayed" | "running_long" | "wrong_format" | "empty_file"
+  | "exceptions_over_tolerance" | "load_failed";
+export type SlaChannel = "in_app" | "email" | "sms";
+export type SlaLadderRowT = { level: number; after: number; side: SlaSide; team_id: string; channels: SlaChannel[];
+  impact: string | null };
+export type EventSlaT = { event: SlaEventCode; sla_minutes: number | null; ladder: SlaLadderRowT[] };
+export type SlaTableBody = { events: EventSlaT[]; note?: string | null };
+export type SlaConfigT = SlaTableBody & { id: string; feed_id: string; version: number; created_at: string; decided_by: string };
+export type SlaEventTypeT = { code: string; name: string; description: string; fires_when: string;
+  sla_kind: "minutes" | "wait_period" | "at_outcome" | "none"; notifies: boolean };
 export type ContactSendT = { contact_id: string; name: string; channel: "inapp" | "external_pending"; email: string | null;
   user_id: string | null };
-export type SlaBreachT = { id: string; feed_id: string; event: SlaEvent; due_at: string | null; load_id: string | null;
+export type TeamSendT = { team_id: string; team_version: number; name: string; on_call: string | null; channel: SlaChannel;
+  status: "sent" | "not_sent"; address: string | null; impact: string | null; users: string[] };
+export type SlaBreachT = { id: string; feed_id: string; event: string; due_at: string | null; load_id: string | null;
   breached_at: string; opened_at: string; detail: string; closed_at: string | null; closed_reason: string | null;
-  sends: { level: number; recipients: string[]; sent_at: string; side?: SlaSide; contacts?: ContactSendT[] }[] };
+  line?: string; // phase 7.39: Monitoring's reason for this breach (the notice line of the highest level sent)
+  sends: { level: number; recipients: string[]; sent_at: string; side?: SlaSide; contacts?: ContactSendT[]; teams?: TeamSendT[] }[] };
+type SlaChoices = { arrived_not_loaded: boolean; backend_users: string[]; contacts?: ContactT[]; teams?: TeamT[];
+  catalogue?: SlaEventTypeT[]; wait_minutes?: number | null };
 export type SlaAnswer =
-  | { outcome: "sla_shown"; feed_id: string; current: SlaConfigT; versions: SlaConfigT[]; breaches: SlaBreachT[];
-      counts: Record<SlaEvent, number>; arrived_not_loaded: boolean; backend_users: string[]; contacts?: ContactT[] }
-  | { outcome: "sla_not_set"; feed_id: string; arrived_not_loaded: boolean; backend_users: string[]; contacts?: ContactT[] };
+  | ({ outcome: "sla_shown"; feed_id: string; current: SlaConfigT; versions: SlaConfigT[]; breaches: SlaBreachT[];
+      counts: Record<string, number> } & SlaChoices)
+  | ({ outcome: "sla_not_set"; feed_id: string } & SlaChoices);
 
 // ---- phase 7.31b: contacts (ours or the provider's) and a feed's stakeholders
 export type ContactBody = { name: string; email: string; organisation: string; side: SlaSide; user_id: string | null };
 export type ContactT = ContactBody & { id: string; contact_id: string; version: number; created_at: string; decided_by: string };
 export type ContactsAnswer = { outcome: "contacts_listed"; contacts: ContactT[]; users: string[] };
+// ---- phase 7.39: teams (who an SLA level reaches)
+export type TeamBody = { name: string; side: SlaSide; group_email: string | null; on_call: string | null; users: string[];
+  contacts: string[] };
+export type TeamT = TeamBody & { id: string; team_id: string; version: number; created_at: string; decided_by: string };
+export type TeamsAnswer = { outcome: "teams_listed"; teams: TeamT[]; users: string[]; contacts: ContactT[] };
 export type StakeholdersT = { id: string; feed_id: string; version: number; users: string[]; contacts: string[];
   decided_by: string; created_at: string };
 export type SummarySentT = { go_live_id: string; channel: "inapp" | "external_pending"; user_id: string | null;

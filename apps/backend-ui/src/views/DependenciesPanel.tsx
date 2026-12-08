@@ -1,10 +1,10 @@
-import { Alert, Button, Text } from "@mantine/core";
+import { Alert, Button, MultiSelect, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, describeError, type DependenciesAnswer, type DependencyVersionT, type User } from "../api";
 import { formatWhen } from "../theme";
 
 // Phase 7.32a, T4: "Depends on" in the feed page's Schedule section (plan docs/plans/phase-7.32a.md). A person's setting, by the
-// backend team: the registered feeds this one waits for before it is loaded. Native checkboxes. Below: the open wait, and the
+// backend team: the registered feeds this one waits for before it is loaded. Searchable picker (7.39). Below: the open wait, and the
 // feeds that depend on this one. The server refuses a cycle, the feed itself or an unregistered feed (422).
 export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
   feedId: string; me: User | null; devUser: string; onSaved?: () => void; // 7.31b: the onboarding step reads again
@@ -75,15 +75,10 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
         <fieldset data-testid="deps-form" style={{ marginBottom: 8 }}>
           <legend>Load this feed only after these feeds release data for the same business date</legend>
           {answer.choices.length === 0 && <Text size="sm" className="muted">No other registered feed.</Text>}
-          {answer.choices.map((f) => (
-            <label key={f.feed_id} style={{ display: "block" }}>
-              <input type="checkbox" data-testid={`deps-choice-${f.code}`} checked={draft.includes(f.feed_id)}
-                     onChange={(ev) => {
-                       const on = ev.currentTarget.checked;
-                       setDraft((d) => (d ? (on ? [...d, f.feed_id] : d.filter((x) => x !== f.feed_id)) : d));
-                     }} /> {f.code} ({f.name})
-            </label>
-          ))}
+          {answer.choices.length > 0 && <MultiSelect label="Registered feeds" searchable clearable
+            placeholder="Search by code or name" nothingFoundMessage="No matching registered feeds"
+            data={answer.choices.map(f => ({ value: f.feed_id, label: `${f.code} (${f.name})` }))}
+            value={draft} onChange={setDraft} />}
           <Button data-testid="deps-save" disabled={busy} onClick={save} mr="xs" mt="xs">Save dependencies</Button>
           <Button variant="default" mt="xs" onClick={() => setDraft(null)}>Cancel</Button>
         </fieldset>

@@ -26,7 +26,7 @@ const NONE = { ...SHOWN, current: null, versions: [], dependents: [], open_wait:
 
 function show(answer: unknown, me: User = TEAM, extra = {}) {
   const stub = stubFetch({ [`GET ${URL}`]: answer, ...extra });
-  renderWithTheme(<DependenciesPanel feedId={FEED_ID} me={me} devUser={me.id} />);
+  renderWithTheme(<DependenciesPanel feedId={FEED_ID} me={me} devUser={me.id} />, { env: "test" });
   return stub;
 }
 
@@ -37,15 +37,17 @@ test("the panel says what the feed depends on, the open wait, and who depends on
   expect(screen.getByTestId("deps-dependents").textContent).toBe("Feeds that depend on this one: syn_positions");
 });
 
-test("no dependency and no wait say so; the backend team ticks a feed and saves a version", async () => {
+test("no dependency and no wait say so; the backend team searches for a feed and saves a version", async () => {
   const saved = { outcome: "dependencies_saved", version: VERSION };
   const stub = show(NONE, TEAM, { [`POST ${URL}`]: saved });
   expect((await screen.findByTestId("deps-current")).textContent).toBe("Depends on: none");
   expect(screen.queryByTestId("deps-wait")).toBeNull();
   fireEvent.click(screen.getByTestId("deps-change"));
-  const box = screen.getByTestId("deps-choice-syn_securities") as HTMLInputElement;
-  expect(box.type).toBe("checkbox");
-  fireEvent.click(box);
+  const picker = screen.getByRole("combobox", { name: "Registered feeds" });
+  fireEvent.click(picker);
+  fireEvent.change(picker, { target: { value: "secur" } });
+  expect(screen.queryByRole("option", { name: /positions/ })).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: /syn_securities/ }));
   fireEvent.click(screen.getByTestId("deps-save"));
   expect((await screen.findByTestId("deps-note")).textContent).toBe("Saved as version 1.");
   const post = stub.mock.calls.find(([u, init]) => String(u) === URL && init?.method === "POST")!;
@@ -56,4 +58,15 @@ test("a person who is not on the backend team reads it with no button", async ()
   show(SHOWN, STEWARD);
   await screen.findByTestId("deps-current");
   expect(screen.queryByTestId("deps-change")).toBeNull();
+});
+
+test("a second choice keeps the existing dependency and posts both feed ids", async () => {
+  const stub = show(SHOWN, TEAM, { [`POST ${URL}`]: { outcome: "dependencies_saved", version: { version: 2 } } });
+  fireEvent.click(await screen.findByTestId("deps-change"));
+  fireEvent.click(screen.getByRole("combobox", { name: "Registered feeds" }));
+  fireEvent.click(screen.getByRole("option", { name: /syn_positions/ }));
+  fireEvent.click(screen.getByTestId("deps-save"));
+  await screen.findByTestId("deps-note");
+  const post = stub.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(JSON.parse(post[1]?.body as string)).toEqual({ depends_on: ["a1", "c1"] });
 });

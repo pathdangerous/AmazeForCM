@@ -14,24 +14,26 @@ from datetime import time
 import pytest
 
 from core.domain.schedule import ScheduleInput
-from core.domain.sla import SideLevels, SlaInput, SlaLevel
+from core.domain.sla import SlaInput, SlaLevel, SlaTableInput
 from core.engine.codegen import generate_code
 from core.engine.scheduling import AdfExported, AdfTimezoneUnknown, JobSettings, adf_export, job_definition
 from tests.test_feed_program import SMALL
-
-CONTACT = uuid.UUID("11111111-2222-3333-4444-555555555555")
-
 
 def recurring(frequency: str, **kw) -> ScheduleInput:
     return ScheduleInput(kind="recurring", frequency=frequency, expected_time=time(7, 30), grace_minutes=45,
                          timezone=kw.pop("timezone", "Europe/London"), note="call ops@example.com", **kw)
 
 
-SLA = SlaInput(late=[SlaLevel(level=1, minutes=0, recipients=["dev-operator"]),
-                     SlaLevel(level=2, minutes=30, recipients=["dev-exceptions"], contacts=[CONTACT])],
-               failed=[SlaLevel(level=1, minutes=0, recipients=["dev-operator"])],
-               sender=SideLevels(late=[SlaLevel(level=1, minutes=0, contacts=[CONTACT])]),
-               note="escalate to boss@example.com")
+TEAM_A = uuid.UUID("11111111-2222-3333-4444-555555555555")
+TEAM_B = uuid.UUID("22222222-3333-4444-5555-666666666666")
+IMPACT = "The desk cannot price."
+SLA = SlaTableInput.model_validate({"events": [  # phase 7.39: events on teams (was 7.31's late / failed by side)
+    {"event": "waiting_for_file", "ladder": [
+        {"level": 1, "after": 0, "team_id": str(TEAM_A)},
+        {"level": 2, "after": 30, "team_id": str(TEAM_B), "channels": ["in_app", "email"], "impact": IMPACT},
+        {"level": 1, "after": 0, "side": "sender", "team_id": str(TEAM_B)}]},
+    {"event": "load_failed", "ladder": [{"level": 1, "after": 0, "team_id": str(TEAM_A)}]}],
+    "note": "escalate to boss@example.com"})
 FULL = JobSettings(schedule=recurring("daily"), dependencies=["syn_bonds", "syn_a"], sla=SLA,
                    file_pattern="BBG security master {dd}-{MM}-{yyyy}.csv")
 
@@ -74,12 +76,14 @@ def test_t1_schedule_per_kind_and_frequency(schedule, expected):
 def test_t1_dependencies_and_sla_by_side_with_ids_only():
     job = job_definition("syn_small", "Small", FULL)
     assert job["dependencies"] == ["syn_a", "syn_bonds"]
-    assert job["sla"] == {
-        "running_long_minutes": None,
-        "receiver": {"late": [{"level": 1, "minutes": 0, "users": ["dev-operator"], "contacts": []},
-                              {"level": 2, "minutes": 30, "users": ["dev-exceptions"], "contacts": [str(CONTACT)]}],
-                     "failed": [{"level": 1, "minutes": 0, "users": ["dev-operator"], "contacts": []}]},
-        "sender": {"late": [{"level": 1, "minutes": 0, "users": [], "contacts": [str(CONTACT)]}]}}
+    a, b = str(TEAM_A), str(TEAM_B)
+    assert job["sla"] == {"events": [
+        {"event": "waiting_for_file", "sla_minutes": None, "ladder": [
+            {"level": 1, "after": 0, "side": "receiver", "team_id": a, "channels": ["in_app"], "impact": None},
+            {"level": 2, "after": 30, "side": "receiver", "team_id": b, "channels": ["in_app", "email"], "impact": IMPACT},
+            {"level": 1, "after": 0, "side": "sender", "team_id": b, "channels": ["in_app"], "impact": None}]},
+        {"event": "load_failed", "sla_minutes": None, "ladder": [
+            {"level": 1, "after": 0, "side": "receiver", "team_id": a, "channels": ["in_app"], "impact": None}]}]}
     empty = job_definition("syn_small", "Small", JobSettings())
     assert (empty["dependencies"], empty["sla"], empty["input"]) == ([], None, {"file_pattern": None})
 
@@ -192,7 +196,8 @@ def test_t1_code_for_feed_reads_the_settings_in_force(db_session, glossary, tmp_
     SlaRepository(db_session).add_version(feed_id=feed, sla=users_only, decided_by="dev-x")
     after = code_for_feed(db_session, feed)
     job = json.loads(after.files[f"jobs/{code_}.job.json"])
-    assert job["schedule"]["weekday"] == "Friday" and job["sla"]["receiver"]["late"][1]["users"] == ["dev-exceptions"]
+    ladder = job["sla"]["events"][0]["ladder"]  # 7.39: converted to waiting_for_file on one-member teams (ids only)
+    assert job["schedule"]["weekday"] == "Friday" and [(r["level"], r["after"]) for r in ladder] == [(1, 0), (2, 30)]
     assert after.files[f"adf/{code_}/trigger.json"] != before.files.get(f"adf/{code_}/trigger.json")
     assert after.sha256 != before.sha256  # a changed setting is a changed code version: the pipeline must run again
 

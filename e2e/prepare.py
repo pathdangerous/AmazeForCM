@@ -3,7 +3,7 @@
     python -m e2e.prepare
 
 Schema `e2e_story` of the test database `amaze_test` is dropped and rebuilt (alembic upgrade head, the glossary
-seed, the demo products); the synthetic sources are copied to data/e2e/sources and data/e2e/blob is emptied. The
+seed, the demo products, the demo teams); the synthetic sources are copied to data/e2e/sources and data/e2e/blob is emptied. The
 application database is never touched: the same refusal as the tests make (TEST_DATABASE_URL must not name
 DATABASE_URL's database). e2e/serve_api.py runs this before it starts the API, so the API of a run always starts
 on a fresh story.
@@ -54,7 +54,7 @@ def story_url() -> str:
 
 def rebuild(url: str) -> None:
     """Drop and create the schema, migrate, seed. The caller has taken `url` from story_url()."""
-    from core.seed import seed_demo, seed_glossary
+    from core.seed import seed_demo, seed_demo_teams, seed_glossary
 
     base = create_engine(make_url(url).difference_update_query(["options"]))
     with base.begin() as connection:
@@ -68,6 +68,7 @@ def rebuild(url: str) -> None:
     with sessionmaker(engine)() as session:
         seed_glossary(session)
         seed_demo(session)
+        seed_demo_teams(session)  # phase 7.39: the stories pick these teams in the SLA table
         session.commit()
     engine.dispose()
     shutil.rmtree(SOURCES, ignore_errors=True)

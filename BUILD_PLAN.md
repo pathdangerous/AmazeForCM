@@ -639,6 +639,23 @@ generated program needs no change (one equivalence test). T5 Part 7 of the local
   the operator story and the demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or
   push. Run `alembic upgrade head` on dev and on Replit (migration 0058), then reset the demo.
 
+## Phase 7.39 — Events have SLAs and SLAs have escalation
+
+Plan: `docs/plans/phase-7.39.md`. Branch `phase-7.39` from `main` `b590146`. Owner's request (Bhupen, 8 December): SLA
+configuration is master data aimed at **teams**, each delay level states its business impact, and the screen is simple and
+professional. No model call. Migration 0059. T1 Teams (versioned master data: name, side, group email, on-call number,
+members), Govern -> Teams, demo teams. T2 the seeded event catalogue (`waiting_for_file`, `upstream_delayed`,
+`running_long`, `wrong_format`, `empty_file`, `exceptions_over_tolerance`, `load_failed`, `success` logged only); one load
+fires one event, the most specific. T3 a feed's SLA on teams (per event: SLA minutes where it has them, a ladder of level,
+after, side, team, channel, impact); the migration converts every 7.31/7.31b ladder; channels other than in-app are recorded,
+never sent. T4 the SLA table (Mantine Select/MultiSelect allowed here). T5 the dependency picker as a searchable
+multi-select. T6 every SLA notice and the Monitoring row read event, level, impact, team and on-call number.
+
+- Out of scope: run timeline and benchmarks (7.40); predecessors/successors and external jobs; real email or SMS; the demo
+  script.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite and (where Playwright can run) the operator
+  and demo stories pass. One commit on `phase-7.39`, pushed; not merged.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

@@ -66,8 +66,8 @@ test("Olive lands on Onboardings and sees Onboard and Govern (Glossary, Defects,
   const n = await nav();
   await waitFor(() => expect(window.location.hash).toBe("#/onboardings"));
   // phase 7.31b: Contacts, under Govern
-  // phase 7.37b: the Masters group, not under More
-  expect(groups(n)).toEqual([["Onboard", ["Onboardings", "Feeds"]], ["Govern", ["Glossary", "Defects", "Contacts"]],
+  // phase 7.37b: the Masters group, not under More; phase 7.39: Teams, under Govern
+  expect(groups(n)).toEqual([["Onboard", ["Onboardings", "Feeds"]], ["Govern", ["Glossary", "Defects", "Contacts", "Teams"]],
     ["Masters", ["Security master", "Match conflicts", "Gold copy rules"]]]); // 7.37c: Gold copy rules
   expect(within(n).queryByRole("link", { name: "Monitoring" })).toBeNull();
   expect(within(n).queryByRole("link", { name: "Exception manager" })).toBeNull();

@@ -188,3 +188,5 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, onboarding, Rules, Describe it (phase 7.38) | Copy gives no sign it worked | A short "Copied" note beside the button | open |
 | backend-ui, onboarding, Rules, Describe it (phase 7.38) | A spec left pending (the tab closed without Cancel) stays pending with no way to see it | List the person's pending specs on the Rules step, with Abandon | open |
 | backend-ui, onboarding, Rules (phase 7.38) | A rule added by Describe it looks like any manual rule in the list; its words are not shown | Show "Built from: <the words>" on the item card | open |
+| backend-ui, Schedule & SLA (phase 7.39) | A narrow window needs horizontal scrolling to reach Impact | Keep Event visible while scrolling the ladder | open |
+| backend-ui, Govern, Teams (phase 7.39) | A long list makes a member hard to find | Add a filter above the member checkboxes | open |

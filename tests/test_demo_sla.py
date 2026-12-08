@@ -72,16 +72,16 @@ async def test_bond_v2_held_at_86_6_pages_eden_then_olive_a_minute_later(own_sch
 
         first_check = check(held_at + timedelta(seconds=5))
         assert (first_check.opened, first_check.sent) == (1, 2)  # our level 1 and the provider's level 1
-        assert told("dev-exceptions") == [("SLA failed level 1: syn_bond_reference",)] and told("dev-operator") == []
+        assert told("dev-exceptions") == [("SLA exceptions over tolerance level 1: syn_bond_reference",)] and told("dev-operator") == []
         assert committed(r.engine, "SELECT channel, email FROM message_sends WHERE reason = 'sla_escalation'") == [
             ("external_pending", "pat@vendor.example")]  # recorded, never delivered
         assert check(held_at + timedelta(seconds=30)).sent == 0  # not a minute yet
         a_minute_on = check(held_at + timedelta(minutes=1, seconds=5))
         assert a_minute_on.sent == 1
-        assert told("dev-operator") == [("SLA failed level 2: syn_bond_reference",)]
+        assert told("dev-operator") == [("SLA exceptions over tolerance level 2: syn_bond_reference",)]
         assert check(held_at + timedelta(minutes=2)).sent == 0
         assert len(told("dev-exceptions")) == 1
         shown = (await r.client.get(f"{base}/sla", headers=EDEN)).json()
-        assert shown["counts"]["failed"] == 1
+        assert shown["counts"]["exceptions_over_tolerance"] == 1  # 7.39: held below the threshold
         assert sorted((s["side"], s["level"]) for s in shown["breaches"][0]["sends"]) == [
             ("receiver", 1), ("receiver", 2), ("sender", 1)]

@@ -3,6 +3,7 @@
 GET  /api/amaze/feeds/{feed_id}/sla   any backend role: sla_shown (the version in force, every version, the breaches of the last
                                       30 days) or sla_not_set. The drop folder is listed after the read ends.
 POST /api/amaze/feeds/{feed_id}/sla   the backend team or the exception manager: sla_saved (a new version); 422 for a bad ladder.
+                                      Phase 7.39: the SLA table on teams, or the 7.31 body (converted).
 POST /api/amaze/sla/check             the exception manager: "Check SLAs now", sla_checked with the counts.
 """
 
@@ -20,7 +21,7 @@ from apps.api.deps import (backend_user, exception_manager_user, get_app_setting
                            get_identity_port, sla_setter_user)
 from apps.api.jobs import DailyFetch, SlaCheck
 from apps.api.transactions import in_transaction, read
-from core.domain.sla import SlaInput
+from core.domain.sla import SlaInput, SlaTableInput
 from core.repositories.feeds import FeedRepository
 from core.steps.feed_page import stored_file_check, stored_file_waiting
 from core.steps.sla import SlaResult, SlaSaved, set_sla, sla_of
@@ -61,7 +62,9 @@ def check_now(session: DbSession, _user: Annotated[User, Depends(exception_manag
 
 
 @router.post("/feeds/{feed_id}/sla", response_model=SlaSaved)
-def save_sla(feed_id: UUID, body: SlaInput, session: DbSession, user: Annotated[User, Depends(sla_setter_user)],
-             identity: Annotated[Identity, Depends(get_identity_port)]):
+def save_sla(feed_id: UUID, body: SlaTableInput | SlaInput, session: DbSession,
+             user: Annotated[User, Depends(sla_setter_user)], identity: Annotated[Identity, Depends(get_identity_port)]):
+    """Phase 7.39: the SLA table (a body with `events`), or a 7.31 body, converted on the same version (plan, assumption 11)."""
+    names = {u.id: u.display_name for u in identity.list_users()}
     return in_transaction(session, lambda: set_sla(session, feed_id=feed_id, sla=body, user=user,
-                                                   known_users=backend_user_ids(identity)))
+                                                   known_users=backend_user_ids(identity), names=names))

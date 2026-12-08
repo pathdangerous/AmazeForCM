@@ -1,7 +1,11 @@
 """Phase 7.31b, T2 (plan docs/plans/phase-7.31b.md, assumptions 6 to 9): an SLA has a receiver ladder (us) and an optional sender
 ladder (the provider); a level names users, contacts or both. Each side escalates level by level on its own; a contact with a
 user id is told in-app, one without is recorded `external_pending` with its email and never delivered. A 7.31 configuration
-behaves exactly as before. No model call."""
+behaves exactly as before. No model call.
+
+Phase 7.39: each ladder is converted to events on one-member teams (failed -> load_failed and the other outcome events), so a
+load held below the threshold is "exceptions over tolerance" in the subjects; a configuration written after 0059 in the 7.31
+rows is converted by the migration's own function."""
 
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from core.domain.sla import SlaInput
 from core.repositories.contacts import ContactRepository
 from core.repositories.loads import LoadRepository
 from core.repositories.tables import EscalationSendRow, MessageSendRow, ProposalLogEntry, SlaLevelRow
+from core.repositories.teams import TeamRepository
 from core.steps.sla import InvalidSla, set_sla, sla_of
 from core.steps.sla_check import check_slas
 from ports.identity.base import User
@@ -68,14 +73,14 @@ def test_a_sender_ladder_sends_level_by_level_beside_the_receiver_ladder(db_sess
 
     first = check(db_session, feed, moment + timedelta(seconds=1))
     assert (first.opened, first.sent) == (1, 2) and sends(db_session, feed) == [("receiver", 1), ("sender", 1)]
-    assert told(db_session, EDEN, "SLA failed level 1: syn_sla_sides") == 1
+    assert told(db_session, EDEN, "SLA exceptions over tolerance level 1: syn_sla_sides") == 1
     assert messages(db_session, feed) == [("external_pending", "pat@vendor.example", None)]  # recorded, not delivered
 
     assert check(db_session, feed, moment + timedelta(minutes=1)).sent == 1  # the sender's level 2 comes first
-    assert told(db_session, "dev-requester", "SLA failed level 2 (provider side): syn_sla_sides") == 1
+    assert told(db_session, "dev-requester", "SLA exceptions over tolerance level 2 (provider side): syn_sla_sides") == 1
     assert ("inapp", None, "dev-requester") in messages(db_session, feed)
     assert check(db_session, feed, moment + timedelta(minutes=2)).sent == 1
-    assert told(db_session, OLIVE, "SLA failed level 2: syn_sla_sides") == 1
+    assert told(db_session, OLIVE, "SLA exceptions over tolerance level 2: syn_sla_sides") == 1
     assert check(db_session, feed, moment + timedelta(minutes=3)).sent == 0
     assert sends(db_session, feed) == [("receiver", 1), ("receiver", 2), ("sender", 1), ("sender", 2)]
     assert db_session.scalar(select(func.count()).select_from(ProposalLogEntry)) == before  # no model call
@@ -87,7 +92,9 @@ def test_a_sender_ladder_sends_level_by_level_beside_the_receiver_ladder(db_sess
     assert [(c.name, c.channel, c.email) for c in sender_1.contacts] == [("Pat Provider", "external_pending",
                                                                           "pat@vendor.example")]
     assert breach.level == 2  # Monitoring's "open at level n" is the receiver side's, as in 7.31
-    assert [[str(c) for c in lv.contacts] for lv in shown.current.sender.failed] == [[pat], [desk]]
+    teams = TeamRepository(db_session)  # phase 7.39: each contact is a one-member team on the load_failed ladder
+    assert [[str(c) for c in teams.current(r.team_id).contacts] for r in shown.current.event("load_failed").ladder
+            if r.side == "sender"] == [[pat], [desk]]
 
 
 def test_a_7_31_configuration_behaves_exactly_as_before(db_session):
@@ -99,15 +106,19 @@ def test_a_7_31_configuration_behaves_exactly_as_before(db_session):
         db_session.execute(text("INSERT INTO sla_levels (feed_id, sla_config_id, event, level, minutes, recipients) "
                                 "VALUES (:f, :c, 'failed', :l, :m, ARRAY[:r])"),
                            {"f": feed, "c": cfg, "l": level, "m": minutes, "r": who})
+    # phase 7.39: migration 0059 converts every 7.31 configuration; this one is written after it, so convert it the same way
+    db_session.execute(text("SELECT amaze_sla_convert_0059(:c, CAST('{}' AS jsonb), 'dev-backend-team')"), {"c": cfg})
     held = certified_load(db_session, feed, "held")
     moment = LoadRepository(db_session).get(held.id).finished_at
     assert (check(db_session, feed, moment).sent, check(db_session, feed, moment + timedelta(minutes=1)).sent) == (1, 1)
     assert sends(db_session, feed) == [("receiver", 1), ("receiver", 2)]
-    assert told(db_session, EDEN, "SLA failed level 1: syn_sla_old_shape") == 1
-    assert told(db_session, OLIVE, "SLA failed level 2: syn_sla_old_shape") == 1
+    assert told(db_session, EDEN, "SLA exceptions over tolerance level 1: syn_sla_old_shape") == 1
+    assert told(db_session, OLIVE, "SLA exceptions over tolerance level 2: syn_sla_old_shape") == 1
     assert messages(db_session, feed) == []
     shown = sla_of(db_session, feed)
-    assert shown.current.sender.failed == [] and [lv.recipients for lv in shown.current.failed] == [[EDEN], [OLIVE]]
+    ladder = shown.current.event("load_failed").ladder
+    assert [TeamRepository(db_session).current(r.team_id).users for r in ladder if r.side == "receiver"] == [[EDEN], [OLIVE]]
+    assert [r for r in ladder if r.side == "sender"] == []
 
 
 def test_the_database_numbers_each_side_on_its_own_and_needs_existing_contacts(db_session):
@@ -148,7 +159,9 @@ def test_the_input_checks_each_side_and_the_step_needs_existing_contacts(db_sess
     pat, _ = contacts(db_session)
     saved = set_sla(db_session, feed_id=feed, user=TEAM, known_users=BACKEND_USERS,
                     sla=SlaInput.model_validate({"sender": {"failed": [{"level": 1, "minutes": 0, "contacts": [pat]}]}}))
-    assert saved.sla.events_on() == ["failed"] and str(saved.sla.sender.failed[0].contacts[0]) == pat
+    assert saved.sla.events_on() == ["wrong_format", "empty_file", "exceptions_over_tolerance", "load_failed"]
+    (row,) = saved.sla.event("load_failed").ladder
+    assert row.side == "sender" and [str(c) for c in TeamRepository(db_session).current(row.team_id).contacts] == [pat]
 
 
 @pytest.fixture
@@ -185,5 +198,5 @@ def test_two_checks_at_once_send_once_per_side_and_level(committed):
     with Session(engine) as session:
         assert sends(session, feed) == [("receiver", 1), ("receiver", 2), ("sender", 1), ("sender", 2)]
         assert len(messages(session, feed)) == 2
-        assert told(session, EDEN, "SLA failed level 1") == 1
-        assert told(session, "dev-requester", "SLA failed level 2 (provider side)") == 1
+        assert told(session, EDEN, "SLA exceptions over tolerance level 1") == 1
+        assert told(session, "dev-requester", "SLA exceptions over tolerance level 2 (provider side)") == 1

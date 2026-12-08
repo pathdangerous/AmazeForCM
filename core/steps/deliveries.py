@@ -387,7 +387,8 @@ def record_missing_alerts(session: Session, *, feed_id: UUID, notifier: Notifier
     now = now or datetime.now(UTC)
     feed = FeedRepository(session).lock(feed_id)
     sla = SlaRepository(session).current(feed_id)
-    if sla is not None and sla.late:  # phase 7.31: the SLA check tells, level by level (no double alert)
+    if sla is not None and {"waiting_for_file", "upstream_delayed"} & set(sla.events_on()):  # 7.31's late; 7.39's events
+        # the SLA check tells, level by level (no double alert)
         return []
     shown = deliveries_for_feed(session, feed_id, window="30", now=now)
     if not isinstance(shown, DeliveriesShown):

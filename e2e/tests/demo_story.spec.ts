@@ -99,7 +99,7 @@ const hooks: StepHooks = {
     const id = await other.getAttribute("data-testid"); // the card stops matching once Reject is pressed: pin it by id
     await reject(page, page.getByTestId(id!), "Not needed for the demo.");
   },
-  // 7.31b: Schedule & SLA, in one place during onboarding. Riley and the provider's contact are stakeholders; the SLA's failed
+  // 7.31b: Schedule & SLA, in one place during onboarding. Riley and the provider's contact are stakeholders; the SLA's exceptions over tolerance
   // event pages Eden on our side and records a message for the provider's contact (no email leaves Amaze)
   "step-schedule": async (page) => {
     const step = page.getByTestId("schedule-step");
@@ -111,12 +111,17 @@ const hooks: StepHooks = {
     await step.getByTestId("stakeholders-save").click();
     await expect(step.getByTestId("stakeholders-note")).toHaveText("Saved as version 1.");
     await step.getByTestId("sla-change").click();
-    await step.getByTestId("sla-failed-add").click();
-    await step.getByTestId("sla-failed-level-1-user-dev-exceptions").check();
-    await step.getByTestId("sla-sender-failed-add").click();
-    await step.getByTestId("sla-sender-failed-level-1-contact-Pat Provider").check();
+    const pick = async (id: string, name: string) => {
+      await step.getByTestId(id).click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    await pick("sla-event", "Exceptions over tolerance");
+    await pick("exceptions_over_tolerance-0-team", "IT Operations L1");
+    await step.getByTestId("exceptions_over_tolerance-add").click();
+    await pick("exceptions_over_tolerance-1-side", "Provider side");
+    await pick("exceptions_over_tolerance-1-team", "Provider Support");
     await step.getByTestId("sla-save").click();
-    await expect(step.getByTestId("sla-current-sender-failed")).toHaveText("Failed, provider side: level 1 Pat Provider at 0 min");
+    await expect(step.getByTestId("sla-current-exceptions_over_tolerance")).toContainText("Provider Support");
     await expect(step.getByTestId("schedule-step-not-set")).toHaveText(
       "Not set yet: Load dependencies, File-name pattern. Only the schedule is needed to go on.");
   },

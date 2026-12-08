@@ -206,8 +206,9 @@ def test_the_sla_failed_event_opens_for_the_held_load(world):
     checked = check_feed(world.session, feed_id=feed, now=datetime.now(UTC) + timedelta(minutes=1),
                          notifier=InAppNotifier(world.session))
     assert checked.opened == 1
+    # phase 7.39: a load held by a rule error is load_failed (7.31's failed, converted), not exceptions over tolerance
     assert world.session.execute(text("SELECT event, load_id FROM sla_breaches WHERE feed_id = :f"), {"f": feed}).one() == (
-        "failed", load.id)
+        "load_failed", load.id)
 
 
 def test_after_the_rule_is_fixed_and_live_again_the_existing_rerun_releases(world):

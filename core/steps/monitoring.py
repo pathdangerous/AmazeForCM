@@ -43,7 +43,6 @@ from core.steps.exception_manager import Lineage, managed_groups
 from core.steps.impact import consumers_of_feed
 from core.steps.result import StepResult
 from core.steps.sla import open_breaches
-from core.domain.sla import event_words
 from ports.config import Settings
 
 DeliveryDay = Literal["on_time", "late", "missing", "awaited", "unexpected", "not_due", "not_scheduled", "one_time"]
@@ -58,11 +57,11 @@ HISTORY_NOTE = ("Deliveries, loads, held loads and pipeline runs are as they wer
 
 def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held: bool, breaking_drift: bool, open_groups: int,
                 pipeline_failed: bool, running_long: bool = False,
-                sla_open: Sequence[tuple[str, int]] = (), rule_error: bool = False,
+                sla_open: Sequence[str] = (), rule_error: bool = False,
                 waiting_for: Sequence[str] = ()) -> tuple[Severity, list[str]]:
     """The one place the colour of a row is decided (assumption 20). The reasons are in words, red ones first. Phase 7.31: an
-    open running_long breach is amber ("Running long"); each open SLA breach (event, highest level sent) is a reason line
-    after the others, and colours nothing."""
+    open running_long breach is amber ("Running long"); each open SLA breach is a reason line after the others, and colours
+    nothing. Phase 7.39: `sla_open` holds the lines themselves (Breach.line: the event, level, impact and teams on call)."""
     red, amber = [], []
     if running_long:
         amber.append("Running long")
@@ -79,8 +78,7 @@ def severity_of(delivery: DeliveryDay, *, late_minutes: int | None, latest_held:
         amber.append("Last pipeline run failed")
     if waiting_for:  # phase 7.32a: an open dependency wait
         amber.append(f"Waiting for {', '.join(waiting_for)}")
-    sla = [f"SLA {event_words(event)} open at level {level}" for event, level in sla_open]
-    return ("red" if red else "amber" if amber else "green"), [*red, *amber, *sla]
+    return ("red" if red else "amber" if amber else "green"), [*red, *amber, *sla_open]
 
 
 class DeliveryToday(BaseModel):
@@ -258,7 +256,7 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
                                     breaking_drift=breaking, open_groups=open_groups,
                                     pipeline_failed=run is not None and run.outcome != "passed",
                                     running_long=any(b.event == "running_long" for b in sla),
-                                    sla_open=[(b.event, b.level) for b in sla],
+                                    sla_open=[b.line for b in sla],
                                     rule_error=latest_held and bool(RuleErrorRepository(session).for_load(last[0].id)),
                                     waiting_for=[f.code for f in wait.waiting_on] if wait is not None else ())
     load, cert = last if last is not None else (None, None)

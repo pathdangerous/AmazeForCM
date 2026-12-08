@@ -1046,6 +1046,11 @@ class RuleErrorRow(Base):
 
 
 SLA_EVENTS = ("late", "failed", "running_long")
+# phase 7.39 (0059): the catalogue's events a breach may name, beside the 7.31 codes its old rows keep
+SLA_BREACH_EVENTS = (*SLA_EVENTS, "waiting_for_file", "upstream_delayed", "wrong_format", "empty_file",
+                     "exceptions_over_tolerance", "load_failed")
+SLA_DUE_EVENTS = ("late", "waiting_for_file", "upstream_delayed")
+SLA_OUTCOME_EVENTS = ("failed", "wrong_format", "empty_file", "exceptions_over_tolerance", "load_failed")
 
 
 class SlaConfigRow(Base):
@@ -1102,12 +1107,18 @@ class SlaBreachRow(Base):
 
     __tablename__ = "sla_breaches"
     __table_args__ = (
-        CheckConstraint(_in("event", SLA_EVENTS), name="event"),
-        CheckConstraint("(event = 'late' AND due_at IS NOT NULL AND load_id IS NULL) "
-                        "OR (event <> 'late' AND load_id IS NOT NULL AND due_at IS NULL)", name="due_or_load"),
+        CheckConstraint(_in("event", SLA_BREACH_EVENTS), name="event"),  # 0059
+        CheckConstraint(f"({_in('event', SLA_DUE_EVENTS)} AND due_at IS NOT NULL AND load_id IS NULL) "
+                        f"OR (NOT {_in('event', SLA_DUE_EVENTS)} AND load_id IS NOT NULL AND due_at IS NULL)",
+                        name="due_or_load"),
         CheckConstraint("length(btrim(detail)) > 0", name="detail"),
         Index("uq_sla_breaches_due", "feed_id", "event", "due_at", unique=True, postgresql_where=text("event = 'late'")),
         Index("uq_sla_breaches_load", "feed_id", "event", "load_id", unique=True, postgresql_where=text("event <> 'late'")),
+        # 0059: one breach per due, one outcome breach per load, old codes included
+        Index("uq_sla_breaches_one_per_due", "feed_id", "due_at", unique=True,
+              postgresql_where=text(_in("event", SLA_DUE_EVENTS))),
+        Index("uq_sla_breaches_one_outcome_per_load", "feed_id", "load_id", unique=True,
+              postgresql_where=text(_in("event", SLA_OUTCOME_EVENTS))),
     )
 
     id: Mapped[uuid.UUID] = _id()
@@ -1130,7 +1141,7 @@ class EscalationSendRow(Base):
     __table_args__ = (
         UniqueConstraint("breach_id", "side", "level"),  # 0053: per side
         CheckConstraint("level BETWEEN 1 AND 4", name="level"),
-        CheckConstraint("cardinality(recipients) + cardinality(contacts) >= 1", name="recipients"),
+        CheckConstraint("cardinality(recipients) + cardinality(contacts) + cardinality(teams) >= 1", name="recipients"),
         CheckConstraint("side IN ('receiver', 'sender')", name="side"),
     )
 
@@ -1143,6 +1154,8 @@ class EscalationSendRow(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     side: Mapped[str] = mapped_column(Text, default="receiver", server_default=text("'receiver'"))  # 0053
     contacts: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
+    # phase 7.39 (0059): every team of the level (team_id); what each got is an EscalationTeamSendRow
+    teams: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
 
 
 class ContactRow(Base):
@@ -1171,6 +1184,133 @@ class ContactRow(Base):
     side: Mapped[str] = mapped_column(Text)
     user_id: Mapped[str | None] = mapped_column(Text)
     decided_by: Mapped[str] = mapped_column(Text)
+
+
+class TeamRow(Base):
+    """Phase 7.39: one version of a team (team_id is stable). Append-only (migration 0059); the guard needs the next version of
+    the team, no blank user and every contact to exist. side: receiver (us) or sender (the provider)."""
+
+    __tablename__ = "teams"
+    __table_args__ = (
+        UniqueConstraint("team_id", "version"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="name"),
+        CheckConstraint("side IN ('receiver', 'sender')", name="side"),
+        CheckConstraint(r"group_email IS NULL OR group_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'", name="group_email"),
+        CheckConstraint("on_call IS NULL OR length(btrim(on_call)) BETWEEN 1 AND 50", name="on_call"),
+        CheckConstraint("cardinality(users) + cardinality(contacts) >= 1", name="members"),
+        CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    team_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text)
+    side: Mapped[str] = mapped_column(Text)
+    group_email: Mapped[str | None] = mapped_column(Text)
+    on_call: Mapped[str | None] = mapped_column(Text)
+    users: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'::text[]"))
+    contacts: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class SlaEventTypeRow(Base):
+    """Phase 7.39: the SLA event catalogue, seeded by migration 0059, append-only. sla_kind: what the SLA column holds."""
+
+    __tablename__ = "sla_event_types"
+    __table_args__ = (
+        UniqueConstraint("position"),
+        CheckConstraint("sla_kind IN ('minutes', 'wait_period', 'at_outcome', 'none')", name="sla_kind"),
+    )
+
+    code: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    fires_when: Mapped[str] = mapped_column(Text)
+    sla_kind: Mapped[str] = mapped_column(Text)
+    notifies: Mapped[bool] = mapped_column(Boolean)
+
+
+class SlaConfigEventRow(Base):
+    """Phase 7.39: an event configured on an SLA version; running_long carries its minutes. Append-only (migration 0059); the
+    guard needs the feed's latest version, and no waiting_for_file or upstream_delayed on a one-time feed."""
+
+    __tablename__ = "sla_config_events"
+    __table_args__ = (
+        UniqueConstraint("sla_config_id", "event"),
+        CheckConstraint("event <> 'success'", name="not_success"),
+        CheckConstraint("(event = 'running_long' AND sla_minutes IS NOT NULL AND sla_minutes BETWEEN 1 AND 1440) "
+                        "OR (event <> 'running_long' AND sla_minutes IS NULL)", name="sla_minutes"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    sla_config_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_configs.id"))
+    event: Mapped[str] = mapped_column(ForeignKey("sla_event_types.code"))
+    sla_minutes: Mapped[int | None] = mapped_column(Integer)
+
+
+SLA_CHANNELS = ("in_app", "email", "sms")
+
+
+class SlaLadderStepRow(Base):
+    """Phase 7.39: one row of a level of an event's ladder: after (minutes after the breach), side, team, channels, impact.
+    Append-only (migration 0059); the guard needs the feed's latest version, the event configured, the team to exist, level 1
+    at 0 minutes, each level after the one before with more minutes, and one "after" per level."""
+
+    __tablename__ = "sla_ladder_steps"
+    __table_args__ = (
+        UniqueConstraint("sla_config_id", "event", "side", "level", "team_id"),
+        CheckConstraint("side IN ('receiver', 'sender')", name="side"),
+        CheckConstraint("level BETWEEN 1 AND 4", name="level"),
+        CheckConstraint("after_minutes BETWEEN 0 AND 10080", name="after_minutes"),
+        CheckConstraint("cardinality(channels) >= 1 AND channels <@ ARRAY['in_app', 'email', 'sms']::text[]", name="channels"),
+        CheckConstraint("(level = 1 AND (impact IS NULL OR length(btrim(impact)) BETWEEN 1 AND 500)) "
+                        "OR (level > 1 AND impact IS NOT NULL AND length(btrim(impact)) BETWEEN 1 AND 500)", name="impact"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    sla_config_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sla_configs.id"))
+    event: Mapped[str] = mapped_column(ForeignKey("sla_event_types.code"))
+    side: Mapped[str] = mapped_column(Text)
+    level: Mapped[int] = mapped_column(Integer)
+    after_minutes: Mapped[int] = mapped_column(Integer)
+    team_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    channels: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    impact: Mapped[str | None] = mapped_column(Text)
+
+
+class EscalationTeamSendRow(Base):
+    """Phase 7.39: what one team got on one channel for an escalation send. in_app is sent (to the users named); email and sms
+    are recorded not_sent, naming the team's group email or on-call number (NULL when the team has none). Append-only (0059)."""
+
+    __tablename__ = "escalation_team_sends"
+    __table_args__ = (
+        UniqueConstraint("escalation_send_id", "team_id", "channel"),
+        CheckConstraint("(channel = 'in_app' AND status = 'sent' AND address IS NULL) "
+                        "OR (channel IN ('email', 'sms') AND status = 'not_sent')", name="channel_status"),
+        CheckConstraint("length(btrim(subject)) > 0", name="subject"),
+        CheckConstraint("length(btrim(body)) > 0", name="body"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    escalation_send_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("escalation_sends.id"))
+    team_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    team_version: Mapped[int] = mapped_column(Integer)
+    channel: Mapped[str] = mapped_column(Text)
+    impact: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    users: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default=text("'{}'::text[]"))
+    subject: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
 
 
 class FeedStakeholdersRow(Base):

@@ -1,17 +1,25 @@
-"""The SLA check (phase 7.31, T2; plan docs/plans/phase-7.31.md, assumptions 7 to 17).
+"""The SLA check (phase 7.31, T2; plan docs/plans/phase-7.31.md, assumptions 7 to 17; phase 7.39, plan
+docs/plans/phase-7.39.md, assumptions 1 to 3 and 10).
 
 Deterministic code: no model call, no clock of its own (`now` is a parameter), no fetch and no load. For each registered feed
-whose SLA in force has a level, in its own transaction that locks the feed row first (so two checks at once go one after the
-other, and the unique keys stop a duplicate even so):
+whose SLA in force configures an event, in its own transaction that locks the feed row first (so two checks at once go one
+after the other, and the unique keys stop a duplicate even so):
 
-1. close  late: the delivery of the breach's due instant has a load; running_long: the load is no longer received;
-          failed: a later scheduled load of the feed is released.
-2. open   late: a delivery with no load whose due + wait period is at or before `now` (7.21's matching), unless a drop-folder
-          file has arrived and is not loaded; failed: a scheduled load that is failed_rolled_back or held; running_long: a
-          scheduled load still received `running_long_minutes` after its received_at. A moment more than a day old is not
-          opened (switching an SLA on does not page anyone about last week).
-3. send   each level of an open breach whose minutes have passed since the breach moment: the escalation_sends row first,
-          then each recipient is told in-app, in the same transaction. A level is sent once; a closed breach sends no more.
+1. close  a due event (waiting_for_file, upstream_delayed; 7.31's late): the delivery of the breach's due instant has a load;
+          running_long: the load is no longer received; an outcome event (7.31's failed and the four 7.39 ones): a later
+          scheduled load of the feed is released.
+2. open   one event per signal, the most specific (7.39, assumption 1), and only if the SLA in force configures it:
+          a delivery with no load whose due + wait period is at or before `now` (7.21's matching), unless a drop-folder file
+          has arrived and is not loaded: upstream_delayed while a dependency wait is open, else waiting_for_file;
+          a finished scheduled load: wrong_format (held as breaking_held), empty_file (failed with the no-data-rows
+          message), exceptions_over_tolerance (held by certification, no rule error), load_failed (any other failure or
+          hold); a released load is success: logged only, never a breach;
+          running_long: a scheduled load still received the event's SLA minutes after its received_at.
+          A moment more than a day old is not opened (switching an SLA on does not page anyone about last week).
+3. send   each level of an open breach whose "after" minutes have passed since the breach moment, on the ladder of the
+          breach's own version (an old late breach on its waiting_for_file ladder, failed on load_failed): the
+          escalation_sends row first, then each team's members are told in-app, in the same transaction. A level is sent
+          once; a closed breach sends no more.
 
 check_slas() runs it for every such feed: it reads the feeds, ends the read, lists the drop folders with no connection held,
 then checks each feed in its own transaction. One feed's failure is logged and the others go on.
@@ -31,12 +39,16 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.domain.sla import SIDES, SlaConfig, event_words
+from core.domain.sla import DUE_EVENTS, OUTCOME_EVENTS, SIDES, SlaConfig, event_words, notice_line
+from core.engine.run import EMPTY_FILE_MESSAGE
 from core.repositories.contacts import ContactRepository
 from core.repositories.dependencies import DependencyRepository
 from core.repositories.feeds import FeedRepository
+from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.sla import SlaRepository
-from core.repositories.tables import BreachClosureRow, EscalationSendRow, LoadRow, SlaBreachRow
+from core.repositories.tables import (BreachClosureRow, EscalationSendRow, EscalationTeamSendRow, LoadCertificationRow, LoadRow,
+                                     SlaBreachRow)
+from core.repositories.teams import TeamRepository
 from core.steps.deliveries import DeliveriesShown, deliveries_for_feed
 from core.steps.dependencies import wait_words
 from core.steps.feed_page import StoredFileCheck, stored_file_check, stored_file_waiting
@@ -99,7 +111,7 @@ def _close(session: Session, feed_id: UUID, *, now: datetime, deliveries: dict) 
     closed = 0
     for breach in _open_rows(session, feed_id):
         reason, load_id = None, None
-        if breach.event == "late":
+        if breach.event in DUE_EVENTS:
             row = deliveries.get(breach.due_at)
             if row is not None and row.load_id is not None:
                 reason, load_id = f"A load was received for this delivery at {_when(row.received_at)}.", row.load_id
@@ -107,7 +119,7 @@ def _close(session: Session, feed_id: UUID, *, now: datetime, deliveries: dict) 
             load = session.get(LoadRow, breach.load_id)
             if breach.event == "running_long" and load.status != "received":
                 reason, load_id = f"The load finished: {load.status}.", load.id
-            elif breach.event == "failed":
+            elif breach.event in OUTCOME_EVENTS:
                 later = session.scalars(select(LoadRow).where(
                     LoadRow.feed_id == feed_id, LoadRow.purpose == "scheduled", LoadRow.status == "released",
                     LoadRow.received_at > load.received_at).order_by(LoadRow.received_at).limit(1)).first()
@@ -120,34 +132,64 @@ def _close(session: Session, feed_id: UUID, *, now: datetime, deliveries: dict) 
     return closed
 
 
+def outcome_event(session: Session, load: LoadRow) -> str | None:
+    """Phase 7.39, assumption 1: the one event of a finished scheduled load, the most specific first; None while it runs.
+    "success" for a released load (logged only: never a breach)."""
+    if load.status == "released":
+        return "success"
+    if load.status == "held" and load.arrival_outcome == "breaking_held":
+        return "wrong_format"
+    if load.status == "failed_rolled_back" and load.failed_stage == "raw" and load.failure == EMPTY_FILE_MESSAGE:
+        return "empty_file"
+    if load.status == "held":
+        cert = session.scalars(select(LoadCertificationRow.outcome).where(LoadCertificationRow.load_id == load.id)).first()
+        if cert == "held_consumers_warned" and not RuleErrorRepository(session).for_load(load.id):
+            return "exceptions_over_tolerance"
+    if load.status in FAILED_STATUSES:
+        return "load_failed"
+    return None
+
+
+OUTCOME_WORDS = {"wrong_format": "was held: its structure is not the one agreed",
+                 "empty_file": "failed and was rolled back: the file has a header and no data rows",
+                 "exceptions_over_tolerance": "was held: its trust score is below the threshold",
+                 "load_failed": None}
+
+
 def _open(session: Session, feed_id: UUID, sla: SlaConfig, *, now: datetime, deliveries, arrived: bool) -> int:
     found: list[tuple[str, datetime | None, UUID | None, datetime, str]] = []  # event, due_at, load_id, moment, detail
-    if sla.late and not arrived:
+    on = set(sla.events_on())
+    if on & {"waiting_for_file", "upstream_delayed"} and not arrived:
         wait = DependencyRepository(session).open_wait(feed_id)  # phase 7.32a: the breach names what the feed waits on
+        event = "upstream_delayed" if wait is not None else "waiting_for_file"  # 7.39: the most specific, if configured
         waits = f" {wait_words(wait)}" if wait is not None else ""
-        for row in deliveries:
+        for row in deliveries if event in on else []:
             moment = row.due_at + timedelta(minutes=row.grace_minutes)
             if row.load_id is None and moment <= now:
-                found.append(("late", row.due_at, None, moment,
+                found.append((event, row.due_at, None, moment,
                               f"The delivery expected at {_when(row.due_at)} has not arrived; its {row.grace_minutes} "
                               f"minutes wait period ended at {_when(moment)}.{waits}"))
-    if sla.failed or sla.running_long:
+    long = sla.event("running_long")
+    if on - {"waiting_for_file", "upstream_delayed"}:
         loads = session.scalars(select(LoadRow).where(LoadRow.feed_id == feed_id, LoadRow.purpose == "scheduled",
                                                       LoadRow.received_at >= now - LOOKBACK - timedelta(days=1)))
         for load in loads:
-            if sla.failed and load.status in FAILED_STATUSES:
-                words = "was held" if load.status == "held" else "failed and was rolled back"
-                found.append(("failed", None, load.id, load.finished_at or load.received_at,
+            event = outcome_event(session, load)
+            if event in on:
+                words = OUTCOME_WORDS[event] or ("was held" if load.status == "held" else "failed and was rolled back")
+                found.append((event, None, load.id, load.finished_at or load.received_at,
                               f"The scheduled load received {_when(load.received_at)} {words}."))
-            if sla.running_long and load.status == "received" and sla.running_long_minutes:
-                found.append(("running_long", None, load.id,
-                              load.received_at + timedelta(minutes=sla.running_long_minutes),
+            if long is not None and load.status == "received" and long.sla_minutes:
+                found.append(("running_long", None, load.id, load.received_at + timedelta(minutes=long.sla_minutes),
                               f"The load received {_when(load.received_at)} is still running after "
-                              f"{sla.running_long_minutes} minutes."))
-    known = {(b.event, b.due_at, b.load_id) for b in session.scalars(select(SlaBreachRow).where(SlaBreachRow.feed_id == feed_id))}
+                              f"{long.sla_minutes} minutes."))
+    # one breach per due and one outcome breach per load, whatever its code (an old open late or failed is never doubled)
+    known = {("due" if b.event in DUE_EVENTS else "outcome" if b.event in OUTCOME_EVENTS else b.event, b.due_at, b.load_id)
+             for b in session.scalars(select(SlaBreachRow).where(SlaBreachRow.feed_id == feed_id))}
     opened = 0
     for event, due_at, load_id, moment, detail in sorted(found, key=lambda f: f[3]):
-        if (event, due_at, load_id) in known or not now - LOOKBACK <= moment <= now:
+        kind = "due" if event in DUE_EVENTS else "outcome" if event in OUTCOME_EVENTS else event
+        if (kind, due_at, load_id) in known or not now - LOOKBACK <= moment <= now:
             continue
         session.add(SlaBreachRow(feed_id=feed_id, event=event, due_at=due_at, load_id=load_id, sla_config_id=sla.id,
                                  breached_at=moment, opened_at=now, detail=detail))
@@ -157,33 +199,55 @@ def _open(session: Session, feed_id: UUID, sla: SlaConfig, *, now: datetime, del
 
 
 def _send(session: Session, feed, configs: SlaRepository, *, now: datetime, notifier: Notifier) -> int:
-    """Each side's ladder on its own (7.31b): a level is sent once per breach and side. Users are told in-app as in 7.31; each
-    contact gets a message_sends row in the same transaction (in-app through its user, else recorded external_pending)."""
+    """Each side's ladder on its own (7.31b): a level is sent once per breach and side. Phase 7.39: a level is one or more
+    teams; each user member is told in-app once per send (assumption 12) and each contact member gets a message_sends row in
+    the same transaction (in-app through its user, else recorded external_pending)."""
     sent = 0
     ladders: dict[UUID, SlaConfig] = {}
-    contacts = ContactRepository(session)
+    contacts, teams = ContactRepository(session), TeamRepository(session)
     for breach in _open_rows(session, feed.id):
         config = ladders.setdefault(breach.sla_config_id, configs.get(breach.sla_config_id))
+        ladder = config.ladder_for(breach.event)
+        if ladder is None:
+            continue
         done = {(side, level) for side, level in session.execute(
             select(EscalationSendRow.side, EscalationSendRow.level).where(EscalationSendRow.breach_id == breach.id))}
         for side in SIDES:
-            for level in config.levels(breach.event, side):
-                if (side, level.level) in done:
+            for level, after, steps in ladder.levels(side):
+                if (side, level) in done:
                     continue
-                if breach.breached_at + timedelta(minutes=level.minutes) > now:
+                if breach.breached_at + timedelta(minutes=after) > now:
                     break  # the next levels are later still
-                row = EscalationSendRow(feed_id=feed.id, breach_id=breach.id, level=level.level, side=side,
-                                        recipients=list(level.recipients), contacts=list(level.contacts), sent_at=now)
+                found = teams.current_of(s.team_id for s in steps)
+                rows = sorted(((found[s.team_id], s) for s in steps if s.team_id in found),
+                              key=lambda ts: (ts[0].name.lower(), str(ts[0].team_id)))
+                reach: dict[UUID, list[str]] = {}  # per team, the users told through it (each user once per send, A12)
+                for t, step in rows:
+                    if "in_app" in step.channels:
+                        reach[t.team_id] = [u for u in t.users if not any(u in got for got in reach.values())]
+                users = [u for got in reach.values() for u in got]
+                members = list(dict.fromkeys(c for t, step in rows if "in_app" in step.channels for c in t.contacts))
+                row = EscalationSendRow(feed_id=feed.id, breach_id=breach.id, level=level, side=side, recipients=users,
+                                        contacts=members, teams=[t.team_id for t, _s in rows], sent_at=now)
                 session.add(row)
                 session.flush()  # the row first: a second check at once waits on the feed lock, then finds it
                 provider = " (provider side)" if side == "sender" else ""
-                subject = f"SLA {event_words(breach.event)} level {level.level}{provider}: {feed.code}"
-                body = (f"{breach.detail} Level {level.level} of the SLA, {level.minutes} minutes after the breach "
+                subject = f"SLA {event_words(breach.event)} level {level}{provider}: {feed.code}"
+                body = (f"{breach.detail} {notice_line(breach.event, level, side, [(t.name, t.on_call, st.impact) for t, st in rows])} {after} minutes after the breach "
                         f"({_when(breach.breached_at)}).")
                 link = f"#/feed/{feed.id}/schedule"
-                for person in level.recipients:
+                for t, step in rows:  # phase 7.39: what each team got on each channel (email and sms are never sent)
+                    for channel in step.channels:
+                        address = None if channel == "in_app" else t.group_email if channel == "email" else t.on_call
+                        session.add(EscalationTeamSendRow(
+                            feed_id=feed.id, escalation_send_id=row.id, team_id=t.team_id, team_version=t.version,
+                            channel=channel, impact=step.impact, status="sent" if channel == "in_app" else "not_sent",
+                            address=address, users=reach.get(t.team_id, []) if channel == "in_app" else [],
+                            subject=subject, body=body))
+                session.flush()
+                for person in users:
                     notifier.notify(recipient=person, subject=subject, body=body, link=link)
-                for contact in contacts.current_of(level.contacts).values():
+                for contact in contacts.current_of(members).values():
                     record_message(session, notifier, feed_id=feed.id, contact=contact, subject=subject, body=body,
                                    link=link, reason="sla_escalation", escalation_send_id=row.id)
                 sent += 1

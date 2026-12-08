@@ -76,7 +76,8 @@ def test_main_demo_prints_and_exits_1_without_glossary(db_session, monkeypatch, 
     assert "Run python -m core.seed first" in capsys.readouterr().err
     seed_glossary(db_session)
     main(["--demo"])
-    assert capsys.readouterr().out.strip() == "demo seed: 3 inserted, 0 already present"
+    # phase 7.39: --demo also seeds the demo teams, on a second line
+    assert capsys.readouterr().out.strip().splitlines()[0] == "demo seed: 3 inserted, 0 already present"
 
 
 def test_main_without_flag_loads_the_glossary_only(db_session, monkeypatch, capsys):

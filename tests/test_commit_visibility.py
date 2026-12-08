@@ -1005,10 +1005,13 @@ async def test_check_slas_now_commits_the_breach_the_send_and_the_notice(own_sch
     async with running_app(engine=own_schema, settings=Settings(_env_file=None)) as client:
         checked = await client.post("/api/amaze/sla/check", headers=EDEN)
         assert checked.status_code == 200, checked.text
-    assert committed(own_schema, "SELECT event FROM sla_breaches") == [("failed",)]
+    # phase 7.39: a load held below the threshold is exceptions_over_tolerance (7.31's failed, converted); the team send commits
+    assert committed(own_schema, "SELECT event FROM sla_breaches") == [("exceptions_over_tolerance",)]
     assert committed(own_schema, "SELECT level, recipients FROM escalation_sends") == [(1, ["dev-exceptions"])]
+    assert committed(own_schema, "SELECT channel, status, users FROM escalation_team_sends") == [
+        ("in_app", "sent", ["dev-exceptions"])]
     assert committed(own_schema, "SELECT recipient, subject FROM notifications WHERE subject LIKE 'SLA %'") == [
-        ("dev-exceptions", "SLA failed level 1: syn_commit_sla_check")]
+        ("dev-exceptions", "SLA exceptions over tolerance level 1: syn_commit_sla_check")]
 
 
 @pytest.mark.anyio

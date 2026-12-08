@@ -46,7 +46,9 @@ async def test_the_exception_manager_and_the_backend_team_save_and_every_backend
     assert again.json()["sla"]["version"] == 2
     shown = (await client.get(f"/api/amaze/feeds/{feed}/sla", headers=STEWARD)).json()
     assert shown["outcome"] == "sla_shown" and [v["version"] for v in shown["versions"]] == [1, 2]
-    assert shown["breaches"] == [] and shown["counts"] == {"late": 0, "failed": 0, "running_long": 0}
+    assert shown["breaches"] == [] and shown["counts"] == {  # phase 7.39: per catalogue event
+        e: 0 for e in ("waiting_for_file", "upstream_delayed", "running_long", "wrong_format", "empty_file",
+                       "exceptions_over_tolerance", "load_failed")}
     assert shown["arrived_not_loaded"] is False
 
 

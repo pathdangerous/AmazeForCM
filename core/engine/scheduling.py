@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from core.domain.schedule import WEEKDAYS, ScheduleInput
-from core.domain.sla import EVENTS, SIDES, SlaInput
+from core.domain.sla import SlaTableInput
 
 JOB_FORMAT = "amaze.job/1"
 DATABRICKS_LINKED_SERVICE = "AmazeDatabricks"
@@ -46,7 +46,7 @@ class JobSettings(BaseModel):
 
     schedule: ScheduleInput | None = None
     dependencies: list[str] = []  # feed codes
-    sla: SlaInput | None = None
+    sla: SlaTableInput | None = None  # phase 7.39: events on teams
     file_pattern: str | None = None
 
 
@@ -83,15 +83,15 @@ def _schedule(s: ScheduleInput | None) -> dict | None:
     return out
 
 
-def _sla(sla: SlaInput | None) -> dict | None:
+def _sla(sla: SlaTableInput | None) -> dict | None:
+    """Phase 7.39 (plan, assumption 16): the events and their ladders, ids only (no name, address or number)."""
     if sla is None:
         return None
-    out: dict = {"running_long_minutes": sla.running_long_minutes}
-    for side in SIDES:
-        out[side] = {event: [{"level": lv.level, "minutes": lv.minutes, "users": sorted(lv.recipients),
-                              "contacts": sorted(str(c) for c in lv.contacts)} for lv in sla.levels(event, side)]
-                     for event in EVENTS if sla.levels(event, side)}
-    return out
+    return {"events": [{"event": e.event, "sla_minutes": e.sla_minutes,
+                        "ladder": [{"level": r.level, "after": r.after, "side": r.side, "team_id": str(r.team_id),
+                                    "channels": list(r.channels), "impact": r.impact}
+                                   for r in sorted(e.ladder, key=lambda r: (r.side != "receiver", r.level, str(r.team_id)))]}
+                       for e in sla.events]}
 
 
 def job_definition(feed_code: str, feed_name: str, settings: JobSettings) -> dict:

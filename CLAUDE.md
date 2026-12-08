@@ -27,6 +27,9 @@ into the seed glossary: `tests/test_glossary_seed.py` now checks only the 33 ori
 
 ## Tech stack
 
+**Phase 7.39 exception to “selects stay native”:** only the SLA table and the dependency picker may use Mantine
+`Select` and `MultiSelect`. Keep the existing theme and `CONTRAST_PAIRS`. Team membership still uses native checkboxes.
+
 - Backend: Python 3.14 (3.14.5 on this laptop and the office laptop; `requires-python = ">=3.14,<3.15"`), FastAPI, Pydantic v2, SQLAlchemy 2, Alembic. Create the venv with `py -3.14`.
 - Data: PostgreSQL 18 (any 18.x minor) on both laptops (stores and repositories). Use no PostgreSQL feature newer than 14 until the Azure Database for PostgreSQL version is confirmed. DuckDB (`duckdb==1.5.6`, in memory; profiling, and later SQL rules, on files without staging).
 - Frontend: React + TypeScript (Vite). Two apps: `backend-ui` (Amaze, backend team) and `consumer-ui` (consumption, end users). One look (phase 7.5): Mantine 9.7.4 and `src/theme.ts`, byte-identical in both apps (the Hexaware palette, derived dark values, every text/background pair in `CONTRAST_PAIRS` at 4.5:1; `tests/test_ui_shared_look.py` checks it). Warning, info and the current-state marker are fills, never text. Selects stay native (`NativeSelect`), checkboxes and radios native inputs, and a disabled button carries `disabled`: the Playwright story relies on all three.
@@ -607,6 +610,12 @@ Order of precedence when they disagree:
   `core`, `apps/api`, `ports`, `agents`). A business date in a schedule's zone is an aware instant `.astimezone(zone)`. 7.32a
   is unchanged: for a daily 06:30 UTC feed the business date moves to the next day at 18:30 UTC, so a test of a dependency or
   a business date sets the job's clock and never reads the wall clock.
+- Phase 7.39 (`docs/plans/phase-7.39.md`, migration `0059`): **Events have SLAs and SLAs have escalation.**
+  Govern -> Teams is versioned master data. Pick the most specific event per signal; a release is logged only.
+  Configure the feed's event ladders by side and team; state the business impact from level 2. A breach keeps its
+  configuration version. Record the team version reached on each channel. Only in-app notices are delivered; email
+  and SMS are recorded `not_sent`, never dispatched. Monitoring uses the same impact and on-call line as the notice.
+  The old request shape is converted, not discarded. No model call. See section 4 of the plan for guards and downgrade.
 - Phase 7.38 (`docs/plans/phase-7.38.md`, migration `0058`): **Describe a rule in words**, at the onboarding's Rules step
   only (owner's decision; Add rule on a live feed's page is a logged follow-up). Agents propose, people decide, code writes
   the SQL. The one new model call is the `RuleBuilderAgent` (A2, approver `data_steward`, prompt `rule_builder.v1`): words and

@@ -4,7 +4,11 @@ no load.
 
 The schedule is the tests' default (daily 06:30 UTC, 120 minutes wait period). No wall clock (7.36e): a test that judges a
 late delivery gives the go-live its time, NOW, and `due` is the first 06:30 after it. SLA_TEST_NOW moves NOW's time of day.
-The other tests judge only against a load's own stored time."""
+The other tests judge only against a load's own stored time.
+
+Phase 7.39: a 7.31 ladder is converted to events (late -> waiting_for_file and upstream_delayed; failed -> load_failed and the
+three other outcome events), so a late delivery is "waiting for file" and a load held below the threshold is "exceptions over
+tolerance" in the subjects."""
 
 from __future__ import annotations
 
@@ -91,15 +95,15 @@ def test_late_opens_at_due_plus_wait_and_escalates_once_per_level(db_session):
     assert db_session.scalar(select(func.count()).select_from(SlaBreachRow).where(SlaBreachRow.feed_id == feed)) == 0
     first = check(db_session, feed, due + GRACE)
     assert (first.opened, first.sent) == (1, 1) and sent_levels(db_session, feed) == [1]
-    assert told(db_session, "dev-exceptions", "SLA late level 1: syn_sla_late") == 1
+    assert told(db_session, "dev-exceptions", "SLA waiting for file level 1: syn_sla_late") == 1
     assert check(db_session, feed, due + GRACE + timedelta(minutes=LEVEL2 - 1)).sent == 0
     at_level_2 = due + GRACE + timedelta(minutes=LEVEL2)
     assert check(db_session, feed, at_level_2).sent == 1 and sent_levels(db_session, feed) == [1, 2]
     assert check(db_session, feed, at_level_2).sent == 0  # a second check sends nothing again
-    assert told(db_session, "dev-operator", "SLA late level 2: syn_sla_late") == 1
-    assert told(db_session, "dev-exceptions", "SLA late level") == 1
+    assert told(db_session, "dev-operator", "SLA waiting for file level 2: syn_sla_late") == 1
+    assert told(db_session, "dev-exceptions", "SLA waiting for file level") == 1
     (breach,) = breaches(db_session, [feed])
-    assert breach.event == "late" and breach.due_at == due and breach.breached_at == due + GRACE
+    assert breach.event == "waiting_for_file" and breach.due_at == due and breach.breached_at == due + GRACE
     assert db_session.scalar(select(func.count()).select_from(ProposalLogEntry)) == before  # no model call
 
 
@@ -127,9 +131,9 @@ def test_failed_opens_at_a_held_load_and_closes_when_a_later_load_is_released(db
     moment = LoadRepository(db_session).get(held.id).finished_at
     first = check(db_session, feed, moment + timedelta(seconds=1))
     assert (first.opened, first.sent) == (1, 1)
-    assert told(db_session, "dev-exceptions", "SLA failed level 1: syn_sla_failed") == 1
+    assert told(db_session, "dev-exceptions", "SLA exceptions over tolerance level 1: syn_sla_failed") == 1
     assert check(db_session, feed, moment + timedelta(minutes=1)).sent == 1
-    assert told(db_session, "dev-operator", "SLA failed level 2: syn_sla_failed") == 1
+    assert told(db_session, "dev-operator", "SLA exceptions over tolerance level 2: syn_sla_failed") == 1
     certified_load(db_session, feed, "released")
     assert check(db_session, feed, moment + timedelta(minutes=2)).closed == 1
     (breach,) = breaches(db_session, [feed])
@@ -194,5 +198,5 @@ def test_two_checks_at_once_send_each_level_once(committed):
     assert errors == []
     with Session(engine) as session:
         assert sent_levels(session, feed) == [1, 2]
-        assert told(session, "dev-exceptions", "SLA late level 1") == 1
-        assert told(session, "dev-operator", "SLA late level 2") == 1
+        assert told(session, "dev-exceptions", "SLA waiting for file level 1") == 1
+        assert told(session, "dev-operator", "SLA waiting for file level 2") == 1
