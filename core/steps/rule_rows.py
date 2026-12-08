@@ -157,14 +157,20 @@ def rule_rows_plan(session: Session, rule_id: UUID) -> DraftPlan | LoadPlan | Ru
                     references=payload.get("references", []))
     if stored is not None or proposal.status == "approved":
         return LoadPlan(feed_id=proposal.feed_id, rule=rule)
-    glossary = GlossaryRepository(session)  # the draft is the rule; the mappings and transformations are the approved ones
     fetch = SourceFetchRepository(session).latest_fetched(proposal.feed_id)
+    return draft_plan(session, proposal.feed_id, rule, file_ref=fetch.blob_ref if fetch else None)
+
+
+def draft_plan(session: Session, feed_id: UUID, rule: RuleInfo, *, file_ref: str | None) -> DraftPlan:
+    """Read only. The draft is the rule; the mappings and transformations are the feed's approved ones. Phase 7.38: also the
+    preview of a rule built from words, on the file it names."""
+    glossary = GlossaryRepository(session)
     columns = tuple(SimpleNamespace(source_field=m.source_field, element_key=m.element_key,
                                     data_type=glossary.get_current(m.element_key).data_type)
-                    for m in MappingRepository(session).current_for_feed(proposal.feed_id))
-    return DraftPlan(rule=rule, file_ref=fetch.blob_ref if fetch else None, columns=columns,
+                    for m in MappingRepository(session).current_for_feed(feed_id))
+    return DraftPlan(rule=rule, file_ref=file_ref, columns=columns,
                      steps_of={t.source_field.lower(): tuple(t.steps)
-                               for t in TransformationRepository(session).current_for_feed(proposal.feed_id)},
+                               for t in TransformationRepository(session).current_for_feed(feed_id)},
                      references=read_references(session, rule.references))
 
 

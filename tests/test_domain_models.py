@@ -20,6 +20,7 @@ def test_proposal_kinds_are_the_eight_agent_outputs_with_an_approver():
         "exception_fix",  # phase 7.14, T2
         "glossary_import",  # phase 7.19, T1: a person's row of an uploaded glossary file
         "query_spec",  # phase 7.27, T2
+        "rule_spec",  # phase 7.38, T2
     }
 
 

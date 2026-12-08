@@ -68,7 +68,8 @@ def test_every_agent_in_the_registry_names_a_current_prompt():
                                            "ExceptionFixAgent",  # phase 7.14, T2
                                            "ReportSummariserAgent",  # phase 7.15, T2
                                            "DefectDrafterAgent",  # phase 7.25, T3
-                                           "QueryBuilderAgent"}  # phase 7.27, T2
+                                           "QueryBuilderAgent",  # phase 7.27, T2
+                                           "RuleBuilderAgent"}  # phase 7.38, T2
     assert (registry.AGENT_PROMPTS["ExceptionFixAgent"], registry.PROMPT_VERSIONS["exception_fix"]) == (
         "exception_fix", "v1")
     assert (registry.AGENT_PROMPTS["TransformationAgent"], registry.PROMPT_VERSIONS["transformation"]) == (

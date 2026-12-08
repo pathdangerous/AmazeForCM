@@ -382,6 +382,27 @@ class ManualItemRefused(RepositoryError):
     kind refuses. Nothing was written. The API answers 422."""
 
 
+class PreviewRequired(RepositoryError):
+    """Phase 7.38, typed outcome preview_required: a rule built from words is added only as it was last previewed: the
+    latest preview of its rule_spec proposal is the caller's, has exactly the SQL being added and ran on the feed's current
+    latest file. The message says which; nothing was written. The API answers 409."""
+
+    outcome = "preview_required"
+
+    def __init__(self, reason: str):
+        super().__init__(f"preview_required: {reason}")
+
+
+class NotYourRuleSpec(RepositoryError):
+    """Phase 7.38, typed outcome not_your_rule_spec: only the data steward who asked previews, adds or abandons a rule built
+    from words (code only, like 7.27's not_your_query). The API answers 403."""
+
+    outcome = "not_your_rule_spec"
+
+    def __init__(self, reason: str):
+        super().__init__(f"not_your_rule_spec: {reason}")
+
+
 class ManualRuleRefused(ManualItemRefused):
     """A manual rule failed its back-test (step 09's code): not a plain SELECT, an element the feed does not map, an
     error or timeout, or it flags more than half the history. `reason` says which; nothing was written."""

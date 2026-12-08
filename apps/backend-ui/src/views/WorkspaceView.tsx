@@ -286,7 +286,7 @@ export default function WorkspaceView({ id, devUser, people = {}, me = null }: {
           </div>
           {main}
           {view && atCurrent && (state === "ready" || state === "needs_decision") && (
-            <AddItem step={shown} ws={view} actions={actions} />
+            <AddItem step={shown} ws={view} actions={actions} devUser={devUser} />
           )}
         </div>
         <div>

@@ -169,6 +169,11 @@ from core.repositories.errors import ConflictAlreadyDecided, ConflictNotFound  #
 
 CONFLICTS = CONFLICTS + (ConflictAlreadyDecided,)
 NOT_FOUND = NOT_FOUND + (ConflictNotFound,)
+# phase 7.38: a rule built from words is added only as last previewed (typed preview_required); only its asker decides it
+from core.repositories.errors import NotYourRuleSpec, PreviewRequired  # noqa: E402
+
+CONFLICTS = CONFLICTS + (PreviewRequired,)
+FORBIDDEN = FORBIDDEN + (NotYourRuleSpec,)
 
 
 def read(session: Session, work: Callable[[], T]) -> T:

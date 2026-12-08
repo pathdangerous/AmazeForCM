@@ -1,6 +1,7 @@
 import { Alert, Button, Checkbox, NativeSelect, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { referenceTable, type ManualItemBody, type RuleReference, type StepName, type Workspace } from "../../api";
+import DescribeRule from "./DescribeRule";
 import { TransformationFields } from "./EditForm";
 import type { ItemActions } from "./shared";
 
@@ -20,7 +21,9 @@ const LABELS: Partial<Record<StepName, string>> = {
   rules: "Add rule", go_live: "Add note",
 };
 
-type FormProps = { ws: Workspace; submit: (body: ManualItemBody) => void };
+type FormProps = { ws: Workspace; submit: (body: ManualItemBody) => void;
+                   // 7.38: Describe it needs the caller and to know whether the add went through
+                   devUser?: string; submitAsync?: (body: ManualItemBody) => Promise<boolean> };
 
 function Column({ ws, value, onChange, error }: { ws: Workspace; value: string; onChange: (v: string) => void; error?: string }) {
   const columns = ws.inputs?.columns ?? [];
@@ -183,10 +186,28 @@ function ReadsList({ options, ticked, onChange }: {
   );
 }
 
-function RuleForm({ ws, submit }: FormProps) {
+// 7.38: three ways to add a rule. Describe it (the default): words -> the agent's chips -> code's SQL -> a preview -> Add item.
+type How = "describe" | "template" | "own";
+
+function RuleForm({ ws, submit, devUser = "", submitAsync }: FormProps) {
+  const templates = ws.inputs?.rule_templates ?? [];
+  const [how, setHow] = useState<How>("describe");
+  const ways = [{ value: "describe", label: "Describe it" },
+                ...(templates.length > 0 ? [{ value: "template", label: "Pick a template" }] : []),
+                { value: "own", label: "Write the SQL myself" }];
+  return (
+    <>
+      <NativeSelect label="How" value={how} w={300} data={ways} onChange={(e) => setHow(e.currentTarget.value as How)} />
+      {how === "describe" && submitAsync
+        ? <DescribeRule ws={ws} devUser={devUser} submit={submitAsync} />
+        : <SqlRuleForm ws={ws} submit={submit} own={how !== "template"} />}
+    </>
+  );
+}
+
+function SqlRuleForm({ ws, submit, own }: FormProps & { own: boolean }) {
   const templates = ws.inputs?.rule_templates ?? [];
   const options = ws.inputs?.rule_references ?? [];
-  const [own, setOwn] = useState(templates.length === 0);
   const [template, setTemplate] = useState("");
   const [key, setKey] = useState("");
   const [description, setDescription] = useState("");
@@ -212,10 +233,6 @@ function RuleForm({ ws, submit }: FormProps) {
   const shown = <K extends keyof typeof problems>(k: K) => (tried ? problems[k] : undefined);
   return (
     <>
-      {templates.length > 0 && (
-        <NativeSelect label="How" value={own ? "own" : "template"} w={300} onChange={(e) => setOwn(e.currentTarget.value === "own")}
-                      data={[{ value: "template", label: "Pick a template" }, { value: "own", label: "Write the SQL myself" }]} />
-      )}
       {!own && (
         <NativeSelect label="Template" value={template} error={shown("template")} onChange={(e) => setTemplate(e.currentTarget.value)}
                       data={[{ value: "", label: "Select a template" },
@@ -256,17 +273,21 @@ function NoteForm({ submit }: FormProps) {
 // "Add item" at a stage (T7): the person adds what the agent did not propose. It becomes a manual proposal like any other:
 // pending until approved, author recorded, no model call. The API's own refusal (409 pending, 422 invalid, a rule's
 // back-test failure) is shown in the form; the form closes only when the item was added.
-export default function AddItem({ step, ws, actions }: { step: StepName; ws: Workspace; actions: ItemActions }) {
+export default function AddItem({ step, ws, actions, devUser = "" }: {
+  step: StepName; ws: Workspace; actions: ItemActions; devUser?: string;
+}) {
   const [open, setOpen] = useState(false);
   if (!actions.add || actions.readOnly || !ADDABLE.includes(step)) return null;
   const label = LABELS[step] ?? "Add item";
   const submit = async (body: ManualItemBody) => {
-    if (await actions.add!(body)) setOpen(false);
+    const added = await actions.add!(body);
+    if (added) setOpen(false);
+    return added;
   };
   if (!open) {
     return <Button size="xs" mt="sm" variant="default" disabled={actions.busy} onClick={() => setOpen(true)}>{label}</Button>;
   }
-  const props = { ws, submit: (body: ManualItemBody) => void submit(body) };
+  const props = { ws, submit: (body: ManualItemBody) => void submit(body), devUser, submitAsync: submit };
   return (
     <div role="group" aria-label={label} style={{ marginTop: 12, border: "1px solid var(--amz-line)", borderRadius: 6, padding: "8px 12px" }}>
       {actions.addError && <Alert role="alert" color="red" mb="xs">{actions.addError}</Alert>}

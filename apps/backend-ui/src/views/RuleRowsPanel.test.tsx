@@ -22,7 +22,8 @@ const cell = (dialog: HTMLElement, row: number, column: string) => {
 test("it shows the rule, how many rows fail, and asks the API for the first page", async () => {
   const { fetched, dialog } = await open({ [ruleRowsPath()]: ruleRowsShown() });
   expect(within(dialog).getByText("price_positive")).toBeTruthy();
-  expect(within(dialog).getByText("Price is above zero")).toBeTruthy();
+  // 7.38: awaited; the description shows only once the rows answer arrives (a synchronous read raced it under load)
+  expect(await within(dialog).findByText("Price is above zero")).toBeTruthy();
   expect(await within(dialog).findByText("1 of 6 rows fail")).toBeTruthy();
   expect(within(dialog).getByText("1 waived")).toBeTruthy();
   expect(fetched).toHaveBeenCalledWith(ruleRowsPath().replace("GET ", ""), expect.objectContaining({

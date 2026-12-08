@@ -756,6 +756,93 @@ def query_builder(data: dict[str, Any]) -> dict[str, Any]:
             "notes": notes}
 
 
+# ---- RuleBuilderAgent (phase 7.38, T2): a person's words and a feed's mapped elements to a RuleSpec. It reads only its input,
+# maps one sentence of eight known shapes, names a column only by the words of an element it was shown and another feed only as
+# a listed reference, and puts anything else into `notes`: it never makes up a condition. The agent's code checks the answer.
+
+_RB_NUMBER = r"-?\d+(?:\.\d+)?"
+_RB_SHAPES = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
+    ("not_negative", r"(?P<col>.+?) is not negative"),
+    ("between", rf"(?P<col>.+?) (?:is )?between (?P<a>{_RB_NUMBER}) and (?P<b>{_RB_NUMBER})"),
+    ("at_least", r"(?P<col>.+?) is at least (?P<other>.+)"),
+    ("one_row_per", r"one row per (?P<cols>.+)"),
+    ("one_of", r"(?P<col>.+?) is one of (?P<vals>.+)"),
+    ("present", r"(?P<col>.+?) must be present"),
+    ("multiple_of", rf"(?P<col>.+?) is a multiple of (?P<n>{_RB_NUMBER})"),
+    ("exists_in", r"(?P<col>.+?) exists in (?P<feed>[a-z][a-z0-9_]*)"),
+)]
+
+
+def _rb_condition(kind="value", column=None, op=None, value=None, value2=None, values=(), other_column=None, columns=(),
+                  feed_code=None, element_key=None) -> dict[str, Any]:
+    return {"kind": kind, "column": column, "op": op, "value": value, "value2": value2, "values": list(values),
+            "other_column": other_column, "columns": list(columns), "feed_code": feed_code, "element_key": element_key}
+
+
+def _rb_sentence(text: str) -> str:
+    text = text.rstrip(".")
+    return f"{text[:1].upper()}{text[1:]}." if text else ""
+
+
+def rule_builder(data: dict[str, Any]) -> dict[str, Any]:
+    request = str(data["request"])
+    text = " ".join(request.split()).rstrip(".")
+    meta = [(e, _qb_words(e["name"]), _qb_words(e["key"].replace("_", " ")), set(_qb_words(e["definition"])))
+            for e in data["elements"]]
+
+    def column(words: str) -> str | None:
+        found = _qb_find_column(_qb_words(words), meta)
+        return found["key"] if found else None
+
+    def answer(condition: dict[str, Any], key: str) -> dict[str, Any]:
+        return {"spec": {"combine": "all", "conditions": [condition]}, "rule_key": key, "description": _rb_sentence(text),
+                "notes": []}
+
+    for shape, pattern in _RB_SHAPES:
+        match = pattern.fullmatch(text)
+        if match is None:
+            continue
+        found = match.groupdict()
+        key = column(found["col"]) if "col" in found else None
+        if shape == "not_negative" and key:
+            return answer(_rb_condition(column=key, op=">=", value="0"), f"{key}_not_negative")
+        if shape == "between" and key:
+            a, b = found["a"], found["b"]
+            return answer(_rb_condition(column=key, op="between", value=a, value2=b),
+                          re.sub(r"[^a-z0-9]+", "_", f"{key}_between_{a}_and_{b}"))
+        if shape == "at_least" and key:
+            other = found["other"]
+            if re.fullmatch(_RB_NUMBER, other):
+                return answer(_rb_condition(column=key, op=">=", value=other), f"{key}_at_least_{other}".replace(".", "_"))
+            other_key = column(other)
+            if other_key:
+                return answer(_rb_condition(kind="compare", column=key, op=">=", other_column=other_key),
+                              f"{key}_at_least_{other_key}")
+        if shape == "one_row_per":
+            keys = [column(part) for part in re.split(r"\s*(?:,|\band\b)\s*", found["cols"]) if part.strip()]
+            if keys and all(keys):
+                return answer(_rb_condition(kind="one_row_per", columns=keys), "one_row_per_" + "_and_".join(keys))
+        if shape == "one_of" and key:
+            values = [v for v in re.split(r"\s*(?:,|\bor\b|\band\b)\s*", found["vals"]) if v]
+            if values:
+                return answer(_rb_condition(column=key, op="in", values=values), f"{key}_one_of_list")
+        if shape == "present" and key:
+            return answer(_rb_condition(column=key, op="not_null"), f"{key}_present")
+        if shape == "multiple_of" and key:
+            n = found["n"]
+            return answer(_rb_condition(column=key, op="multiple_of", value=n),
+                          f"{key}_in_whole_lots" if n == "100" else f"{key}_multiple_of_{n}".replace(".", "_"))
+        if shape == "exists_in" and key:
+            ref = next((r for r in data["references"]
+                        if r["feed_code"] == found["feed"].lower() and r["element_key"] == key), None)
+            if ref is not None:
+                return answer(_rb_condition(kind="exists_in", column=key, feed_code=ref["feed_code"],
+                                            element_key=ref["element_key"]), f"{key}_exists_in_{ref['feed_code']}")
+        break
+    return {"spec": {"combine": "all", "conditions": []}, "rule_key": "", "description": _rb_sentence(text),
+            "notes": [f'Could not map: "{request}"']}
+
+
 RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "intent": intent,
     "source_discovery": source_discovery,
@@ -770,4 +857,5 @@ RULES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "report_summariser": report_summariser,
     "defect_drafter": defect_drafter,
     "query_builder": query_builder,
+    "rule_builder": rule_builder,
 }

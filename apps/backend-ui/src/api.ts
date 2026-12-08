@@ -818,7 +818,7 @@ export type ManualItemBody =
   | { kind: "mapping"; source_field: string; reason: string; element_key?: string; excluded?: boolean }
   | { kind: "transformation"; source_field: string; reason: string; steps: Record<string, unknown>[] }
   | { kind: "rule"; template?: string; rule_key?: string; sql?: string; description?: string; element_keys?: string[];
-      references?: RuleReference[] }
+      references?: RuleReference[]; spec?: RuleSpec; built_from?: string } // 7.38: spec + built_from, no sql
   | { kind: "review_summary"; note: string }
   | { kind: "profile_action"; action: string; columns: string[]; reason: string; params?: Record<string, string> };
 export type AgentNote = {
@@ -924,6 +924,37 @@ export type RuleRowsShown = {
 export type RuleRowsAnswer = RuleRowsShown | { outcome: "rule_not_found" } | { outcome: "no_file"; reason: string }
   | { outcome: "sql_refused"; reason: string }
   | { outcome: "reference_not_released"; table: string; feed_code: string; element_key: string; reason: string }; // 7.32b
+// ---- phase 7.38: Add rule -> Describe it. The agent proposes a spec (never SQL); code compiles it; the person previews it.
+export type RuleCondition = {
+  kind: "value" | "compare" | "one_row_per" | "exists_in"; column: string | null; op: string | null; value: string | null;
+  value2: string | null; values: string[]; other_column: string | null; columns: string[]; feed_code: string | null;
+  element_key: string | null;
+};
+export type RuleSpec = { combine: "all" | "any"; conditions: RuleCondition[] };
+export type RuleCompiled = { outcome: "rule_compiled"; sql: string; element_keys: string[]; references: RuleReference[] };
+// the compiler's typed refusals: unknown_column, bad_operator_for_type, bad_value, type_mismatch, bad_spec, reference_not_allowed
+export type RuleSpecRefusal = { outcome: Exclude<string, "rule_compiled">; reason?: string; column?: string; op?: string;
+                                data_type?: string; other_column?: string; feed_code?: string; element_key?: string; index?: number };
+export type RuleCompileAnswer = RuleCompiled | RuleSpecRefusal;
+export type RuleSpecBuilt = {
+  outcome: "rule_spec_built"; proposal_id: string; log_id: string; spec: RuleSpec; rule_key: string; description: string;
+  notes: string[]; query: RuleCompileAnswer; columns: { key: string; data_type: string }[]; references: RuleReference[];
+  operators: Record<string, string[]>; comparisons: Record<string, string[]>;
+};
+export type RulePreviewAnswer = { outcome: "rule_previewed"; preview_id: string; sql: string; rows: RuleRowsShown }
+  | RuleSpecRefusal;
+const describe = (id: string) => `${ONBOARDINGS}/${id}`;
+export const buildRuleSpec = (id: string, request: string, devUser: string) =>
+  apiPost<RuleSpecBuilt>(`${describe(id)}/rule-specs`, { request }, devUser);
+export const compileRuleSpec = (id: string, spec: RuleSpec, devUser: string) =>
+  apiPost<RuleCompileAnswer>(`${describe(id)}/rule-specs/compile`, { spec }, devUser);
+export const previewRuleSpec = (id: string, specId: string, spec: RuleSpec, size: number, devUser: string) =>
+  apiPost<RulePreviewAnswer>(`${describe(id)}/rule-specs/${specId}/preview`, { spec, size }, devUser);
+export const getPreviewRows = (id: string, previewId: string, page: number, size: number, devUser: string) =>
+  apiGet<RuleRowsAnswer>(`${describe(id)}/rule-previews/${previewId}/rows?page=${page}&size=${size}`, devUser);
+export const abandonRuleSpec = (id: string, specId: string, devUser: string) =>
+  apiPost<{ outcome: "rule_spec_abandoned" }>(`${describe(id)}/rule-specs/${specId}/abandon`, {}, devUser);
+
 export const getRuleRows = (ruleId: string, failingOnly: boolean, page: number, devUser: string, column = "") =>
   apiGet<RuleRowsAnswer>(`/api/amaze/rules/${ruleId}/rows?failing_only=${failingOnly}&page=${page}`
     + (column ? `&column=${encodeURIComponent(column)}` : ""), devUser);

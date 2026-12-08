@@ -36,7 +36,7 @@ function Legend() {
   );
 }
 
-function Rows({ shown, devUser }: { shown: RuleRowsShown; devUser: string }) {
+export function Rows({ shown, devUser }: { shown: RuleRowsShown; devUser: string }) {
   return (
     <div style={{ overflowX: "auto" }} role="region" aria-label="Rows checked by the rule" tabIndex={0}>
       <table className="amz-grid">
@@ -74,7 +74,7 @@ function Rows({ shown, devUser }: { shown: RuleRowsShown; devUser: string }) {
 }
 
 // Phase 7.30: the failing rows' values of one column with their row counts, above the rows.
-function Distribution({ spread }: { spread: NonNullable<RuleRowsShown["distribution"]> }) {
+export function Distribution({ spread }: { spread: NonNullable<RuleRowsShown["distribution"]> }) {
   if (spread.values.length === 0) return null;
   return (
     <table className="amz-grid" aria-label={`Failing values of ${spread.column}`} style={{ marginBottom: 12, width: "auto" }}>

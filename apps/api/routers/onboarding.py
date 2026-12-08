@@ -260,7 +260,7 @@ def add(session_id: UUID, body: ManualItem, session: DbSession, user: Operator, 
     rule_payload = None
     if isinstance(body, ManualRule):
         agent_input, proposed, own = read(
-            session, lambda: manual_rule_input(session, session_id=session_id, item=body, ctx=ctx))
+            session, lambda: manual_rule_input(session, session_id=session_id, item=body, ctx=ctx, user=user))
         rule_payload = _back_tested(agent_input, proposed, own, ctx)
     proposal = in_transaction(session, lambda: add_item(session, session_id=session_id, item=body, user=user,
                                                         rule_payload=rule_payload))

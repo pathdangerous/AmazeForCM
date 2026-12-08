@@ -42,6 +42,10 @@ def _empty(value: list) -> bool:
     return not value
 
 
+def _none(value: object) -> bool:
+    return value is None
+
+
 class RuleTemplateOffer(BaseModel):
     """One rule a template makes for these elements: the agent may use it as it is or write its own."""
 
@@ -162,3 +166,8 @@ class RuleProposalPayload(BaseModel):
     template: str | None
     backtest: Backtest
     references: list[RuleReference] = Field(default_factory=list, exclude_if=_empty)
+    # Phase 7.38: a rule built from words: the spec code compiled `sql` from, whether the person changed the agent's spec, and
+    # the rule_spec proposal it came from. Left out when absent, so every other rule payload is what it was.
+    spec: dict[str, Any] | None = Field(default=None, exclude_if=_none)
+    spec_edited: bool | None = Field(default=None, exclude_if=_none)
+    built_from: UUID | None = Field(default=None, exclude_if=_none)

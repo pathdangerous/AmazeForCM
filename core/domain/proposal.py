@@ -28,6 +28,7 @@ ProposalKind = Literal[
     "exception_fix",     # ExceptionFixAgent (phase 7.14) or a person: waive or refer one exception group of a held load
     "glossary_import",   # a person (phase 7.19): one element row of an uploaded glossary file; no feed, no model
     "query_spec",        # QueryBuilderAgent (phase 7.27): a structured query for the requester who asked; no feed
+    "rule_spec",         # RuleBuilderAgent (phase 7.38): a rule as a structure, for the steward who asked; no feed column
 ]
 PROPOSAL_KINDS: tuple[str, ...] = get_args(ProposalKind)
 

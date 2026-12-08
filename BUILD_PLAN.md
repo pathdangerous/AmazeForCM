@@ -622,6 +622,23 @@ local demo script, the local zip, a pinned test.
   the operator story, the demo story and the screens run pass; `tests/test_demo_data_scores.py` passes unchanged. One
   commit. Do not merge or push. Run `alembic upgrade head` on dev and on Replit (migration 0057), then reset the demo.
 
+## Phase 7.38 — Describe a rule in words
+
+Plan: `docs/plans/phase-7.38.md`. Branch `phase-7.38` from `main` `61d632a`. Owner's request: someone who does not know SQL
+can add a rule. **Agents propose, people decide, code writes the SQL.** Migration 0058. T1 the rule spec (the condition a good
+row meets; all or any; value, column comparison, one row per, exists in another feed) and its compiler: one plain SELECT of
+`_row` from `curated`, fixed fragments by operator and type, values validated and escaped, typed refusals. T2 the
+RuleBuilderAgent (A2, `rule_builder.v1`): words and the feed's mapped elements to a spec, a rule key and a description; no SQL in
+its schema. T3 Rules -> Add rule -> **Describe it** (the default): chips, the compiled Query (read only, Copy), Preview affected
+rows (every flagged row, paged), Add item only after a preview of the current chips; stored as today's manual rules. T4 the
+generated program needs no change (one equivalence test). T5 Part 7 of the local demo script.
+
+- Out of scope: the RuleRecommenderAgent's own proposals; rules across more than one other feed; SQL from the agent; the
+  consumer's query builder.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite, the PoC story (`REQUIRE_FOUR_EYES=true`),
+  the operator story and the demo story pass; `tests/test_demo_data_scores.py` passes unchanged. One commit. Do not merge or
+  push. Run `alembic upgrade head` on dev and on Replit (migration 0058), then reset the demo.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

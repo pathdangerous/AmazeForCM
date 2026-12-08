@@ -15,6 +15,7 @@ from agents.intent import IntentAgent
 from agents.mapping import MappingAgent
 from agents.profiler import ProfilerAgent
 from agents.query_builder import QueryBuilderAgent
+from agents.rule_builder import RuleBuilderAgent
 from agents.review_summariser import ReviewSummariserAgent
 from agents.rule_recommender import RuleRecommenderAgent
 from agents.source_discovery import SourceDiscoveryAgent
@@ -138,6 +139,11 @@ def get_discovery_assistant(provider: Annotated[LLMProvider, Depends(get_llm_pro
 def get_query_builder_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_port)],
                             blob_store: Annotated[BlobStore, Depends(get_blob_store_port)]) -> QueryBuilderAgent:
     return QueryBuilderAgent(provider=provider, blob_store=blob_store)
+
+
+def get_rule_builder_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_port)],
+                           blob_store: Annotated[BlobStore, Depends(get_blob_store_port)]) -> RuleBuilderAgent:
+    return RuleBuilderAgent(provider=provider, blob_store=blob_store)
 
 
 def get_profiler_agent(provider: Annotated[LLMProvider, Depends(get_llm_provider_port)],

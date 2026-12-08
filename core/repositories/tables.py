@@ -101,6 +101,17 @@ class ProposalLogDiscardRow(Base):
     reason: Mapped[str] = mapped_column(Text)
 
 
+RULE_SPEC_SHAPE = (  # 0058 holds its own copy; spelt out so a missing or JSON-null field is false, never NULL
+    "kind <> 'rule_spec' OR (feed_id IS NULL AND requirement_id IS NULL "
+    "AND COALESCE(jsonb_typeof(payload -> 'feed_id') = 'string', false) "
+    "AND COALESCE(length(btrim(payload ->> 'feed_id')) > 0, false) "
+    "AND COALESCE(jsonb_typeof(payload -> 'feed_code') = 'string', false) "
+    "AND COALESCE(length(btrim(payload ->> 'feed_code')) > 0, false) "
+    "AND COALESCE(jsonb_typeof(payload -> 'asked_by') = 'string', false) "
+    "AND COALESCE(length(btrim(payload ->> 'asked_by')) > 0, false) "
+    "AND COALESCE(jsonb_typeof(payload -> 'spec') = 'object', false))")
+
+
 class ProposalRow(Base):
     __tablename__ = "proposals"
     __table_args__ = (
@@ -159,6 +170,9 @@ class ProposalRow(Base):
                         "AND COALESCE(jsonb_typeof(payload -> 'asked_by') = 'string', false) "
                         "AND COALESCE(length(btrim(payload ->> 'asked_by')) > 0, false) "
                         "AND COALESCE(jsonb_typeof(payload -> 'spec') = 'object', false))", name="names_a_query"),
+        # 0058 (phase 7.38): a rule_spec proposal has no feed column and no requirement; its payload names the feed, who
+        # asked and the spec
+        CheckConstraint(RULE_SPEC_SHAPE, name="names_a_rule_spec"),
     )
 
     id: Mapped[uuid.UUID] = _id()
@@ -1739,6 +1753,36 @@ class QueryRunRow(Base):
     rows_returned: Mapped[int] = mapped_column(Integer)
     ms: Mapped[int] = mapped_column(Integer)
     api_key_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)  # 0051 (7.34): the key of an API call, by id; never the key
+
+
+class RulePreviewRow(Base):
+    """Phase 7.38 (migration 0058): one "Preview affected rows" of a rule built from words: who, the rule_spec proposal, the
+    compiled SQL and its SHA-256, the file it ran on and the counts shown. Append-only; deleted with its feed. Add is
+    refused unless the latest preview of the proposal is the caller's, has the SQL being added and ran on the latest file."""
+
+    __tablename__ = "rule_previews"
+    __table_args__ = (
+        CheckConstraint("length(btrim(user_id)) > 0", name="user_id"),
+        CheckConstraint("length(btrim(sql)) > 0", name="sql"),
+        CheckConstraint("sql_sha256 ~ '^[0-9a-f]{64}$'", name="sql_sha256"),
+        CheckConstraint("file_sha256 ~ '^[0-9a-f]{64}$'", name="file_sha256"),
+        CheckConstraint("jsonb_typeof(spec) = 'object'", name="spec"),
+        CheckConstraint("rows >= 0 AND flagged >= 0 AND flagged <= rows", name="counts"),
+        Index("ix_rule_previews_proposal_id", "proposal_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    proposal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("proposals.id"))
+    user_id: Mapped[str] = mapped_column(Text)
+    sql: Mapped[str] = mapped_column(Text)
+    sql_sha256: Mapped[str] = mapped_column(Text)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    fetch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("source_fetches.id"))
+    file_sha256: Mapped[str] = mapped_column(Text)
+    rows: Mapped[int] = mapped_column(Integer)
+    flagged: Mapped[int] = mapped_column(Integer)
 
 
 class ProductRow(Base):

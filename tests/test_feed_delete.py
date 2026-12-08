@@ -46,7 +46,9 @@ DIRECT = ("code_versions", "feed_go_lives", "feed_key_policies", "feed_profiles"
           # 0056 (phase 7.37b): match conflicts and their decisions
           "match_conflicts", "match_conflict_decisions",
           # 0057 (phase 7.37c): a provider's own copy and the gold copy rows whose value came from the feed's loads
-          "security_source_values", "security_gold")
+          "security_source_values", "security_gold",
+          # 0058 (phase 7.38): the previews of rules built from words
+          "rule_previews")
 CHILDREN = {
     "load_stages": "load_id IN (SELECT id FROM loads WHERE feed_id = :f)",
     "product_elements": "product_id IN (SELECT id FROM products WHERE feed_id = :f)",

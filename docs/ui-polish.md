@@ -181,3 +181,10 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Masters, Gold copy rules (phase 7.37c) | An override's element is typed as a key, with no list to pick from | A searchable picker of glossary elements, with their names | open |
 | backend-ui, Masters, Gold copy rules (phase 7.37c) | Saving gives a count of changed gold values but not which securities | Link the count to the list, filtered to the securities that changed | open |
 | backend-ui, Masters, Match conflicts (phase 7.37c) | The conflict card does not say which provider's record it is, beyond FIGI or PERM_ID | Show "Bloomberg record" or "Refinitiv record" in the card's title | open |
+| backend-ui, feed page, Rules (phase 7.38) | Follow-up (owner's decision): Add rule exists only in an onboarding's Rules step; a live feed's page cannot add a rule | Add rule (all three ways) on a live feed's page, ending in a new go-live | open |
+| backend-ui, onboarding, Rules, Describe it (phase 7.38) | A chip shows the element key (`lot_size`), not its glossary name | Show the name, with the key on hover, as the mapping step does | open |
+| backend-ui, onboarding, Rules, Describe it (phase 7.38) | "In" values are typed as one comma-separated text; a value that holds a comma cannot be given | One small input per value with Add value, or chips | open |
+| backend-ui, onboarding, Rules, Describe it (phase 7.38) | A refusal in the Query panel names the condition by its fields, not by its place ("condition 2") | Mark the chip the refusal is about, as a form field error | open |
+| backend-ui, onboarding, Rules, Describe it (phase 7.38) | Copy gives no sign it worked | A short "Copied" note beside the button | open |
+| backend-ui, onboarding, Rules, Describe it (phase 7.38) | A spec left pending (the tab closed without Cancel) stays pending with no way to see it | List the person's pending specs on the Rules step, with Abandon | open |
+| backend-ui, onboarding, Rules (phase 7.38) | A rule added by Describe it looks like any manual rule in the list; its words are not shown | Show "Built from: <the words>" on the item card | open |

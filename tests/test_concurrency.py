@@ -1677,3 +1677,35 @@ async def test_the_image_extraction_holds_no_connection_during_the_call_and_comm
     assert committed_rows(own_schema, "SELECT agent_name FROM proposal_log") == [("TableExtractorAgent",)]
     assert committed_rows(own_schema, "SELECT status FROM proposals") == [("approved",)]
     assert committed_rows(own_schema, "SELECT code, connector FROM feeds") == [("scan_a", "dropzone")]
+
+
+async def test_no_connection_is_held_during_the_rule_builders_call_or_the_previews_sandbox_run(own_schema, tmp_path,  # noqa: F811
+                                                                                                 monkeypatch):
+    """Phase 7.38: Build rule calls the RuleBuilderAgent with no connection checked out; Preview affected rows (and a page of
+    it) runs the sandbox with none either (read, end the transaction, run, then write)."""
+    import apps.api.routers.rule_describe as router
+    import core.steps.rule_describe as step
+    from tests.test_api_onboarding import Real
+    from tests.test_demo_data_scores import generate
+    from tests.test_rule_describe import onboarded_to_rules
+
+    provider, runs = WatchingProvider(own_schema), []
+    real_draft_rows = step.draft_rows
+
+    def watched(*args, **kwargs):
+        runs.append(own_schema.pool.checkedout())
+        return real_draft_rows(*args, **kwargs)
+
+    monkeypatch.setattr(step, "draft_rows", watched)
+    monkeypatch.setattr(router, "draft_rows", watched)
+    folder = generate(tmp_path / "demo")
+    async with Real(own_schema, tmp_path, provider=provider).app() as r:
+        oid, _ = await onboarded_to_rules(r, folder)
+        calls_before = len(provider.checked_out)
+        built = await r.call("POST", f"/{oid}/rule-specs", json={"request": "lot size is a multiple of 1000"})
+        shown = await r.call("POST", f"/{oid}/rule-specs/{built['proposal_id']}/preview",
+                             json={"spec": built["spec"], "size": 8})
+        await r.call("GET", f"/{oid}/rule-previews/{shown['preview_id']}/rows", params={"page": 2, "size": 8})
+    assert provider.checked_out[calls_before:] == [0]  # the RuleBuilderAgent's one call
+    assert set(provider.checked_out) == {0}  # and every agent of the onboarding before it
+    assert runs == [0, 0]  # the preview, then its second page

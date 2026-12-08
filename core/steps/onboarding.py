@@ -73,6 +73,7 @@ from core.domain.onboarding import (
     Workspace,
 )
 from core.domain.proposal import Proposal
+from core.domain.rule_spec import RuleSpec
 from core.domain.rules import ProposedRule, RuleProposalPayload, RuleRecommenderInput, RuleReference, RuleTemplateOffer
 from core.domain.transformation import TransformationProposalPayload
 from core.engine.references import read_references
@@ -92,6 +93,7 @@ from core.repositories.errors import (
     NothingToTransform,
     OnboardingRejected,
     OwnerNotADataOwner,
+    PreviewRequired,
     ProposalAlreadyDecided,
     ProposalEditRefused,
     ProposalNotFound,
@@ -146,6 +148,7 @@ from core.steps.s03_signoff import Rejected, sign_off
 from core.steps.s04_register import NoOwner, register_feed, revise_visibility
 from core.steps.s05_glossary import builder_input, claim_run, decide_element, fail_run, queue_run, record_run
 from core.steps.s06_map import decide_mapping, mapping_input, record_mappings
+from core.steps.rule_describe import check_preview, own_spec
 from core.steps.rule_references import check_offered, reference_offers, reference_options
 from core.steps.s09_rules import (
     RuleAwaitsChecker,
@@ -1307,16 +1310,44 @@ def _with_references(session: Session, feed_id: UUID, agent_input: RuleRecommend
                                           "reference_tables": read_references(session, references)})
 
 
+def describing_feed(session: Session, session_id: UUID) -> UUID:
+    """Read only (7.38): the feed of an onboarding on its Rules step, where a rule may be described in words.
+    OnboardingRejected, StepNotEnterable (another step, or the onboarding is done)."""
+    sess = OnboardingRepository(session).get(session_id)
+    refuse_rejected(session, sess)
+    if sess.status == "done" or sess.current_step != "rules":
+        raise StepNotEnterable(f"A rule is described in words at the rules step; this onboarding is on {sess.current_step}")
+    return sess.feed_id
+
+
+def _described_rule(session: Session, feed_id: UUID, item: ManualRule, user: User | None,
+                    agent_input: RuleRecommenderInput) -> tuple[RuleRecommenderInput, ProposedRule, None]:
+    """7.38: a rule built from words. Its SQL, elements and references are the compiler's, and only as last previewed."""
+    if user is None:
+        raise ManualItemRefused("A rule built from words is added by the person who asked for it")
+    proposal = own_spec(session, feed_id=feed_id, proposal_id=item.built_from, user=user)
+    compiled = check_preview(session, feed_id=feed_id, proposal=proposal, user=user, spec=item.spec)
+    rule = ProposedRule(rule_key=item.rule_key, description=item.description, sql=compiled.sql,
+                        element_keys=list(compiled.element_keys), template=None)
+    if any(p.payload["rule_key"] == rule.rule_key
+           for p in ProposalRepository(session).list_for_feed(feed_id, "rule", "pending")):
+        raise ItemAlreadyPending(f"Rule {rule.rule_key} already has a pending item: edit or reject it first")
+    return _with_references(session, feed_id, agent_input, rule.rule_key, list(compiled.references)), rule, None
+
+
 def manual_rule_input(session: Session, *, session_id: UUID, item: ManualRule | None, ctx: OnboardingContext,
-                      edit_of: UUID | None = None, edited: dict[str, Any] | None = None
+                      edit_of: UUID | None = None, edited: dict[str, Any] | None = None, user: User | None = None
                       ) -> tuple[RuleRecommenderInput, ProposedRule, str | None]:
     """Read only: what the back-test of a rule a person wrote needs (step 09's input), the rule, and the key of the
     pending proposal it edits. Called first, then the transaction ends, then check_manual_rule() runs with no connection
     held, then add_item() (or edit_item()) writes. ItemAlreadyPending, ManualItemRefused, and step 09's own refusals
-    of the feed (FeedNotRegistered, NothingToMap)."""
+    of the feed (FeedNotRegistered, NothingToMap). 7.38: a rule built from words also needs `user` (PreviewRequired,
+    NotYourRuleSpec)."""
     sess = OnboardingRepository(session).get(session_id)
     refuse_rejected(session, sess)
     agent_input = rules_input(session, feed_id=sess.feed_id, catalogue=_catalogue(session, ctx.settings))
+    if item is not None and item.spec is not None:
+        return _described_rule(session, sess.feed_id, item, user, agent_input)
     if edit_of is not None:  # an edit of a pending rule (an agent's or a person's): its new SQL is back-tested too
         old = ProposalRepository(session).get(edit_of)
         _checked_payload("rule", edited or {})
@@ -1415,14 +1446,34 @@ def _add_manual(session: Session, sess: OnboardingSession, step: str, item, *, u
     if not set(roles) & set(user.roles):
         raise NotAnApprover(f"A {item.kind} item is decided by {roles}; {user.id} has {user.roles}")
     payload = _manual_payload(session, sess.feed_id, item, rule_payload)
+    described = isinstance(item, ManualRule) and item.spec is not None
+    if described:  # 7.38: checked again under the lock; the spec is approved by its asker with the rule
+        payload, note = _described_payload(session, sess.feed_id, item, user, payload)
     created = proposals.create_manual(kind=item.kind, payload=payload, required_approver_roles=roles,
                                       feed_id=sess.feed_id, author=user.id)
+    if described:
+        proposals.record_decision(item.built_from, user=user, decision="approved", note=note)
     sessions.add_event(session_id, step=step, event="item_added", actor=user.id, proposal_id=created.id,
                        detail={"author": user.id, "author_name": user.display_name, "kind": item.kind})
     sessions.add_event(session_id, step=step, event="pre_accepted", actor=user.id, proposal_id=created.id,
                        detail={"reason": "added by the person who will approve it"})
     sessions.set_step_state(session_id, step, _settled_state(_step_items(session, sessions.get(session_id), step)))
     return created
+
+
+def _described_payload(session: Session, feed_id: UUID, item: ManualRule, user: User,
+                       payload: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """7.38, after the onboarding row: the rule_spec row locked, the preview checked again (the SQL that was back-tested is
+    the SQL last previewed), then the payload with its spec. Returns it and the spec's approval note (`edited` when the
+    person changed the agent's spec)."""
+    proposal = own_spec(session, feed_id=feed_id, proposal_id=item.built_from, user=user, lock=True)
+    compiled = check_preview(session, feed_id=feed_id, proposal=proposal, user=user, spec=item.spec)
+    if compiled.sql != payload["sql"]:
+        raise PreviewRequired("the rule changed while it was back-tested: preview it again")
+    edited = item.spec != RuleSpec.model_validate(proposal.payload["spec"])
+    described = {**payload, "spec": item.spec.model_dump(mode="json"), "spec_edited": edited,
+                 "built_from": str(item.built_from)}
+    return described, "edited" if edited else None
 
 
 def _add_note(session: Session, sess: OnboardingSession, step: str, item: ManualNote, user: User) -> Proposal:

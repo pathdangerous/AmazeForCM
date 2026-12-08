@@ -77,7 +77,9 @@ core/
                           transformations are a marked pass-through) and sandbox.py (the locked-down DuckDB
                           every agent-proposed SQL rule runs in; nothing else runs rule SQL). Phase 7.27:
                           query_compile.py (a QuerySpec to parameterised read-only SQL over a released load; the only place a
-                          consumer's query becomes SQL, with no text from a person or a model in the statement)
+                          consumer's query becomes SQL, with no text from a person or a model in the statement). Phase
+                          7.38: rule_compile.py (a RuleSpec to one rule SELECT over curated; the only writer of a
+                          described rule's SQL, values checked and written as literals)
   entitlement/            Rules-based entitlement decisions (decide.py). No AI imports allowed here.
 agents/
   base.py                 Agent base class. Agent.run() is the only path to the model: it calls the
@@ -179,6 +181,7 @@ Each agent extends `agents/base.Agent`, declares `autonomy` (A1 assist or A2 rec
 | 11 | ReviewSummariserAgent: summary for go-live | A1 | Data owner |
 | 17 | DiscoveryAssistant: search by element, domain or purpose | A2 | — (read only) |
 | 7.27 | QueryBuilderAgent: a request and one product's dictionary to a structured query (QuerySpec: columns, filters, sort) | A2 | Requester (who asked) |
+| 7.38 | RuleBuilderAgent: a person's words and the feed's mapped elements to a rule spec (RuleSpec; no SQL), a key and a description | A2 | Data steward (who asked) |
 
 Step 12's structure check is deterministic (no agent). Step 13 and entitlement have no agent.
 
@@ -189,6 +192,9 @@ Implement these as typed results in `core/steps/`. Names in `snake_case`.
 - **17 Discover**: `found`, `not_entitled_visible` (shown, with the route to access)
 - **Get this data (phase 7.27)**: the compiler's `unknown_column`, `bad_operator_for_type`, `bad_value`, `bad_spec`; a run's `product_not_found`,
   `not_entitled`, `no_released_data`, `too_many_rows`, `timed_out`; a saved query's `columns_removed`, `nothing_left`, `not_your_query`
+- **Describe a rule (phase 7.38)**: `rule_spec_built`, `rule_compiled`, `rule_previewed`, `rule_spec_abandoned`; the compiler's
+  `unknown_column`, `bad_operator_for_type`, `bad_value`, `type_mismatch`, `bad_spec`, `reference_not_allowed`; a preview's
+  `no_file`, `sql_refused`, `reference_not_released`; Add item's `preview_required` (409) and `not_your_rule_spec` (403)
 - **Save as API (phase 7.34)**: `api_key_created`, `api_keys_listed`, `api_key_revoked`, `already_revoked`; a call's `key_invalid`,
   `not_your_query`, `query_archived` (then the run's outcomes above)
 - **Routing checks**: `reuse`, `compose` (stub for PoC), `create_product`, `raise_requirement`
@@ -601,6 +607,29 @@ Order of precedence when they disagree:
   `core`, `apps/api`, `ports`, `agents`). A business date in a schedule's zone is an aware instant `.astimezone(zone)`. 7.32a
   is unchanged: for a daily 06:30 UTC feed the business date moves to the next day at 18:30 UTC, so a test of a dependency or
   a business date sets the job's clock and never reads the wall clock.
+- Phase 7.38 (`docs/plans/phase-7.38.md`, migration `0058`): **Describe a rule in words**, at the onboarding's Rules step
+  only (owner's decision; Add rule on a live feed's page is a logged follow-up). Agents propose, people decide, code writes
+  the SQL. The one new model call is the `RuleBuilderAgent` (A2, approver `data_steward`, prompt `rule_builder.v1`): words and
+  the feed's own mapped elements (sample values only with `SEND_SAMPLE_VALUES`; references only `reference_options()`) to a
+  `RuleSpec` (`core/domain/rule_spec.py`: the condition a GOOD row meets, `all` or `any`; `value` with 7.27's operators per
+  type plus `multiple_of`, `compare` two columns of one type, `one_row_per`, `exists_in` a 7.32b reference; null policy: an
+  empty value passes every condition but `is_null`/`not_null`), a key and a description, **no SQL anywhere in its schema**;
+  `to_proposals()` drops what does not compile and says it in the notes. The proposal is a `rule_spec` (no feed column; payload
+  `feed_id`, `feed_code`, `asked_by`, `spec`; `ck_proposals_names_a_rule_spec`), decided only by its asker (`own_spec()`,
+  `not_your_rule_spec`): approved when the rule is added (note `edited` when the chips changed), rejected `abandoned` on
+  Cancel or a new Build. **Only `core/engine/rule_compile.py` writes a described rule's SQL**: one `SELECT _row FROM curated
+  WHERE ...` of fixed fragments by kind, operator and type, identifiers through `quoted()`, values checked by 7.27's casts and
+  written as literals (text through `literal()`; a control character is `bad_value`). A chip edit is compiled by code with no
+  model call. Preview affected rows (`core/steps/rule_describe.py`) reads, ends the transaction, runs 7.20's `draft_rows()` on
+  the latest fetched file, then writes one `rule_previews` row (append-only; guard `amaze_guard_rule_preview()`: a pending
+  `rule_spec` of the feed, its asker, a fetched file of the feed, `sql_sha256` of `sql`; deleted with the feed by
+  `amaze_delete_feed()`, new version). Add item (`ManualRule` with `spec` and `built_from`, no `sql`) is refused
+  `preview_required` unless the latest preview is the caller's, has exactly the compiled SQL and ran on the feed's current
+  latest file; checked before the back-test and again under the lock (`_described_payload()`); then stored as today's manual
+  rules (`check_manual_rule()`, steward then checker), the payload adding `spec`, `spec_edited`, `built_from` (left out
+  otherwise). Every write of Describe it starts with `lock_onboarding()` (the build's `before_write`, the preview's write,
+  abandon; the routes are `/api/amaze/onboardings/{id}/rule-specs...`, Rules step only). 0058 changed `ck_proposals_kind` and `amaze_delete_feed()` only. The program and the ADF export are unchanged
+  (`tests/test_rule_describe_program.py`). Never work around these checks.
 - From `0028` (phase 7.12, T7, `docs/plans/phase-7.12.md`): a proposal is made by an agent (`origin = 'agent'`, a `proposal_log_id`, no `author`) or by a person (`origin = 'manual'`, an `author`, no `proposal_log_id`). Never write a made-up `proposal_log` row for a manual item: no model was called (rule 4 logs model calls). A person adds only glossary, mapping, transformation and rule items (`add_item()` in `core/steps/onboarding.py`, `POST /api/amaze/onboardings/{id}/items`); a go-live note is an edit of the review summary's `notes`. A manual mapping may name any existing glossary element, and a column may be left out (`excluded`: an approved proposal and no mappings row, so it is not loaded). A manual or edited rule is back-tested by `check_manual_rule()` (the agent's own back-test code) before it is written, with no connection held; a failure is `ManualRuleRefused`, 422. Never work around these checks.
 - A glossary builder run is a `glossary_runs` row (one active run per feed), queued in the same transaction as the registration or the steward's request, and run by the worker in `apps/api/jobs.py` with a lease (`GLOSSARY_RUN_LEASE_SECONDS`); an answer that arrives after its lease was taken again is discarded (logged, not used). No agent input holds the whole glossary: each column or term gets at most 10 candidate elements (`core/steps/candidates.py`); a test enforces this.
 - Step 02 reads the file only through `BlobStore.get()` and runs DuckDB with no database connection held, like a model call: read, end the transaction, profile, lock, check again, write.

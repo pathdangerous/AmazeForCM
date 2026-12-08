@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Workspace } from "../../api";
-import { itemActions, onboardingItem, renderWithTheme, stepInputs } from "../../test/fixtures";
+import { itemActions, onboardingItem, renderWithTheme, SESSION_ID, stepInputs } from "../../test/fixtures";
 import AddItem from "./AddItem";
 import ItemCard from "./ItemCard";
 
@@ -12,7 +12,7 @@ afterEach(() => {
 
 const TEMPLATE = { template: "not_negative", rule_key: "price_not_negative", description: "Price is not negative.",
                    sql: "SELECT _row FROM curated WHERE price < 0", element_keys: ["price"] };
-const ws = (templates = [TEMPLATE]) => ({ inputs: stepInputs({ rule_templates: templates }) }) as unknown as Workspace;
+const ws = (templates = [TEMPLATE]) => ({ session: { id: SESSION_ID }, inputs: stepInputs({ rule_templates: templates }) }) as unknown as Workspace;
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const open = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const add = () => fireEvent.click(screen.getByRole("button", { name: "Add item" }));
@@ -121,6 +121,7 @@ test("a rule: a template is picked, or the SQL is written; the API's refusal is 
   const addFn = mount("rules", false, { addError: "Not accepted: The rule names an element the feed does not map." });
   open("Add rule");
   expect(screen.getByRole("alert").textContent).toContain("does not map");
+  type("How", "template"); // 7.38: Describe it is the default
   add();
   expect(screen.getByText("Choose a template")).toBeTruthy();
   type("Template", "price_not_negative");
@@ -142,8 +143,10 @@ test("7.32b: the SQL written by hand may tick the other feeds' data it reads; th
   const addFn = vi.fn().mockResolvedValue(true);
   const refs = [{ feed_code: "syn_sec_master", element_key: "isin" }, { feed_code: "syn_sec_master", element_key: "cusip" }];
   const inputs = stepInputs({ rule_templates: [], rule_references: refs });
-  renderWithTheme(<AddItem step="rules" ws={{ inputs } as unknown as Workspace} actions={itemActions({ add: addFn })} />);
+  renderWithTheme(<AddItem step="rules" ws={{ session: { id: SESSION_ID }, inputs } as unknown as Workspace}
+                           actions={itemActions({ add: addFn })} />);
   open("Add rule");
+  type("How", "own"); // 7.38: Describe it is the default
   const reads = screen.getByRole("group", { name: "Reads other feeds' data" });
   fireEvent.click(screen.getByRole("checkbox", { name: "isin of syn_sec_master (table ref_syn_sec_master_isin)" }));
   expect(reads).toBeTruthy();
@@ -161,13 +164,16 @@ test("7.32b: the SQL written by hand may tick the other feeds' data it reads; th
 test("7.32b: no reference on offer, no Reads list", () => {
   renderWithTheme(<AddItem step="rules" ws={ws([])} actions={itemActions({ add: vi.fn() })} />);
   open("Add rule");
+  type("How", "own");
   expect(screen.queryByRole("group", { name: "Reads other feeds' data" })).toBeNull();
 });
 
-test("with no template on offer a rule is written directly", () => {
+test("with no template on offer, How offers Describe it and Write the SQL myself (7.38: was written directly)", () => {
   const addFn = vi.fn();
   renderWithTheme(<AddItem step="rules" ws={ws([])} actions={itemActions({ add: addFn })} />);
   open("Add rule");
+  expect([...(screen.getByLabelText("How") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["describe", "own"]);
+  type("How", "own");
   expect(screen.queryByLabelText("Template")).toBeNull();
   expect(screen.getByLabelText("SQL")).toBeTruthy();
 });

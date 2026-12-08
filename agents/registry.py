@@ -25,6 +25,7 @@ AGENT_PROMPTS: dict[str, str] = {
     "ReportSummariserAgent": "report_summariser",  # the narrative of a report; read only (phase 7.15)
     "DefectDrafterAgent": "defect_drafter",  # the title and description of a defect, drafted from its evidence; read only (phase 7.25)
     "QueryBuilderAgent": "query_builder",  # a request and a product's dictionary to a QuerySpec, for the requester to confirm (phase 7.27)
+    "RuleBuilderAgent": "rule_builder",  # a person's words and a feed's mapped elements to a RuleSpec; code writes the SQL (phase 7.38)
 }
 
 PROMPT_VERSIONS: dict[str, str] = {
@@ -42,6 +43,7 @@ PROMPT_VERSIONS: dict[str, str] = {
     "report_summariser": "v1",  # phase 7.15
     "defect_drafter": "v1",  # phase 7.25
     "query_builder": "v1",  # phase 7.27
+    "rule_builder": "v1",  # phase 7.38
 }
 
 PROMPT_FILE_HASHES: dict[str, str] = {
@@ -68,4 +70,5 @@ PROMPT_FILE_HASHES: dict[str, str] = {
     "report_summariser.v1.yaml": "06b54209fb4d43a9729f5c49b049055199362c25af1f5b8ff7c315a32dc2c99e",
     "defect_drafter.v1.yaml": "a9c5d77801aee18f5c1d84e60797ebbd734b99dc6c71a247efe4dce9148fb700",
     "query_builder.v1.yaml": "869ea8e4124171e753c48b92910b3271cdaa525f3eebc2da6da9b36eb2933e19",
+    "rule_builder.v1.yaml": "2c2c3054ce578defe2a077b25e68af67ad6d119bd1c91b22575cc29462aafa15",
 }

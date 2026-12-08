@@ -4,7 +4,9 @@ model call.
 A reference (feed code, element key) is offered for feed B when the feed is in B's current load dependencies (7.32a), it has a
 released load and a product, the element is one of that product's elements, and B maps the element. The same list feeds
 Rules -> Add: the `exists_in_feed` template (one per reference) and the references "Write the SQL myself" may tick. A person's
-rule naming any other reference is refused (ManualItemRefused). The agent is never offered these.
+rule naming any other reference is refused (ManualItemRefused). The RuleRecommenderAgent is never offered these. Phase 7.38:
+the RuleBuilderAgent is (Describe it: an `exists_in` condition may name only one of them; the compiler refuses any other,
+`reference_not_allowed`), and the person who asked still decides the rule.
 """
 
 from __future__ import annotations
