@@ -20,6 +20,7 @@ import ImpactPanel from "./ImpactPanel";
 import ImpactTab from "./ImpactTab";
 import LoadsSection from "./LoadsSection";
 import RulesSection from "./RulesSection";
+import RunsSection from "./RunsSection";
 import SampleRecords from "./SampleRecords";
 import ScheduleSection from "./ScheduleSection";
 import SlaPanel from "./SlaPanel";
@@ -720,6 +721,8 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
           </Section>
           <LoadsSection page={page} devUser={devUser} roles={me?.roles ?? []} onChange={onChange} onAttention={attend("loads")}
                         {...reporter("loads")} />
+          {page.loads.some((l) => l.purpose === "scheduled") && ( // phase 7.40, T2: how long its runs take
+            <RunsSection key={`runs-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser} />)}
           <ExceptionsSection key={`exceptions-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser}
                              roles={me?.roles ?? []} userId={myId} fourEyes={fourEyes} waits={page.exception_waits ?? []}
                              onAttention={attend("exceptions")} />

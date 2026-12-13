@@ -1,11 +1,13 @@
-import { Alert, Button, NativeSelect, Table, Text, Title } from "@mantine/core";
+import { Alert, Button, MultiSelect, NativeSelect, Table, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, describeError, type TeamBody, type TeamT, type TeamsAnswer, type User } from "../api";
 import { formatWhen } from "../theme";
 
 // Phase 7.39, T1: Govern -> Teams (plan docs/plans/phase-7.39.md, assumptions 7 and 18). Who an SLA level reaches: a team of
 // app users and/or contacts, with a group email and an on-call number. Every backend role reads; the backend team adds and
-// edits (an edit is a new version). Members are ticked (native checkboxes); the side is a native select.
+// edits (an edit is a new version). The side is a native select. Phase 7.40, T5: members are picked in one searchable Mantine
+// MultiSelect grouped App users and Contacts (CLAUDE.md's exception); option values "user:<id>" and "contact:<uuid>", the body
+// posted is unchanged (users, contacts).
 const EMPTY: TeamBody = { name: "", side: "receiver", group_email: null, on_call: null, users: [], contacts: [] };
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const SIDE_LABEL = { receiver: "Our side", sender: "Provider side" } as const;
@@ -51,8 +53,16 @@ export default function TeamsView({ devUser, me, people }: { devUser: string; me
                       users: [...team.users], contacts: [...team.contacts] } : { ...EMPTY });
   };
   const patch = (p: Partial<TeamBody>) => setDraft((d) => (d ? { ...d, ...p } : d));
-  const toggle = (key: "users" | "contacts", id: string) =>
-    setDraft((d) => (d ? { ...d, [key]: d[key].includes(id) ? d[key].filter((x) => x !== id) : [...d[key], id] } : d));
+  const memberOptions = [
+    { group: "App users", items: (answer?.users ?? []).map((u) => ({ value: `user:${u}`, label: people[u] ?? u })) },
+    { group: "Contacts", items: (answer?.contacts ?? []).map((c) => ({ value: `contact:${c.contact_id}`,
+                                                                      label: `${c.name} (${c.organisation})` })) },
+  ].filter((g) => g.items.length > 0);
+  const picked = draft ? [...draft.users.map((u) => `user:${u}`), ...draft.contacts.map((c) => `contact:${c}`)] : [];
+  const setMembers = (values: string[]) => patch({
+    users: values.filter((v) => v.startsWith("user:")).map((v) => v.slice(5)),
+    contacts: values.filter((v) => v.startsWith("contact:")).map((v) => v.slice(8)),
+  });
   const errors = draft ? teamErrors(draft) : [];
 
   const save = async () => {
@@ -103,21 +113,9 @@ export default function TeamsView({ devUser, me, people }: { devUser: string; me
             <input data-testid="team-on-call" value={draft.on_call ?? ""} maxLength={50}
                    onChange={(e) => patch({ on_call: e.currentTarget.value })} />
           </label>
-          <fieldset>
-            <legend>Members</legend>
-            {(answer?.users ?? []).map((u) => (
-              <label key={u} style={{ display: "block" }}>
-                <input type="checkbox" data-testid={`team-user-${u}`} checked={draft.users.includes(u)}
-                       onChange={() => toggle("users", u)} /> {people[u] ?? u}
-              </label>
-            ))}
-            {(answer?.contacts ?? []).map((c) => (
-              <label key={c.contact_id} style={{ display: "block" }}>
-                <input type="checkbox" data-testid={`team-contact-${c.name}`} checked={draft.contacts.includes(c.contact_id)}
-                       onChange={() => toggle("contacts", c.contact_id)} /> {c.name} ({c.organisation}, contact)
-              </label>
-            ))}
-          </fieldset>
+          <MultiSelect label="Members" data-testid="team-members" searchable clearable maw={480} mt="xs"
+                       placeholder="Search app users and contacts" nothingFoundMessage="No matching user or contact"
+                       data={memberOptions} value={picked} onChange={setMembers} />
           {errors.length > 0 && <Text size="sm" className="bad" data-testid="team-errors">Needed: {errors.join("; ")}</Text>}
           <Button data-testid="team-save" disabled={errors.length > 0 || busy} onClick={save} mr="xs" mt="xs">Save team</Button>
           <Button variant="default" mt="xs" onClick={() => setDraft(null)}>Cancel</Button>

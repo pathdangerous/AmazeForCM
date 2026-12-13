@@ -27,8 +27,10 @@ into the seed glossary: `tests/test_glossary_seed.py` now checks only the 33 ori
 
 ## Tech stack
 
-**Phase 7.39 exception to “selects stay native”:** only the SLA table and the dependency picker may use Mantine
-`Select` and `MultiSelect`. Keep the existing theme and `CONTRAST_PAIRS`. Team membership still uses native checkboxes.
+**Phase 7.39 exception to “selects stay native” (widened in phase 7.40):** only the SLA table, the dependency picker and
+the Teams page may use Mantine `Select` and `MultiSelect`. Keep the existing theme and `CONTRAST_PAIRS`. Team membership
+is one searchable `MultiSelect` (Members, grouped App users and Contacts); the dependency picker is two (Runs after and
+Runs before).
 
 - Backend: Python 3.14 (3.14.5 on this laptop and the office laptop; `requires-python = ">=3.14,<3.15"`), FastAPI, Pydantic v2, SQLAlchemy 2, Alembic. Create the venv with `py -3.14`.
 - Data: PostgreSQL 18 (any 18.x minor) on both laptops (stores and repositories). Use no PostgreSQL feature newer than 14 until the Azure Database for PostgreSQL version is confirmed. DuckDB (`duckdb==1.5.6`, in memory; profiling, and later SQL rules, on files without staging).
@@ -616,6 +618,15 @@ Order of precedence when they disagree:
   configuration version. Record the team version reached on each channel. Only in-app notices are delivered; email
   and SMS are recorded `not_sent`, never dispatched. Monitoring uses the same impact and on-call line as the notice.
   The old request shape is converted, not discarded. No model call. See section 4 of the plan for guards and downgrade.
+- Phase 7.40 (`docs/plans/phase-7.40.md`, migration `0060`, **no model call**): **Run timeline, benchmarks, the on-call
+  view, dependencies both ways.** A load's timeline (`GET /api/amaze/loads/{id}/timeline`) is read from each event's own
+  record; the only two times that had none are written to `run_events` (append-only; `arrival_checked` by
+  `record_arrival`, `dependent_told` when a dependent's gate passes or its wait is closed ready; guard
+  `trg_run_events_a_guard`; deleted with the feed by `amaze_delete_feed()`, new version). The Runs section computes
+  average, 90th percentile (nearest rank), slowest and latest over the last 30 scheduled loads; no table. Monitoring's
+  on-call panel reads `sla_event_types.next_step` (seeded by 0060, NOT NULL) and the breach's own SLA version for the
+  current level, its teams and the next level. Runs before (`POST .../load-successors`) writes a new version of each
+  successor added or removed, in one transaction, after checking the whole new graph; one refusal writes nothing.
 - Phase 7.38 (`docs/plans/phase-7.38.md`, migration `0058`): **Describe a rule in words**, at the onboarding's Rules step
   only (owner's decision; Add rule on a live feed's page is a logged follow-up). Agents propose, people decide, code writes
   the SQL. The one new model call is the `RuleBuilderAgent` (A2, approver `data_steward`, prompt `rule_builder.v1`): words and

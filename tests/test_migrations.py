@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0059"  # old: "0058" (phase 7.38), "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0060"  # old: "0059" (phase 7.39), "0058" (phase 7.38), "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -2071,7 +2071,7 @@ def test_0055_adds_the_security_master_and_downgrade_refuses_while_a_row_exists(
         command.downgrade(config, "0054")
 
 
-def test_0056_adds_match_conflicts_and_downgrade_refuses_while_a_mark_exists(scratch_schema):
+def test_0056_adds_match_conflicts_and_downgrade_refuses_while_a_mark_exists(scratch_schema, monkeypatch):
     """Phase 7.37b: up, down (empty: 0055's delete function comes back, the column goes), up again; then a downgrade with an
     invalid mark in the cross-reference stops, naming 0056."""
     engine, url = scratch_schema
@@ -2096,7 +2096,12 @@ def test_0056_adds_match_conflicts_and_downgrade_refuses_while_a_mark_exists(scr
         feed = a_registered_feed(session, "syn_mark_down")
         set_master_source(session, feed_id=feed, kind="security_master", provider="bloomberg",
                           user=dev_user_for("backend_team"))
+        from core.repositories.run_events import RunEventRepository
+
+        # 7.40: the arrival writes no run event, as at 0056 (run_events comes with 0060)
+        monkeypatch.setattr(RunEventRepository, "add", lambda self, **kw: None)
         load = certified_load(session, feed, "released", values=[{"figi": "BBGXYZ123456"}])
+        monkeypatch.undo()
         # 7.37c: written with SQL, as 0056 holds it (today's master_load() also reads 0057's tables, absent at 0056)
         params = {"l": load.id, "f": feed}
         session.execute(text("INSERT INTO securities (internal_id, provider, provider_id, first_load_id, feed_id) "
@@ -2213,3 +2218,41 @@ def test_0059_converts_a_7_31_sla_and_then_downgrade_refuses_naming_0059(scratch
         assert connection.execute(text("SELECT count(*) FROM teams")).scalar_one() == 2  # dev-operator's team is reused
     with pytest.raises(DBAPIError, match="migration 0059"):
         command.downgrade(config, "0058")
+
+
+def test_0060_adds_run_events_and_next_step_and_downgrade_refuses_while_a_run_event_exists(scratch_schema):
+    """Phase 7.40: up (run_events, its guard, the seeded next steps, the new delete function), down (empty), up again; then a
+    downgrade with a run event stops, naming 0060."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0060")
+    assert "run_events" in inspect(engine).get_table_names()
+    assert "run_events" in _function_text(engine, "amaze_delete_feed")
+    assert "escalation_team_sends" in _function_text(engine, "amaze_delete_feed")  # 0059's steps are kept
+    with engine.connect() as connection:
+        steps = dict(connection.execute(text("SELECT code, next_step FROM sla_event_types")).all())
+    assert len(steps) == 8 and all(steps.values())
+    assert steps["waiting_for_file"] == "Call the provider's support team and ask when the file will be sent"
+    assert steps["wrong_format"] == "Ask the provider to resend in the agreed layout"
+    assert steps["exceptions_over_tolerance"] == ("Open the Exception manager; ask the provider for a fresh file if the "
+                                                  "errors are theirs")
+    with pytest.raises(DBAPIError, match="append-only"), engine.begin() as connection:
+        connection.execute(text("UPDATE sla_event_types SET next_step = 'x' WHERE code = 'success'"))  # the trigger is on again
+    command.downgrade(config, "0059")
+    assert "run_events" not in inspect(engine).get_table_names()
+    assert "run_events" not in _function_text(engine, "amaze_delete_feed")
+    assert "next_step" not in {c["name"] for c in inspect(engine).get_columns("sla_event_types")}
+    command.upgrade(config, "0060")
+    with engine.begin() as connection:
+        _log, feed = _a_log_and_a_feed(connection)
+        load = connection.execute(text("INSERT INTO loads (feed_id, file_ref, purpose) VALUES (:f, 'raw/a.csv', "
+                                       "'go_live_test') RETURNING id"), {"f": feed}).scalar_one()
+        other = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_0060_other', 'x') RETURNING id")).scalar_one()
+        with pytest.raises(DBAPIError, match="not a load of feed"), connection.begin_nested():
+            connection.execute(text("INSERT INTO run_events (feed_id, load_id, event, at, detail) "
+                                    "VALUES (:f, :l, 'arrival_checked', now(), '{}')"), {"f": other, "l": load})
+        connection.execute(text("INSERT INTO run_events (feed_id, load_id, event, at, detail) "
+                                "VALUES (:f, :l, 'arrival_checked', now(), '{\"outcome\": \"on_time_complete\"}')"),
+                           {"f": feed, "l": load})
+    with pytest.raises(DBAPIError, match="migration 0060"):
+        command.downgrade(config, "0059")

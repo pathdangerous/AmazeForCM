@@ -213,6 +213,15 @@ export type MonitoringRow = {
   pipeline: { outcome: string; at: string; run_by: string } | null; next_expected: string | null; consumers: number;
   severity: MonitoringSeverity; reasons: string[];
   open_defects?: OpenDefectCounts; // phase 7.25: shown, never a reason for red or amber
+  on_call?: OnCallItemT[]; // phase 7.40, T3: empty when nothing is open
+};
+// Phase 7.40, T3: what the person on call needs for one open breach, held load or dependency wait.
+export type OnCallItemT = {
+  event: string; event_name: string; since: string; breach_id: string | null; load_id: string | null;
+  level: number | null; side: SlaSide | null; impact: string | null;
+  teams: { name: string; on_call: string | null; group_email: string | null }[]; no_team: string | null;
+  next_step: string;
+  next_level: { level: number; side: SlaSide; at: string | null; teams: string[] } | null; no_next: string | null;
 };
 export type MonitoringAlert = { at: string; kind: "delivery_missing" | "load_held" | "impact"; feed_id: string | null;
                                 feed_code: string; severity: string | null; text: string };
@@ -277,7 +286,13 @@ export type DependencyVersionT = { id: string; feed_id: string; version: number;
   depends_on: DependencyFeedT[] };
 export type OpenWaitT = { id: string; feed_id: string; business_date: string; waiting_on: DependencyFeedT[]; at: string };
 export type DependenciesAnswer = { outcome: "dependencies_shown"; feed_id: string; current: DependencyVersionT | null;
-  versions: DependencyVersionT[]; dependents: DependencyFeedT[]; open_wait: OpenWaitT | null; choices: DependencyFeedT[] };
+  versions: DependencyVersionT[]; dependents: DependencyFeedT[]; open_wait: OpenWaitT | null; choices: DependencyFeedT[];
+  chain?: DependencyChainT | null };
+// Phase 7.40, T4: each predecessor and successor's state on this feed's business date now; Runs before is saved on its own.
+export type ChainStateT = "released" | "held" | "failed" | "running" | "waiting" | "not_yet_arrived";
+export type ChainLinkT = DependencyFeedT & { state: ChainStateT; load_id: string | null; received_at: string | null };
+export type DependencyChainT = { business_date: string; predecessors: ChainLinkT[]; successors: ChainLinkT[] };
+export type SuccessorsSavedT = { outcome: "successors_saved"; feed_id: string; versions: DependencyVersionT[] };
 // ---- phase 7.35: a drop-folder feed's file-name pattern (GET/POST /feeds/{id}/file-pattern)
 export type FilePatternVersionT = { id: string; feed_id: string; version: number; created_at: string; decided_by: string;
   pattern: string | null };
@@ -1168,3 +1183,28 @@ export type MappingSamplesAnswer =
   | { outcome: "column_not_found"; column: string };
 export const getMappingSamples = (feedId: string, column: string, devUser: string) =>
   apiGet<MappingSamplesAnswer>(`/api/amaze/feeds/${feedId}/mapping-samples?column=${encodeURIComponent(column)}&n=2`, devUser);
+
+// ---- phase 7.40, T1: a load's run timeline (read only), oldest first; each event has its time and its words
+export type RunEventT = { event: string; at: string; words: string; detail: Record<string, unknown> };
+export type RunTimelineT = {
+  outcome: "timeline_shown"; load_id: string; feed_id: string; feed_code: string; purpose: string; status: string;
+  events: RunEventT[]; not_recorded: string[]; note: string | null;
+};
+export const getRunTimeline = (loadId: string, devUser: string) =>
+  apiGet<RunTimelineT>(`/api/amaze/loads/${loadId}/timeline`, devUser);
+
+// ---- phase 7.40, T2: a feed's run benchmarks over its last 30 scheduled loads (read only)
+export type RunPointT = { load_id: string; received_at: string; minutes: number };
+export type RunFiguresT = {
+  measure: "arrival_delay" | "load_duration" | "end_to_end"; label: string; count: number; average: number | null;
+  p90: number | null; slowest: RunPointT | null; latest: RunPointT | null; note: string | null;
+};
+export type RunRowT = {
+  load_id: string; received_at: string; status: string; expected_at: string | null; started_at: string | null;
+  certified_at: string | null; arrival_delay_minutes: number | null; load_minutes: number | null;
+  end_to_end_minutes: number | null;
+};
+export type RunsShownT = {
+  outcome: "runs_shown"; feed_id: string; last: number; runs: RunRowT[]; measures: RunFiguresT[]; chart: RunPointT[];
+};
+export const getFeedRuns = (feedId: string, devUser: string) => apiGet<RunsShownT>(`/api/amaze/feeds/${feedId}/runs`, devUser);

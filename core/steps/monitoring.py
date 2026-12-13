@@ -41,6 +41,7 @@ from core.steps.deliveries import DeliveriesShown, OneTimeShown, deliveries_for_
 from core.steps.drift import drift_of_feed
 from core.steps.exception_manager import Lineage, managed_groups
 from core.steps.impact import consumers_of_feed
+from core.steps.on_call import OnCallItem, on_call_items
 from core.steps.result import StepResult
 from core.steps.sla import open_breaches
 from ports.config import Settings
@@ -133,6 +134,7 @@ class MonitoringRow(BaseModel):
     severity: Severity
     reasons: list[str]
     open_defects: OpenCounts = NO_DEFECTS  # phase 7.25: shown, never a reason for red or amber
+    on_call: list[OnCallItem] = []  # phase 7.40, T3: what the person on call needs; empty when nothing is open
 
 
 class Counts(BaseModel):
@@ -269,7 +271,8 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
             flagged_rows=cert.flagged_rows if cert else None),
         held_loads=len(open_loads), open_exception_groups=open_groups, open_drift_findings=open_drift, breaking_drift=breaking,
         pipeline=None if run is None else LastPipelineRun(outcome=run.outcome, at=run.created_at, run_by=run.run_by),
-        next_expected=next_expected, consumers=len(consumers), severity=severity, reasons=reasons, open_defects=defects)
+        next_expected=next_expected, consumers=len(consumers), severity=severity, reasons=reasons, open_defects=defects,
+        on_call=on_call_items(session, feed.id, as_of=as_of, breaches=sla, held=list(open_loads), wait=wait))
 
 
 def recent_alerts(session: Session, *, as_of: datetime) -> list[Alert]:

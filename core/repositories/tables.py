@@ -1222,6 +1222,7 @@ class SlaEventTypeRow(Base):
     __table_args__ = (
         UniqueConstraint("position"),
         CheckConstraint("sla_kind IN ('minutes', 'wait_period', 'at_outcome', 'none')", name="sla_kind"),
+        CheckConstraint("length(btrim(next_step)) BETWEEN 1 AND 300", name="next_step"),
     )
 
     code: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1231,6 +1232,7 @@ class SlaEventTypeRow(Base):
     fires_when: Mapped[str] = mapped_column(Text)
     sla_kind: Mapped[str] = mapped_column(Text)
     notifies: Mapped[bool] = mapped_column(Boolean)
+    next_step: Mapped[str] = mapped_column(Text)  # 0060 (phase 7.40): what the person on call does next
 
 
 class SlaConfigEventRow(Base):
@@ -2168,3 +2170,29 @@ class OnboardingJobRow(Base):
     created_at: Mapped[datetime] = _created_at(clock=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunEventRow(Base):
+    """Phase 7.40 (0060): a time of a run that nothing else records: `arrival_checked` (step 12's outcome; once per load) and
+    `dependent_told` (a feed that depends on the load's feed was told; once per load and dependent feed). Append-only; the
+    guard checks the load belongs to the feed; deleted with the feed by amaze_delete_feed()."""
+
+    __tablename__ = "run_events"
+    __table_args__ = (
+        CheckConstraint("event IN ('arrival_checked', 'dependent_told')", name="event"),
+        CheckConstraint("jsonb_typeof(detail) = 'object'", name="detail"),
+        CheckConstraint("event <> 'dependent_told' OR (detail ? 'feed_id' AND detail ? 'how')", name="dependent_told"),
+        Index("ix_run_events_load_id", "load_id"),
+        Index("ix_run_events_feed_id", "feed_id"),
+        Index("uq_run_events_one_arrival_check", "load_id", unique=True, postgresql_where=text("event = 'arrival_checked'")),
+        Index("uq_run_events_one_told_per_dependent", "load_id", text("(detail ->> 'feed_id')"), unique=True,
+              postgresql_where=text("event = 'dependent_told'")),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    feed_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("feeds.id"))
+    load_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("loads.id"))
+    event: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))

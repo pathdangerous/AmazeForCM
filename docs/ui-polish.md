@@ -189,4 +189,11 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, onboarding, Rules, Describe it (phase 7.38) | A spec left pending (the tab closed without Cancel) stays pending with no way to see it | List the person's pending specs on the Rules step, with Abandon | open |
 | backend-ui, onboarding, Rules (phase 7.38) | A rule added by Describe it looks like any manual rule in the list; its words are not shown | Show "Built from: <the words>" on the item card | open |
 | backend-ui, Schedule & SLA (phase 7.39) | A narrow window needs horizontal scrolling to reach Impact | Keep Event visible while scrolling the ladder | open |
-| backend-ui, Govern, Teams (phase 7.39) | A long list makes a member hard to find | Add a filter above the member checkboxes | open |
+| backend-ui, Govern, Teams (phase 7.39) | A long list makes a member hard to find | Add a filter above the member checkboxes | resolved in 7.40 (searchable Members picker) |
+| backend-ui, feed page, Loads, Timeline (phase 7.40) | The timeline opens under the row and pushes the next loads down; a long one is hard to compare with another load | Open it in a side drawer, or two side by side | open |
+| backend-ui, feed page, Runs (phase 7.40) | The chart shows load duration only; arrival delay and end to end are in the table alone | A measure switch above the chart | open |
+| backend-ui, feed page, Runs (phase 7.40) | The chart has no time axis labels; the date of a point is only on hover | Label the first and last point's dates under the axis | open |
+| backend-ui, Monitoring, on-call panel (phase 7.40) | A row with several open items grows tall and the grid's rows no longer line up | Show the first item and "+ n more", expanding on click | open |
+| backend-ui, Monitoring, on-call panel (phase 7.40) | The on-call number is plain text | A `tel:` link, and copy on click | open |
+| backend-ui, feed page, Dependencies (phase 7.40) | Runs after and Runs before have separate Save buttons; a person changing both must save twice | Say so beside the buttons, or save both in one request | open |
+| backend-ui, feed page, Dependencies, chain (phase 7.40) | The chain shows one step either way, not the whole stream | Expand a link to its own predecessors and successors | open |

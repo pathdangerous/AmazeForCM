@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from core.domain.load import (
     STAGES, ArrivalOutcome, Load, LoadDraft, LoadStage, LoadStageDraft, LoadStatus, Stage)
 from core.repositories.errors import FeedNotFound, FeedNotRegistered, LoadInProgress, LoadNotFound
+from core.repositories.run_events import RunEventRepository
 from core.repositories.tables import FeedRow, LoadStageRow, StandardRecordRow
 from core.repositories.tables import LoadRow as Row
 
@@ -98,11 +99,15 @@ class LoadRepository:
         ends the load as quarantined and a breaking one as held, in the same write with a finish time and no
         stage (G13); the other two outcomes leave it received for the engine."""
         row = self._row(load_id)
+        checked = datetime.now(UTC)
         row.content_sha256, row.arrival_outcome = content_sha256, outcome
         row.arrival_detail, row.arrival_profile_id = detail, profile_id
         if outcome in _ENDS_ON_ARRIVAL:
-            row.status, row.finished_at = _ENDS_ON_ARRIVAL[outcome], datetime.now(UTC)
+            row.status, row.finished_at = _ENDS_ON_ARRIVAL[outcome], checked
         self._session.flush()
+        # phase 7.40: the time of the check (nothing else records it); the same instant as an ending load's finish time
+        RunEventRepository(self._session).add(feed_id=row.feed_id, load_id=row.id, event="arrival_checked", at=checked,
+                                              detail={"outcome": outcome})
         return Load.model_validate(row)
 
     def abandon(self, load_id: UUID, failure: str) -> Load:

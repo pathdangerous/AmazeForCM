@@ -656,6 +656,21 @@ multi-select. T6 every SLA notice and the Monitoring row read event, level, impa
 - **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite and (where Playwright can run) the operator
   and demo stories pass. One commit on `phase-7.39`, pushed; not merged.
 
+## Phase 7.40 — Run timeline, benchmarks, on-call view, dependencies both ways
+
+Plan: `docs/plans/phase-7.40.md`. Branch `phase-7.40` from `main` `64ec253`. Owner's request (Bhupen, 8 December): every run
+is audited with its times, so the batch can be measured and squeezed; the person on call sees at once what happened, what it
+affects, whom to call and what to do next; dependencies are set both ways, like an enterprise scheduler. No model call.
+Migration 0060. T1 the run timeline of a load (`GET /api/amaze/loads/{id}/timeline`, from what is recorded; `run_events`
+for the two times not recorded before: the arrival check and each dependent feed told). T2 durations and benchmarks over
+the last 30 scheduled loads (Runs section, one-series chart; computed, no table). T3 the on-call panel on Monitoring
+(`sla_event_types.next_step`). T4 Runs after / Runs before, with today's chain. T5 Teams members as a searchable
+MultiSelect (the CLAUDE.md exception widened to the Teams page).
+
+- Out of scope: external job nodes (7.41); real email or SMS; new events; the demo script.
+- **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite and (where Playwright can run) the operator
+  and demo stories pass. One commit on `phase-7.40`, pushed; not merged.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

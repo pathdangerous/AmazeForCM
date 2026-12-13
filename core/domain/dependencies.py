@@ -17,6 +17,14 @@ class DependenciesInput(BaseModel):
     depends_on: list[UUID] = Field(default_factory=list, max_length=20)
 
 
+class SuccessorsInput(BaseModel):
+    """Phase 7.40, T4: Runs before, the whole list (empty removes this feed from every successor)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    runs_before: list[UUID] = Field(default_factory=list, max_length=20)
+
+
 class DependencyFeed(BaseModel):
     model_config = ConfigDict(frozen=True)
 

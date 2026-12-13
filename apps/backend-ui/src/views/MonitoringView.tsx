@@ -8,6 +8,7 @@ import {
 } from "../api";
 import { formatWhen } from "../theme";
 import { openDefectWords } from "./defectBits";
+import OnCallPanel from "./OnCallPanel";
 
 // Phase 7.24: one row per registered feed for one UTC day (plan docs/plans/phase-7.24.md). Read only. Every status is a fill
 // AND a word (the tokens are pairs in theme.ts, CONTRAST_PAIRS); each cell is a link to the feed page section it comes from.
@@ -130,6 +131,7 @@ export default function MonitoringView({ devUser, people, refreshMs = 60_000, ro
       <>
         <span data-testid="severity" style={fill(`sev-${r.severity}`)}><span aria-hidden="true">{MARK[r.severity]} </span>{LABEL[r.severity]}</span>
         {r.reasons.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{r.reasons.join("; ")}</div>}
+        <OnCallPanel items={r.on_call ?? []} />
       </>) },
     { key: "feed", label: "Feed", value: (r) => r.feed_code, render: (r) => (
       <><a href={`#/feed/${r.feed_id}`}><strong>{r.feed_code}</strong></a><div className="muted" style={{ fontSize: 12 }}>{r.feed_name}</div></>) },

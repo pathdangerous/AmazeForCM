@@ -1,10 +1,11 @@
 import { Button, Group, Table, Text } from "@mantine/core";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { StatusChip } from "../../../ui-shared/phase711";
 import { apiPost, describeError, uploadFeedFile, words, type FeedPage, type LoadOnPage, type WaitingOnDependencyT } from "../api";
 import { formatWhen } from "../theme";
 import FeedSection, { useReportAttention } from "./FeedSection";
 import RaiseDefect from "./RaiseDefect";
+import RunTimeline from "./RunTimeline";
 
 // Step 13 on a registered feed (phase 6 plan, section 10): the latest loads with their four stages and counts, and
 // Load now for operations (the job's own fetch and load of this one feed; it needs a go-live).
@@ -63,6 +64,7 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
   onAttention?: (needed: boolean) => void; // phase 7.28b: a stored file waits and this user can press Load now
 }) {
   const [busy, setBusy] = useState(false);
+  const [opened, setOpened] = useState<string | null>(null);  // phase 7.40: the load whose run timeline is open
   const canLoad = roles.includes("operations") && page.go_live.latest !== null;
   useReportAttention(onAttention, canLoad && page.stored_file_waiting === true);
 
@@ -96,9 +98,14 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
               </Table.Thead>
               <Table.Tbody>
                 {page.loads.map((l) => (
-                  <Table.Tr key={l.id} data-testid="load-row" data-purpose={l.purpose}>
+                  <Fragment key={l.id}>
+                  <Table.Tr data-testid="load-row" data-purpose={l.purpose}>
                     <Table.Td>{formatWhen(l.received_at)}
-                      {l.as_of_date && <div className="muted" data-testid="as-of-date">As of {l.as_of_date}</div>}</Table.Td>
+                      {l.as_of_date && <div className="muted" data-testid="as-of-date">As of {l.as_of_date}</div>}
+                      <div><Button size="compact-xs" variant="subtle" data-testid="open-timeline"
+                                   aria-expanded={opened === l.id}
+                                   onClick={() => setOpened(opened === l.id ? null : l.id)}>
+                        {opened === l.id ? "Hide timeline" : "Timeline"}</Button></div></Table.Td>
                     <Table.Td>{PURPOSE[l.purpose] ?? words(l.purpose)}
                       {l.rerun_of_load_id && (
                         <div className="muted" data-testid="rerun-of">
@@ -119,6 +126,11 @@ export default function LoadsSection({ page, devUser, roles, onChange, onMessage
                     <Table.Td><Certification load={l} /></Table.Td>
                     <Table.Td data-testid="stages">{stageText(l)}</Table.Td>
                   </Table.Tr>
+                  {opened === l.id && (
+                    <Table.Tr data-testid="load-timeline-row">
+                      <Table.Td colSpan={6}><RunTimeline loadId={l.id} devUser={devUser} /></Table.Td>
+                    </Table.Tr>)}
+                  </Fragment>
                 ))}
               </Table.Tbody>
             </Table>
