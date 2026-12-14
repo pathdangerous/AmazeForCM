@@ -1,0 +1,2 @@
+- [Phase workflow on Replit](phase-workflow.md) — file-tools-only edits, staged-by-name commits, changed tests only, vendored Python, no reviewer file.
+- [Mantine 9 Select in vitest](mantine-select-tests.md) — role combobox, focus() before change, stub scrollIntoView.

@@ -36,7 +36,7 @@ SOURCE_HTTP_ALLOWED_HOSTS = "127.0.0.1,localhost"
 STORAGE_PROVIDER = "local"
 TRUST_RELEASE_THRESHOLD = "90"
 UPLOAD_MAX_MB = "50"
-DEV_LLM_PROVIDER = "azure_openai"
+DEV_LLM_PROVIDER = "mock"
 
 [workflows]
 runButton = "Project"
@@ -66,8 +66,34 @@ outputType = "webview"
 localPort = 5000
 externalPort = 80
 
+[[ports]]
+localPort = 5173
+externalPort = 5173
+exposeLocalhost = true
+
+[[ports]]
+localPort = 5174
+externalPort = 3000
+exposeLocalhost = true
+
 [nix]
 channel = "stable-25_05"
-packages = ["glib", "nspr", "nss", "atk", "at-spi2-atk", "dbus", "xorg.libX11", "xorg.libXcomposite", "xorg.libXdamage", "xorg.libXext", "xorg.libXfixes", "xorg.libXrandr", "xorg.libxcb", "libxkbcommon", "alsa-lib", "at-spi2-core", "libgbm"]
-
-
+packages = [
+  "glib",
+  "nspr",
+  "nss",
+  "atk",
+  "at-spi2-atk",
+  "dbus",
+  "xorg.libX11",
+  "xorg.libXcomposite",
+  "xorg.libXdamage",
+  "xorg.libXext",
+  "xorg.libXfixes",
+  "xorg.libXrandr",
+  "xorg.libxcb",
+  "libxkbcommon",
+  "alsa-lib",
+  "at-spi2-core",
+  "libgbm",
+]
