@@ -179,6 +179,8 @@ def test_0006_check_constraints_have_the_convention_names(migrated_engine):
 # Every such check is listed here with why NULL is handled; a new one fails this test until it is
 # reviewed and added (audit at phase 3 checkpoint 2).
 REVIEWED_NULLABLE_CHECKS = {
+    "external_job_runs.ck_external_job_runs_detail": "NULL allowed (no detail); a blank detail is refused",  # 0061
+    "external_jobs.ck_external_jobs_description": "NULL allowed (no description); a blank description is refused",  # 0061
     "consumer_requests.ck_consumer_requests_requirement_matches_outcome":
         "IS NOT NULL on requirement_id; outcome is NOT NULL: never NULL",
     "feeds.ck_feeds_connector":
@@ -2100,6 +2102,10 @@ def test_0056_adds_match_conflicts_and_downgrade_refuses_while_a_mark_exists(scr
 
         # 7.40: the arrival writes no run event, as at 0056 (run_events comes with 0060)
         monkeypatch.setattr(RunEventRepository, "add", lambda self, **kw: None)
+        from core.repositories.dependencies import DependencyRepository
+
+        # 7.41: the feed has no dependency; the read of feed_dependencies.depends_on_jobs (0061) is left out at 0056
+        monkeypatch.setattr(DependencyRepository, "current", lambda self, feed_id: None)
         load = certified_load(session, feed, "released", values=[{"figi": "BBGXYZ123456"}])
         monkeypatch.undo()
         # 7.37c: written with SQL, as 0056 holds it (today's master_load() also reads 0057's tables, absent at 0056)
