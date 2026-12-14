@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.conftest import alembic_config
 
-HEAD = "0060"  # old: "0059" (phase 7.39), "0058" (phase 7.38), "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
+HEAD = "0061"  # old: "0060" (phase 7.40), "0059" (phase 7.39), "0058" (phase 7.38), "0057" (phase 7.37c), "0056" (phase 7.37b), "0055" (phase 7.37a), "0054" (phase 7.36d), "0053" (phase 7.31b), "0052" (phase 7.35: file patterns),"0051" (phase 7.34: api keys), "0050" (phase 7.32b: rule references), "0049" (phase 7.32a: feed dependencies), "0048" (phase 7.33b: rule_errors), "0047" (phase 7.31: SLAs), "0046" (phase 7.30: column_held), "0045" (phase 7.27: get this data), "0044" (phase 7.26: exception manager reports), "0043" (phase 7.26 T1: exception_manager roles), "0042" (phase 7.25 T1: defects), "0041" (phase 7.23 T4: impact_records), "0040" (phase 7.22 T3: column requests),"0039" (phase 7.21 T1: feed_schedules), "0038" (phase 7.21 T1: feed_schedules), "0037" (phase 7.19 T1: glossary_import), "0036" (phase 7.17 T2: pipeline_runs), "0035" (phase 7.16 T1: amaze_erase_profiles), "0034" (phase 7.14 T2: exception fixes), "0033" (phase 7.14 T1: amaze_value_pattern), "0032" (phase 7.13: the chain of drafts), "0031" (phase 7.12, T4: rule-made proposals), "0030" (T3: code versions), "0029" (T1: profile actions), "0028" (phase 7.12, T7), "0027" (phase 7.12, T7: manual items), "0026" (phase 7.9: pause and delete of a feed)
 TABLES = {
     "proposal_log", "notifications", "proposals", "approvals", "glossary_elements", "requirements", "feeds",
     "mappings", "rules", "loads", "products",
@@ -2256,3 +2256,130 @@ def test_0060_adds_run_events_and_next_step_and_downgrade_refuses_while_a_run_ev
                            {"f": feed, "l": load})
     with pytest.raises(DBAPIError, match="migration 0060"):
         command.downgrade(config, "0059")
+
+
+def _0061_team(connection) -> uuid.UUID:
+    team = uuid.uuid4()
+    connection.execute(text("INSERT INTO teams (team_id, version, name, side, users, decided_by) "
+                            "VALUES (:t, 1, 'Upstream ops', 'receiver', ARRAY['dev-operator'], 'p')"), {"t": team})
+    return team
+
+
+def _0061_job(connection, team: uuid.UUID, *, code: str = "UPSTREAM_EOD", job: uuid.UUID | None = None,
+              version: int = 1) -> uuid.UUID:
+    job = job or uuid.uuid4()
+    connection.execute(text("INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                            "VALUES (:j, :c, :v, 'Upstream end of day', :t, 'p')"),
+                       {"j": job, "c": code, "v": version, "t": team})
+    return job
+
+
+def test_0061_adds_external_jobs_and_downgrade_refuses_while_a_job_exists(scratch_schema):
+    """Phase 7.41: up (the two tables, the two columns, the new guard and CHECK), down (empty: 0049's guard and CHECK come
+    back), up again; then a downgrade with an external job stops, naming 0061."""
+    engine, url = scratch_schema
+    config = alembic_config(url)
+    command.upgrade(config, "0061")
+    tables = set(inspect(engine).get_table_names())
+    assert {"external_jobs", "external_job_runs"} <= tables
+    assert "depends_on_jobs" in {c["name"] for c in inspect(engine).get_columns("feed_dependencies")}
+    assert "waiting_on_jobs" in {c["name"] for c in inspect(engine).get_columns("dependency_waits")}
+    assert "external_jobs" in _function_text(engine, "amaze_guard_feed_dependencies")
+    assert "ix_external_job_runs_job_id_business_date" in {i["name"] for i in inspect(engine).get_indexes("external_job_runs")}
+    delete_before = _function_text(engine, "amaze_delete_feed")
+    command.downgrade(config, "0060")
+    tables = set(inspect(engine).get_table_names())
+    assert not {"external_jobs", "external_job_runs"} & tables
+    assert "depends_on_jobs" not in {c["name"] for c in inspect(engine).get_columns("feed_dependencies")}
+    assert "waiting_on_jobs" not in {c["name"] for c in inspect(engine).get_columns("dependency_waits")}
+    assert "external_jobs" not in _function_text(engine, "amaze_guard_feed_dependencies")
+    assert "cycle" in _function_text(engine, "amaze_guard_feed_dependencies")  # 0049's function is back
+    assert _function_text(engine, "amaze_delete_feed") == delete_before  # 0061 does not change it
+    command.upgrade(config, "0061")
+    with engine.begin() as connection:
+        _0061_job(connection, _0061_team(connection))
+    with pytest.raises(DBAPIError, match="migration 0061"):
+        command.downgrade(config, "0060")
+
+
+_0061_REFUSALS = {
+    "job version not next": ("version", "not the next version"),
+    "job code changed": ("code", "keeps its code"),
+    "job code taken": ("taken", "already the code of"),
+    "job owner team unknown": ("team", "owner team"),
+    "job code lower case": ("lower", "ck_external_jobs_code"),
+    "job code with a space": ("space", "ck_external_jobs_code"),
+    "job updated": ("update", "append-only"),
+    "run of an unknown job": ("run_job", "not an external job"),
+    "run after finished": ("after_finished", "finished"),
+    "run outcome unknown": ("outcome", "ck_external_job_runs_outcome"),
+    "run updated": ("run_update", "append-only"),
+    "dependency on an unknown job": ("dep_job", "not an external job"),
+    "dependency names a job twice": ("dep_twice", "named twice"),
+    "wait on nothing": ("wait_empty", "ck_dependency_waits_waiting_on"),
+}
+
+
+@pytest.mark.parametrize("case", list(_0061_REFUSALS))
+def test_0061_every_guard_refuses_its_bad_case(scratch_schema, case):
+    engine, url = scratch_schema
+    command.upgrade(alembic_config(url), "0061")
+    what, words = _0061_REFUSALS[case]
+    with engine.begin() as connection:
+        team = _0061_team(connection)
+        job = _0061_job(connection, team)
+        feed = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_0061', 'x') RETURNING id")).scalar_one()
+        connection.execute(text("INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                                "VALUES (:j, '2026-12-14', 'finished', now())"), {"j": job})
+    sql = {
+        "version": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                   "VALUES (:j, 'UPSTREAM_EOD', 3, 'x', :t, 'p')",
+        "code": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                "VALUES (:j, 'OTHER_CODE', 2, 'x', :t, 'p')",
+        "taken": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                 "VALUES (gen_random_uuid(), 'UPSTREAM_EOD', 1, 'x', :t, 'p')",
+        "team": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                "VALUES (gen_random_uuid(), 'NEW_JOB', 1, 'x', gen_random_uuid(), 'p')",
+        "lower": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                 "VALUES (gen_random_uuid(), 'upstream', 1, 'x', :t, 'p')",
+        "space": "INSERT INTO external_jobs (job_id, code, version, name, owner_team_id, decided_by) "
+                 "VALUES (gen_random_uuid(), 'UP STREAM', 1, 'x', :t, 'p')",
+        "update": "UPDATE external_jobs SET name = 'y' WHERE job_id = :j",
+        "run_job": "INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                   "VALUES (gen_random_uuid(), '2026-12-14', 'finished', now())",
+        "after_finished": "INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                          "VALUES (:j, '2026-12-14', 'failed', now())",
+        "outcome": "INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                   "VALUES (:j, '2026-12-15', 'started', now())",
+        "run_update": "UPDATE external_job_runs SET detail = 'x' WHERE job_id = :j",
+        "dep_job": "INSERT INTO feed_dependencies (feed_id, version, depends_on, depends_on_jobs, decided_by) "
+                   "VALUES (:f, 1, '{}', ARRAY[gen_random_uuid()], 'p')",
+        "dep_twice": "INSERT INTO feed_dependencies (feed_id, version, depends_on, depends_on_jobs, decided_by) "
+                     "VALUES (:f, 1, '{}', ARRAY[CAST(:j AS uuid), CAST(:j AS uuid)], 'p')",
+        "wait_empty": "INSERT INTO dependency_waits (feed_id, business_date, waiting_on, waiting_on_jobs, at) "
+                      "VALUES (:f, '2026-12-14', '{}', '{}', now())",
+    }[what]
+    with pytest.raises(DBAPIError, match=words), engine.begin() as connection:
+        connection.execute(text(sql), {"j": job, "t": team, "f": feed})
+
+
+def test_0061_the_good_cases_pass(scratch_schema):
+    """The same guards let the right rows in: version 2 with the same code, failed then finished, a dependency and a wait
+    on a job only."""
+    engine, url = scratch_schema
+    command.upgrade(alembic_config(url), "0061")
+    with engine.begin() as connection:
+        team = _0061_team(connection)
+        job = _0061_job(connection, team)
+        _0061_job(connection, team, job=job, version=2)
+        feed = connection.execute(text("INSERT INTO feeds (code, name) VALUES ('syn_0061', 'x') RETURNING id")).scalar_one()
+        for outcome in ("failed", "failed", "finished"):
+            connection.execute(text("INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                                    "VALUES (:j, '2026-12-14', :o, now())"), {"j": job, "o": outcome})
+        connection.execute(text("INSERT INTO external_job_runs (job_id, business_date, outcome, reported_at) "
+                                "VALUES (:j, '2026-12-15', 'finished', now())"), {"j": job})
+        connection.execute(text("INSERT INTO feed_dependencies (feed_id, version, depends_on, depends_on_jobs, decided_by) "
+                                "VALUES (:f, 1, '{}', ARRAY[CAST(:j AS uuid)], 'p')"), {"f": feed, "j": job})
+        connection.execute(text("INSERT INTO dependency_waits (feed_id, business_date, waiting_on, waiting_on_jobs, at) "
+                                "VALUES (:f, '2026-12-14', '{}', ARRAY[CAST(:j AS uuid)], now())"), {"f": feed, "j": job})
+        assert connection.execute(text("SELECT count(*) FROM external_job_runs")).scalar_one() == 4

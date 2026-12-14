@@ -671,6 +671,22 @@ MultiSelect (the CLAUDE.md exception widened to the Teams page).
 - **Done when:** `pytest -q -n 6`, `pytest -q -m serial`, the backend UI suite and (where Playwright can run) the operator
   and demo stories pass. One commit on `phase-7.40`, pushed; not merged.
 
+## Phase 7.41 — External job nodes
+
+Plan: `docs/plans/phase-7.41.md`. Branch `phase-7.41` from `d521c3b`. A feed can depend on a job that Amaze does not run
+(an upstream system's batch). The job reports through `POST /api/external/jobs/{code}/runs` with the service key
+`X-Amaze-Service-Key`; until it has reported `finished` for the feed's business date the feed waits exactly as for a
+dependency feed (7.32a's gate, the open wait, `upstream_delayed`). No model call, no approval. Migration 0061. T1
+`external_jobs` (versioned like teams), `external_job_runs` (append-only), `depends_on_jobs`, `waiting_on_jobs`. T2
+readiness in `core/steps/dependencies.py`. T3 the endpoint (`apps/api/service_auth.py`, typed outcomes, the waits retried
+after a finished report). T4 the External jobs page (Operate) and job dependencies in the Dependencies panel. T5
+`scripts/report_external_job.py`.
+
+- Out of scope: polling outside systems; a person marking a job done; the ADF endpoints (7.36b); expected times or SLAs per
+  job; deleting a job; run-timeline events for jobs; the demo script.
+- **Done when:** the pytest files added or changed and the touched UI test files pass on Replit (the laptop runs the full
+  suite and Playwright). One commit on `phase-7.41`, pushed; not merged.
+
 ## Phase 8 — Azure move (on the office laptop)
 
 - Implement `AzureOpenAIProvider`; run the evaluation script against the gold mappings and compare with the mock.

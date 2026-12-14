@@ -785,3 +785,25 @@ def kick_onboarding_jobs(scheduler: Scheduler, jobs: OnboardingJobs, *, delay_se
             kick_onboarding_jobs(scheduler, jobs, delay_seconds=wait + LEASE_GRACE_SECONDS)
 
     scheduler.run_soon(ONBOARDING_JOBS_JOB_ID, work, delay_seconds=delay_seconds)
+
+
+# ---------------------------------------------------------------- phase 7.41: an external job reported finished
+
+EXTERNAL_JOB_WAITS_JOB_ID = "external-job-waits"
+
+
+def kick_job_waits(scheduler: Scheduler, daily: DailyFetch, feeds: Sequence[UUID], *, code: str) -> None:
+    """Phase 7.41, T3 (plan, assumption 7): after the commit of a finished report, the open waits of the feeds that depend on
+    the job are re-tried at once, each as the SLA check re-tries it (7.32a): a ready wait is closed and the feed's
+    fetch-and-load runs. Each kick on a thread of its own; the caller logs a failed kick and answers as before."""
+    if not feeds:
+        return
+    from core.steps.dependencies import retry_waits
+
+    wanted = list(feeds)
+
+    def work() -> None:
+        retry_waits(daily.session_factory, now=daily._now(), load=daily.fetch_and_load, only=wanted,
+                    by=f"external job {code} reported finished")
+
+    scheduler.run_soon(EXTERNAL_JOB_WAITS_JOB_ID, work)

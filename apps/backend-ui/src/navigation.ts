@@ -4,7 +4,7 @@
 
 export type NavName = "overview" | "monitoring" | "exceptions" | "onboardings" | "feeds" | "glossary" | "defects" | "status"
   | "notifications" | "reports" | "audit" | "settings" | "contacts" | "teams" | "masters" | "conflicts"
-  | "gold-rules";
+  | "gold-rules" | "external-jobs";
 export type NavGroup = { label: string; items: NavName[] };
 
 // The full menu: every page, in its groups (a user without a persona sees this one).
@@ -12,7 +12,8 @@ export const FULL_MENU: NavGroup[] = [
   { label: "Overview", items: ["overview", "monitoring"] },
   { label: "Onboard", items: ["onboardings", "feeds"] },
   { label: "Govern", items: ["glossary", "defects", "contacts", "teams"] }, // contacts: phase 7.31b; teams: 7.39
-  { label: "Operate", items: ["status", "exceptions", "notifications", "settings"] },
+  // external-jobs: phase 7.41 (Olive's and Eden's menus do not list it, so it is under More for them)
+  { label: "Operate", items: ["status", "exceptions", "external-jobs", "notifications", "settings"] },
   // phase 7.37a: the security master; 7.37b: its match conflicts; 7.37c: the gold copy rules
   { label: "Masters", items: ["masters", "conflicts", "gold-rules"] },
   { label: "Insights", items: ["reports", "audit"] },

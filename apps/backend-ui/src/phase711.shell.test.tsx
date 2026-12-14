@@ -42,7 +42,7 @@ test("grouped links target only implemented views; unsupported mockup destinatio
   shell();
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const links = within(nav).getAllByRole("link");
-  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/teams", "#/masters", "#/conflicts", "#/gold-rules"]); // contacts: 7.31b; teams: 7.39; masters: 7.37a; conflicts: 7.37b; gold-rules: 7.37c
+  const allowed = new Set(["#/overview", "#/onboardings", "#/feeds", "#/glossary", "#/status", "#/notifications", "#/onboard", "#/reports", "#/audit", "#/settings", "#/monitoring", "#/exceptions", "#/defects", "#/contacts", "#/teams", "#/masters", "#/conflicts", "#/gold-rules", "#/external-jobs"]); // contacts: 7.31b; teams: 7.39; masters: 7.37a; conflicts: 7.37b; gold-rules: 7.37c; external-jobs: 7.41
   for (const link of links) expect(allowed.has(link.getAttribute("href") ?? ""), link.textContent ?? "").toBe(true);
   expect(within(nav).getByRole("link", { name: "Security master" }).getAttribute("href")).toBe("#/masters"); // 7.37a: built
   expect(within(nav).getByRole("link", { name: "Gold copy rules" }).getAttribute("href")).toBe("#/gold-rules"); // 7.37c

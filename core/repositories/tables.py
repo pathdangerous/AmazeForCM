@@ -1401,14 +1401,16 @@ class FeedDependencyRow(Base):
     version: Mapped[int] = mapped_column(Integer)
     depends_on: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
     decided_by: Mapped[str] = mapped_column(Text)
+    # phase 7.41 (0061): the external jobs it waits for too; the guard checks each exists and none is named twice
+    depends_on_jobs: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
 
 
 class DependencyWaitRow(Base):
     """Phase 7.32a: a fetch-and-load that did not start because a dependency had not released data for the business date. One
-    open wait per feed (the guard). Append-only (migration 0049)."""
+    open wait per feed (the guard). Append-only (migration 0049). Phase 7.41: or an external job had not reported finished."""
 
     __tablename__ = "dependency_waits"
-    __table_args__ = (CheckConstraint("cardinality(waiting_on) >= 1", name="waiting_on"),)
+    __table_args__ = (CheckConstraint("cardinality(waiting_on) + cardinality(waiting_on_jobs) >= 1", name="waiting_on"),)
 
     id: Mapped[uuid.UUID] = _id()
     created_at: Mapped[datetime] = _created_at(clock=True)
@@ -1416,6 +1418,54 @@ class DependencyWaitRow(Base):
     business_date: Mapped[date] = mapped_column(Date)
     waiting_on: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    waiting_on_jobs: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid), default=list, server_default=text("'{}'::uuid[]"))
+
+
+class ExternalJobRow(Base):
+    """Phase 7.41 (0061): one version of an external job, a job Amaze does not run (job_id is stable; the code is fixed for
+    the job). Append-only; the guard needs the next version, the same code as version 1, a code no other job has and an owner
+    team that exists."""
+
+    __tablename__ = "external_jobs"
+    __table_args__ = (
+        UniqueConstraint("job_id", "version"),
+        Index("ix_external_jobs_code", "code"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("code ~ '^[A-Z0-9][A-Z0-9_.-]{0,63}$'", name="code"),
+        CheckConstraint("length(btrim(name)) BETWEEN 1 AND 200", name="name"),
+        CheckConstraint("description IS NULL OR length(btrim(description)) BETWEEN 1 AND 1000", name="description"),
+        CheckConstraint("length(btrim(decided_by)) > 0", name="decided_by"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    code: Mapped[str] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text)
+    owner_team_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    description: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(Text)
+
+
+class ExternalJobRunRow(Base):
+    """Phase 7.41 (0061): a job's report of one run for a business date, finished or failed. Append-only; the guard needs the
+    job to exist and refuses anything after a finished report for the same job and date."""
+
+    __tablename__ = "external_job_runs"
+    __table_args__ = (
+        Index("ix_external_job_runs_job_id_business_date", "job_id", "business_date"),
+        CheckConstraint("outcome IN ('finished', 'failed')", name="outcome"),
+        CheckConstraint("detail IS NULL OR length(btrim(detail)) BETWEEN 1 AND 2000", name="detail"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    created_at: Mapped[datetime] = _created_at(clock=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    business_date: Mapped[date] = mapped_column(Date)
+    outcome: Mapped[str] = mapped_column(Text)
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    detail: Mapped[str | None] = mapped_column(Text)
 
 
 class DependencyWaitClosureRow(Base):

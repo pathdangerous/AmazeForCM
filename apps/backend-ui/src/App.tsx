@@ -4,6 +4,7 @@ import { apiGet, describeError, type Person, type User } from "./api";
 import AuditView from "./views/AuditView";
 import ContactsView from "./views/ContactsView";
 import TeamsView from "./views/TeamsView";
+import ExternalJobsView from "./views/ExternalJobsView";
 import ConflictsView from "./views/ConflictsView";
 import GoldRulesView from "./views/GoldRulesView";
 import MastersView from "./views/MastersView";
@@ -42,6 +43,7 @@ const VIEWS = {
   conflicts: "Match conflicts",
   "gold-rules": "Gold copy rules", // phase 7.37c
   status: "Status",
+  "external-jobs": "External jobs", // phase 7.41
   notifications: "Notifications",
   reports: "Reports",
   audit: "Audit",
@@ -71,6 +73,7 @@ const NAV_OF: Record<View, keyof typeof VIEWS> = {
   onboardings: "onboardings", onboard: "onboardings", onboarding: "onboardings", feeds: "feeds",
   glossary: "glossary", defects: "defects", status: "status", notifications: "notifications", reports: "reports", audit: "audit",
   settings: "settings", contacts: "contacts", teams: "teams", masters: "masters", conflicts: "conflicts", "gold-rules": "gold-rules",
+  "external-jobs": "external-jobs", // phase 7.41
 };
 
 function securityFromHash(): string | null {
@@ -281,6 +284,7 @@ function App() {
         {view === "defects" && <DefectsView devUser={me ? selected : ""} people={people} defectId={defectId} roles={me?.roles ?? []} />}
         {view === "contacts" && <ContactsView devUser={me ? selected : ""} me={me} people={people} />}
         {view === "teams" && <TeamsView devUser={me ? selected : ""} me={me} people={people} />}
+        {view === "external-jobs" && <ExternalJobsView devUser={me ? selected : ""} me={me} />}
         {view === "masters" && <MastersView devUser={me ? selected : ""} internalId={securityId} />}
         {view === "conflicts" && <ConflictsView devUser={me ? selected : ""} me={me} people={people} />}
         {view === "gold-rules" && <GoldRulesView devUser={me ? selected : ""} me={me} />}

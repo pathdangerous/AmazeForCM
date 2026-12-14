@@ -8,6 +8,9 @@ POST /api/amaze/feeds/{feed_id}/load-successors     phase 7.40, T4: the backend 
                                                     version of each feed added or removed); the same 422 refusals, nothing
                                                     written. The GET above now carries the chain for the business date now.
 
+Phase 7.41: the POST takes depends_on_jobs (external jobs; absent keeps the current ones; 422 job_not_found), and the GET
+carries `jobs` and `job_choices` (each job's owner team and its report for the feed's business date now).
+
 Not /dependencies: phase 7.23 already answers GET /feeds/{feed_id}/dependencies (what depends on the feed, for the impact).
 """
 
@@ -39,7 +42,8 @@ def get_dependencies(feed_id: UUID, session: DbSession):
 @router.post("/feeds/{feed_id}/load-dependencies", response_model=DependenciesSaved)
 def save_dependencies(feed_id: UUID, body: DependenciesInput, session: DbSession,
                       user: Annotated[User, Depends(backend_team_user)]):
-    return in_transaction(session, lambda: set_dependencies(session, feed_id=feed_id, depends_on=body.depends_on, user=user))
+    return in_transaction(session, lambda: set_dependencies(session, feed_id=feed_id, depends_on=body.depends_on, user=user,
+                                                            depends_on_jobs=body.depends_on_jobs))  # 7.41: None keeps them
 
 
 @router.post("/feeds/{feed_id}/load-successors", response_model=SuccessorsSaved)

@@ -122,3 +122,51 @@ test("no predecessor and no successor: no chain", async () => {
   await screen.findByTestId("deps-current");
   expect(screen.queryByTestId("deps-chain")).toBeNull();
 });
+
+// Phase 7.41, T4 (plan, assumption 14): a feed may depend on external jobs. Runs after groups Feeds and External jobs (option
+// values "job:<id>"); each job shows its owner team and today's report: finished at, failed at, or not reported.
+const EOD = { job_id: "j1", code: "UPSTREAM_EOD", name: "Upstream end of day" };
+const RISK = { job_id: "j2", code: "RISK_CALC", name: "Risk calc" };
+const FX = { job_id: "j3", code: "FX_CLOSE", name: "FX close" };
+const EOD_LINK = { ...EOD, owner_team_id: "t1", owner_team: "Upstream ops", today: "finished", at: "2026-12-06T05:40:00Z" };
+const RISK_LINK = { ...RISK, owner_team_id: "t2", owner_team: "Risk IT", today: "failed", at: "2026-12-06T05:10:00Z" };
+const FX_LINK = { ...FX, owner_team_id: "t1", owner_team: "Upstream ops", today: "not_reported", at: null };
+const WITH_JOBS = { ...SHOWN, current: { ...VERSION, depends_on_jobs: [EOD, RISK] },
+                    open_wait: { ...WAIT, waiting_on: [], waiting_on_jobs: [RISK] },
+                    jobs: [EOD_LINK, RISK_LINK], job_choices: [FX_LINK, RISK_LINK, EOD_LINK] };
+
+test("each job dependency shows its owner team and today's report; the wait names the job", async () => {
+  show(WITH_JOBS, STEWARD);
+  expect((await screen.findByTestId("deps-current")).textContent).toBe(
+    "Depends on: syn_securities, external job UPSTREAM_EOD, external job RISK_CALC");
+  const jobs = screen.getAllByTestId("deps-job");
+  expect(jobs.map((j) => j.textContent)).toEqual([
+    `External job UPSTREAM_EOD (Upstream ops): finished at ${formatWhen(EOD_LINK.at)}`,
+    `External job RISK_CALC (Risk IT): failed at ${formatWhen(RISK_LINK.at)}`]);
+  expect(jobs.map((j) => j.getAttribute("data-today"))).toEqual(["finished", "failed"]);
+  expect(screen.getByTestId("deps-wait").textContent).toBe(`Waiting for external job RISK_CALC since ${formatWhen(WAIT.at)}`);
+});
+
+test("Runs after groups Feeds and External jobs; a job is picked and posted in depends_on_jobs", async () => {
+  const stub = show({ ...SHOWN, jobs: [], job_choices: [FX_LINK, RISK_LINK, EOD_LINK] }, TEAM,
+                    { [`POST ${URL}`]: { outcome: "dependencies_saved", version: { version: 2 } } });
+  fireEvent.click(await screen.findByTestId("deps-change"));
+  fireEvent.click(screen.getByRole("combobox", { name: "Runs after" }));
+  expect(screen.getByText("Feeds")).toBeTruthy();
+  expect(screen.getByText("External jobs")).toBeTruthy();
+  expect(screen.getByRole("option", { name: "FX_CLOSE (Upstream ops): not reported" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: `RISK_CALC (Risk IT): failed at ${formatWhen(RISK_LINK.at)}` })).toBeTruthy();
+  fireEvent.click(screen.getByRole("option", { name: `UPSTREAM_EOD (Upstream ops): finished at ${formatWhen(EOD_LINK.at)}` }));
+  fireEvent.click(screen.getByTestId("deps-save"));
+  await screen.findByTestId("deps-note");
+  const post = stub.mock.calls.find(([, init]) => init?.method === "POST")!;
+  expect(JSON.parse(post[1]?.body as string)).toEqual({ depends_on: ["a1"], depends_on_jobs: ["j1"] });
+});
+
+test("a job not reported today says so; Runs before offers feeds only", async () => {
+  show({ ...SHOWN, current: { ...VERSION, depends_on_jobs: [FX] }, jobs: [FX_LINK], job_choices: [FX_LINK] });
+  expect((await screen.findByTestId("deps-job")).textContent).toBe("External job FX_CLOSE (Upstream ops): not reported");
+  fireEvent.click(screen.getByTestId("deps-change"));
+  fireEvent.click(screen.getByRole("combobox", { name: "Runs before" }));
+  expect(screen.queryByRole("option", { name: /FX_CLOSE/ })).toBeNull();
+});

@@ -27,10 +27,11 @@ into the seed glossary: `tests/test_glossary_seed.py` now checks only the 33 ori
 
 ## Tech stack
 
-**Phase 7.39 exception to “selects stay native” (widened in phase 7.40):** only the SLA table, the dependency picker and
-the Teams page may use Mantine `Select` and `MultiSelect`. Keep the existing theme and `CONTRAST_PAIRS`. Team membership
-is one searchable `MultiSelect` (Members, grouped App users and Contacts); the dependency picker is two (Runs after and
-Runs before).
+**Phase 7.39 exception to “selects stay native” (widened in phases 7.40 and 7.41):** only the SLA table, the dependency
+picker, the Teams page and the External jobs page may use Mantine `Select` and `MultiSelect`. Keep the existing theme and
+`CONTRAST_PAIRS`. Team membership is one searchable `MultiSelect` (Members, grouped App users and Contacts); the dependency
+picker is two (Runs after, grouped Feeds and External jobs, and Runs before); an external job's owner team is one
+searchable `Select`.
 
 - Backend: Python 3.14 (3.14.5 on this laptop and the office laptop; `requires-python = ">=3.14,<3.15"`), FastAPI, Pydantic v2, SQLAlchemy 2, Alembic. Create the venv with `py -3.14`.
 - Data: PostgreSQL 18 (any 18.x minor) on both laptops (stores and repositories). Use no PostgreSQL feature newer than 14 until the Azure Database for PostgreSQL version is confirmed. DuckDB (`duckdb==1.5.6`, in memory; profiling, and later SQL rules, on files without staging).
@@ -627,6 +628,14 @@ Order of precedence when they disagree:
   on-call panel reads `sla_event_types.next_step` (seeded by 0060, NOT NULL) and the breach's own SLA version for the
   current level, its teams and the next level. Runs before (`POST .../load-successors`) writes a new version of each
   successor added or removed, in one transaction, after checking the whole new graph; one refusal writes nothing.
+- Phase 7.41 (`docs/plans/phase-7.41.md`, migration `0061`, **no model call**): **External job nodes.** A feed may depend on
+  an external job (`external_jobs`: versioned master data keyed by `job_id`, the code fixed per job, an owner team).
+  The job reports through `POST /api/external/jobs/{code}/runs` with `X-Amaze-Service-Key`. The key is
+  `EXTERNAL_JOB_SERVICE_KEY` via the Secrets port, checked only by `apps/api/service_auth.py` with
+  `hmac.compare_digest`; it is never logged or returned. Reports go in `external_job_runs` (append-only); finished is
+  final for a job and date. Readiness is a finished report for the feed's business date; a one-time feed uses the
+  latest report. The wait writes `waiting_on_jobs`. A finished report retries the dependents' waits through
+  `retry_waits` via `Scheduler.run_soon`. A report is not a proposal. Jobs are not exported to ADF (7.36b).
 - Phase 7.38 (`docs/plans/phase-7.38.md`, migration `0058`): **Describe a rule in words**, at the onboarding's Rules step
   only (owner's decision; Add rule on a live feed's page is a logged follow-up). Agents propose, people decide, code writes
   the SQL. The one new model call is the `RuleBuilderAgent` (A2, approver `data_steward`, prompt `rule_builder.v1`): words and

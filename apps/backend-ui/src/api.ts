@@ -283,11 +283,25 @@ export type StakeholdersAnswer =
 // ---- phase 7.32a: the feeds a feed depends on, and its open wait (GET/POST /feeds/{id}/load-dependencies)
 export type DependencyFeedT = { feed_id: string; code: string; name: string };
 export type DependencyVersionT = { id: string; feed_id: string; version: number; created_at: string; decided_by: string;
-  depends_on: DependencyFeedT[] };
-export type OpenWaitT = { id: string; feed_id: string; business_date: string; waiting_on: DependencyFeedT[]; at: string };
+  depends_on: DependencyFeedT[]; depends_on_jobs?: DependencyJobT[] }; // jobs: phase 7.41
+export type OpenWaitT = { id: string; feed_id: string; business_date: string; waiting_on: DependencyFeedT[]; at: string;
+  waiting_on_jobs?: DependencyJobT[] }; // phase 7.41
 export type DependenciesAnswer = { outcome: "dependencies_shown"; feed_id: string; current: DependencyVersionT | null;
   versions: DependencyVersionT[]; dependents: DependencyFeedT[]; open_wait: OpenWaitT | null; choices: DependencyFeedT[];
-  chain?: DependencyChainT | null };
+  chain?: DependencyChainT | null; jobs?: JobLinkT[]; job_choices?: JobLinkT[] }; // jobs, job_choices: phase 7.41
+// Phase 7.41: an external job a feed depends on; as a choice, its owner team and its report for the feed's business date now.
+export type DependencyJobT = { job_id: string; code: string; name: string };
+export type JobTodayT = "finished" | "failed" | "not_reported";
+export type JobLinkT = DependencyJobT & { owner_team_id: string; owner_team: string; today: JobTodayT | null;
+  at: string | null };
+// ---- phase 7.41: the External jobs page (GET/POST /api/amaze/external-jobs, POST /api/amaze/external-jobs/{job_id})
+export type ExternalJobEditT = { name: string; owner_team_id: string; description: string | null };
+export type ExternalJobT = ExternalJobEditT & { id: string; job_id: string; code: string; version: number; created_at: string;
+  decided_by: string };
+export type ExternalJobRunT = { id: string; job_id: string; business_date: string; outcome: "finished" | "failed";
+  reported_at: string; detail: string | null; created_at: string };
+export type ExternalJobsAnswer = { outcome: "external_jobs_listed"; teams: { team_id: string; name: string }[];
+  jobs: { job: ExternalJobT; owner_team: string; last_reports: ExternalJobRunT[] }[] };
 // Phase 7.40, T4: each predecessor and successor's state on this feed's business date now; Runs before is saved on its own.
 export type ChainStateT = "released" | "held" | "failed" | "running" | "waiting" | "not_yet_arrived";
 export type ChainLinkT = DependencyFeedT & { state: ChainStateT; load_id: string | null; received_at: string | null };

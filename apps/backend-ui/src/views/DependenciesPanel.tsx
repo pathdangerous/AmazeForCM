@@ -2,7 +2,7 @@ import { Alert, Button, MultiSelect, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import {
   apiGet, apiPost, describeError, type ChainLinkT, type ChainStateT, type DependenciesAnswer, type DependencyVersionT,
-  type SuccessorsSavedT, type User,
+  type JobLinkT, type SuccessorsSavedT, type User,
 } from "../api";
 import { formatWhen } from "../theme";
 
@@ -11,6 +11,17 @@ import { formatWhen } from "../theme";
 // feeds that depend on this one. The server refuses a cycle, the feed itself or an unregistered feed (422).
 // Phase 7.40, T4: two pickers, Runs after (7.32a's list, saved as before) and Runs before (the feeds that run after this one,
 // saved as a new version of each feed added or removed, in one transaction); below them, today's chain.
+// Phase 7.41, T4 (plan docs/plans/phase-7.41.md, assumption 14): a feed may also depend on external jobs. Runs after groups
+// Feeds and External jobs (job option values "job:<job_id>"; Save posts depends_on and depends_on_jobs); Runs before lists
+// feeds only. Each job dependency shows its owner team and its report for the feed's business date now.
+const JOB = "job:";
+
+export function jobReport(job: JobLinkT): string {
+  if (job.today === "finished" && job.at) return `finished at ${formatWhen(job.at)}`;
+  if (job.today === "failed" && job.at) return `failed at ${formatWhen(job.at)}`;
+  return "not reported";
+}
+
 const STATE_WORD: Record<ChainStateT, string> = { released: "Released", held: "Held", failed: "Failed", running: "Running",
                                                   waiting: "Waiting", not_yet_arrived: "Not yet arrived" };
 
@@ -46,7 +57,16 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
   }, [feedId, devUser, reads]);
 
   const current = answer?.current ?? null;
-  const codes = (current?.depends_on ?? []).map((f) => f.code);
+  const codes = [...(current?.depends_on ?? []).map((f) => f.code),
+                 ...(current?.depends_on_jobs ?? []).map((j) => `external job ${j.code}`)];
+  const waitNames = answer?.open_wait ? [...answer.open_wait.waiting_on.map((f) => f.code),
+                                         ...(answer.open_wait.waiting_on_jobs ?? []).map((j) => `external job ${j.code}`)] : [];
+  const jobChoices = answer?.job_choices ?? [];
+  const afterOptions = answer ? [
+    { group: "Feeds", items: answer.choices.map((f) => ({ value: f.feed_id, label: `${f.code} (${f.name})` })) },
+    { group: "External jobs", items: jobChoices.map((j) => ({ value: `${JOB}${j.job_id}`,
+                                                              label: `${j.code} (${j.owner_team}): ${jobReport(j)}` })) },
+  ].filter((g) => g.items.length > 0) : [];
 
   const saveBefore = async () => {
     setBusy(true);
@@ -71,8 +91,13 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
     setBusy(true);
     setError(null);
     try {
+      const jobs = draft.filter((v) => v.startsWith(JOB)).map((v) => v.slice(JOB.length));
+      const hadJobs = (current?.depends_on_jobs ?? []).length > 0;
+      // with no external job to pick and none named, the 7.32a body is sent (an absent list keeps the jobs: A11)
+      const body = { depends_on: draft.filter((v) => !v.startsWith(JOB)),
+                     ...(jobChoices.length > 0 || hadJobs ? { depends_on_jobs: jobs } : {}) };
       const saved = await apiPost<{ outcome: "dependencies_saved"; version: DependencyVersionT }>(
-        `/api/amaze/feeds/${feedId}/load-dependencies`, { depends_on: draft }, devUser);
+        `/api/amaze/feeds/${feedId}/load-dependencies`, body, devUser);
       setNote(`Saved as version ${saved.version.version}.`);
       setDraft(null);
       setReads((n) => n + 1);
@@ -90,9 +115,15 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
       {answer && (
         <>
           <Text size="sm" data-testid="deps-current">Depends on: {codes.length ? codes.join(", ") : "none"}</Text>
+          {(answer.jobs ?? []).map((j) => (
+            <Text size="sm" key={j.job_id} data-testid="deps-job" data-today={j.today ?? "not_reported"}
+                  className={j.today === "failed" ? "bad" : undefined}>
+              External job {j.code} ({j.owner_team}): {jobReport(j)}
+            </Text>
+          ))}
           {answer.open_wait && (
             <Text size="sm" data-testid="deps-wait">
-              Waiting for {answer.open_wait.waiting_on.map((f) => f.code).join(", ")} since {formatWhen(answer.open_wait.at)}
+              Waiting for {waitNames.join(", ")} since {formatWhen(answer.open_wait.at)}
             </Text>
           )}
           {answer.dependents.length > 0 && (
@@ -117,7 +148,9 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
       {maySet && answer && !draft && (
         <Button variant="default" size="xs" data-testid="deps-change"
                 onClick={() => {
-                  setNote(null); setDraft((current?.depends_on ?? []).map((f) => f.feed_id));
+                  setNote(null);
+                  setDraft([...(current?.depends_on ?? []).map((f) => f.feed_id),
+                            ...(current?.depends_on_jobs ?? []).map((j) => `${JOB}${j.job_id}`)]);
                   setBefore(answer.dependents.map((f) => f.feed_id));
                 }}>
           Change dependencies
@@ -125,14 +158,16 @@ export default function DependenciesPanel({ feedId, me, devUser, onSaved }: {
       )}
       {draft && answer && (
         <fieldset data-testid="deps-form" style={{ marginBottom: 8 }}>
-          <legend>Load this feed only after these feeds release data for the same business date</legend>
-          {answer.choices.length === 0 && <Text size="sm" className="muted">No other registered feed.</Text>}
-          {answer.choices.length > 0 && <>
+          <legend>Load this feed only after these feeds release data, and these external jobs report finished, for the same
+            business date</legend>
+          {afterOptions.length === 0 && <Text size="sm" className="muted">No other registered feed and no external job.</Text>}
+          {afterOptions.length > 0 && <>
             <MultiSelect label="Runs after" searchable clearable
-              placeholder="Search by code or name" nothingFoundMessage="No matching registered feeds"
-              data={answer.choices.map(f => ({ value: f.feed_id, label: `${f.code} (${f.name})` }))}
-              value={draft} onChange={setDraft} />
+              placeholder="Search by code or name" nothingFoundMessage="No matching feed or external job"
+              data={afterOptions} value={draft} onChange={setDraft} />
             <Button data-testid="deps-save" disabled={busy} onClick={save} mr="xs" mt="xs">Save dependencies</Button>
+          </>}
+          {answer.choices.length > 0 && <>
             <MultiSelect label="Runs before" description="These feeds load only after this one releases data" searchable
               clearable mt="sm" placeholder="Search by code or name" nothingFoundMessage="No matching registered feeds"
               data={answer.choices.map(f => ({ value: f.feed_id, label: `${f.code} (${f.name})` }))}

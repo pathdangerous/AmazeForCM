@@ -197,3 +197,7 @@ A running list of UI polish items, one line each: screen, issue, proposed fix. I
 | backend-ui, Monitoring, on-call panel (phase 7.40) | The on-call number is plain text | A `tel:` link, and copy on click | open |
 | backend-ui, feed page, Dependencies (phase 7.40) | Runs after and Runs before have separate Save buttons; a person changing both must save twice | Say so beside the buttons, or save both in one request | open |
 | backend-ui, feed page, Dependencies, chain (phase 7.40) | The chain shows one step either way, not the whole stream | Expand a link to its own predecessors and successors | open |
+| backend-ui, Operate, External jobs (phase 7.41) | The last 7 reports are a plain list in one cell; a long detail or many reruns make the row tall | A small strip of seven day marks (finished, failed, none), the detail on hover | open |
+| backend-ui, Operate, External jobs (phase 7.41) | The page does not say how a job reports; the endpoint and header are only in the docs | A "How a job reports" note with the endpoint, the header name and the script's command | open |
+| backend-ui, feed page, Dependencies (phase 7.41) | A job's report in the Runs after options is as of the page's load and does not refresh | Refresh the panel when the picker opens, or show the time read | open |
+| backend-ui, feed page, Chain (phase 7.41) | Today's chain lists feeds only; an external job dependency is shown on its own line above it | Show job links in the chain with their report state | open |

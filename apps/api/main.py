@@ -28,7 +28,7 @@ from apps.api.jobs import (
     register_sla_check,
 )
 from apps.api.routers import (agent_settings, amaze, audit, consumer, consumer_queries, contacts, defect_pages, defect_suggestions, defects, dependencies, dev_identity,
-                              exceptions, file_pattern, glossary_upload, health, impact, market_api, master_source, masters, monitoring, notifications,
+                              exceptions, external_jobs, file_pattern, glossary_upload, health, impact, market_api, master_source, masters, monitoring, notifications,
                               onboarding, overview, reports, rule_describe, rule_rows, runs, schedules, sla, stakeholders, teams, uploads)
 from core.repositories.settings import FourEyesRepository
 from ports.config import get_settings
@@ -158,6 +158,8 @@ app.include_router(masters.router)  # phase 7.37a: the Masters page
 app.include_router(contacts.router)  # phase 7.31b
 app.include_router(stakeholders.router)  # phase 7.31b
 app.include_router(teams.router)  # phase 7.39
+app.include_router(external_jobs.router)  # phase 7.41: the External jobs page
+app.include_router(external_jobs.external_router)  # phase 7.41: a job reports a run (X-Amaze-Service-Key)
 app.include_router(runs.router)  # phase 7.40
 app.include_router(reports.router)
 app.include_router(audit.router)

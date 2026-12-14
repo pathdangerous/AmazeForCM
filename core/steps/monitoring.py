@@ -37,6 +37,7 @@ from core.repositories.products import ProductRepository
 from core.repositories.rule_errors import RuleErrorRepository
 from core.repositories.tables import DeliveryAlertRow, FeedRow, ImpactRecordRow, LoadCertificationRow, LoadRow, PipelineRunRow
 from core.steps.defect_page import NO_DEFECTS, OpenCounts, open_counts_by_feed
+from core.steps.dependencies import wait_names
 from core.steps.deliveries import DeliveriesShown, OneTimeShown, deliveries_for_feed
 from core.steps.drift import drift_of_feed
 from core.steps.exception_manager import Lineage, managed_groups
@@ -260,7 +261,7 @@ def _row(session: Session, feed, *, start: datetime, end: datetime, as_of: datet
                                     running_long=any(b.event == "running_long" for b in sla),
                                     sla_open=[b.line for b in sla],
                                     rule_error=latest_held and bool(RuleErrorRepository(session).for_load(last[0].id)),
-                                    waiting_for=[f.code for f in wait.waiting_on] if wait is not None else ())
+                                    waiting_for=wait_names(wait) if wait is not None else ())  # 7.41: and jobs
     load, cert = last if last is not None else (None, None)
     return MonitoringRow(
         feed_id=feed.id, feed_code=feed.code, feed_name=feed.name, owner_id=registration.owner_id if registration else feed.owner_id,
