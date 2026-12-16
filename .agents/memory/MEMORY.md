@@ -1,2 +1,3 @@
 - [Phase workflow on Replit](phase-workflow.md) — file-tools-only edits, staged-by-name commits, changed tests only, vendored Python, no reviewer file.
+- [E2E story lessons](e2e-story-lessons.md) — drift type change needs a glossary update; value patterns collapse runs; async impact panels.
 - [Mantine 9 Select in vitest](mantine-select-tests.md) — role combobox, focus() before change, stub scrollIntoView.

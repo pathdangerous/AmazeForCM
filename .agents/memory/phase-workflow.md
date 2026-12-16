@@ -4,7 +4,9 @@ description: Standing constraints for phase prompts in this repo (git, tests, re
 ---
 - Phase prompts ask: edit files only with file tools (never sed/shell); stage files by name; never touch `.replit`
   (it is always ` M`, leave it unstaged); one commit on the phase branch, pushed, not merged.
-- On Replit run only the pytest and UI test files added or changed; never the full suite or Playwright (the laptop does).
+- On Replit run only the pytest and UI test files added or changed; never the full suite. Playwright only when the
+  prompt names a story (stop "Run baseline" first: it holds 8000/5173/5174; restart it after). No video here: the Nix
+  Chromium has no Playwright ffmpeg.
 - Git writes need `DANGEROUSLY_ALLOW_GIT=1`.
 - Python is the vendored 3.14 at `.runtime/python/cpython-3.14-linux-x86_64-gnu/bin/python3.14` with
   `PYTHONPATH=.runtime/baseline-packages:.`; unset the AZURE_OPENAI_* env vars when running pytest. ruff is not installed.
