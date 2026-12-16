@@ -274,6 +274,11 @@ async def onboarded(own_schema, tmp_path, code: str):  # noqa: F811
     from tests.test_api_onboarding import OCTET, OP, Real, advance_to
     from tests.test_demo_data_scores import LOT_RULE, generate
 
+    # 7.42: price_source_present is no longer offered (PRICE_SOURCE is not complete in the file), so the prices get the same
+    # rule by hand: it flags a row in both loaded variants, which the flag comparison below needs
+    HAND_RULE = {"syn_bond_reference": LOT_RULE,
+                 "syn_eod_prices": {"kind": "rule", "rule_key": "price_source_present", "description": "A price has a source",
+                                    "sql": 'SELECT _row FROM curated WHERE "price_source" IS NULL', "element_keys": ["price_source"]}}
     folder = generate(tmp_path / "demo")
     first = DEMO[code][0]
     real = Real(own_schema, tmp_path)
@@ -286,9 +291,9 @@ async def onboarded(own_schema, tmp_path, code: str):  # noqa: F811
             "schedule": SCHEDULE if code == "syn_eod_prices" else ONE_TIME})
         assert confirmed.status_code == 200, confirmed.text
         oid, feed = confirmed.json()["onboarding_id"], confirmed.json()["feed_id"]
-        if code == "syn_bond_reference":
+        if code in HAND_RULE:
             await advance_to(r, oid, "rules")
-            await r.call("POST", f"/{oid}/items", json=LOT_RULE)
+            await r.call("POST", f"/{oid}/items", json=HAND_RULE[code])
         await advance_to(r, oid, "go_live")
         with real.sf() as session:
             return folder, configuration_of(session, uuid.UUID(feed)), code_for_feed(session, uuid.UUID(feed))

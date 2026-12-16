@@ -5,7 +5,9 @@ Each script is deterministic and its output is committed: the test runs the scri
 
 from __future__ import annotations
 
+import io
 import uuid
+import zipfile
 from collections import Counter
 from datetime import UTC, datetime
 
@@ -42,7 +44,10 @@ def test_the_glossary_upload_has_no_invalid_row_and_no_alias_conflict():
 
 def test_v2_is_v1_with_its_four_changes():
     data = make_v2.OUT.read_bytes()
-    assert data == make_v2.content()
+    # entry by entry: the compressed bytes of a zip depend on the zlib build (zlib-ng on Windows), the entries do not
+    with zipfile.ZipFile(io.BytesIO(data)) as committed, zipfile.ZipFile(io.BytesIO(make_v2.content())) as made:
+        assert committed.namelist() == made.namelist()
+        assert all(committed.read(n) == made.read(n) for n in committed.namelist())
     v1 = [list(r) for r in openpyxl.load_workbook(make_v2.V1)["Sheet1"].iter_rows(values_only=True)]
     book = openpyxl.load_workbook(make_v2.OUT)
     assert book.sheetnames == ["Sheet1"]
