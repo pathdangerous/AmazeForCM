@@ -51,7 +51,8 @@ class RuleTemplateOffer(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    template: str  # present, not_negative, in_whole_lots, not_in_future, one_row_per_key; exists_in_feed (7.32b, people only)
+    template: str  # present, not_negative, in_whole_lots, not_in_future, one_row_per_key; exists_in_feed (7.32b, people only);
+    # fixed_length, one_row_per (7.42)
     rule_key: SnakeName
     description: NonBlank
     sql: NonBlank

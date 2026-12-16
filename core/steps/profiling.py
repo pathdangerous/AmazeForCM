@@ -18,6 +18,7 @@ from pathlib import Path
 import duckdb
 
 from core.domain.profiling import (
+    MAX_OUTLIER_ROWS,
     DuplicateKey,
     FileColumn,
     FileProfile,
@@ -46,6 +47,7 @@ def _quoted(name: str) -> str:
 
 PLACEHOLDERS = ("ALL", "NA", "N/A", "-", "")  # compared trimmed and upper-cased; a null is not one
 SAMPLE_COUNT, SAMPLE_WIDTH = 5, 64
+LENGTH_SHARE = 0.95  # 7.42: a length outlier needs at least this share of the non-empty values at one length
 
 # Text date formats, in the order they are tried: (name, strptime format, whole-value pattern). A pattern keeps
 # strptime from accepting "1-2-2020"; strptime keeps 32-13-2019 out.
@@ -127,14 +129,49 @@ def profile_csv(path: Path) -> FileProfile:
                 f"SELECT DISTINCT {_quoted(name)} FROM t WHERE {_placeholder(name)} ORDER BY 1 LIMIT {SAMPLE_COUNT}"
             ).fetchall()] if placeholders else []
             fmt, ambiguous = _text_date_format(connection, name, samples, text) if real else (None, False)
+            usual, outliers, outlier_count = _length_outliers(connection, name) if text and real else (None, [], 0)
             columns.append(FileColumn(
                 name=name, type=type_, null_count=nulls, null_rate=round(nulls / rows, 6) if rows else None,
                 distinct_count=distinct, placeholder_count=placeholders, placeholder_values=seen,
                 text_date_format=fmt, date_format_ambiguous=ambiguous, all_empty=all_empty,
-                constant=real == 1 and rows >= 2, samples=samples))
+                constant=real == 1 and rows >= 2, samples=samples,
+                repeats=_repeats(connection, name, [d[0] for d in described], rows),
+                usual_length=usual, length_outlier_rows=outliers, length_outlier_count=outlier_count))
     finally:
         connection.close()
     return FileProfile(row_count=rows, columns=columns, engine=ENGINE, issues=issues_of(rows, columns))
+
+
+_RENAMED = re.compile(r"^(.+)_(\d+)$")  # what clean_header() makes of a repeated header: X, X_2, X_3
+
+
+def _repeats(connection, name: str, names: list[str], rows: int) -> str | None:
+    """7.42 (A1): the earlier column X when this one is X_<n> and every row's raw text equals X's (an empty cell equals an
+    empty cell)."""
+    match = _RENAMED.match(name)
+    if not match or rows == 0 or match.group(1) not in names[:names.index(name)]:
+        return None
+    original = match.group(1)
+    differ = connection.execute(
+        f"SELECT count(*) FILTER (WHERE {_quoted(name)} IS DISTINCT FROM {_quoted(original)}) FROM r").fetchone()[0]
+    return original if differ == 0 else None
+
+
+def _length_outliers(connection, name: str) -> tuple[int | None, list[int], int]:
+    """7.42 (A2): on the raw text of a text column, the length at least LENGTH_SHARE of the non-empty values have when
+    some value has another; the 1-based data rows of those (at most MAX_OUTLIER_ROWS) and how many there are."""
+    column = _quoted(name)
+    real = f"{column} IS NOT NULL AND NOT ({_placeholder(name)})"
+    lengths = connection.execute(
+        f"SELECT length({column}) AS l, count(*) AS n FROM r WHERE {real} GROUP BY l ORDER BY n DESC, l").fetchall()
+    total = sum(n for _, n in lengths)
+    if len(lengths) < 2 or total < 2 or lengths[0][1] < LENGTH_SHARE * total:
+        return None, [], 0
+    usual = lengths[0][0]
+    outliers = [r[0] for r in connection.execute(
+        f"SELECT rowid + 1 FROM r WHERE {real} AND length({column}) <> {int(usual)} ORDER BY rowid "
+        f"LIMIT {MAX_OUTLIER_ROWS}").fetchall()]
+    return usual, outliers, total - lengths[0][1]
 
 
 def duplicate_key_found(path: Path, key_columns: list[str]) -> DuplicateKey | None:

@@ -44,10 +44,10 @@ function StatusWord({ status }: { status: ManagedStatus }) {
   return <span className={`amz-chip amz-chip-${TONE[status]}`} data-testid={`status-${status}`}>{words(status)}</span>;
 }
 
-function fixText(fix: NonNullable<ManagedGroup["fix"]>): string {
+function fixText(fix: NonNullable<ManagedGroup["fix"]>, name: (id: string) => string): string {
   const what = fix.action === "transformation" ? `Transformation ${fix.steps.map((s) => String(s.op)).join(", ")}`
     : `${ACTION[fix.action] ?? fix.action}: ${fix.reason}`;
-  return `${what} (${fix.origin === "manual" ? `added by ${fix.author}` : "agent"})`;
+  return `${what} (${fix.origin === "manual" ? `added by ${fix.author ? name(fix.author) : fix.author}` : "agent"})`;
 }
 
 function Detail({ group, devUser, name }: { group: ManagedGroup; devUser: string; name: (id: string) => string }) {
@@ -74,7 +74,7 @@ function Detail({ group, devUser, name }: { group: ManagedGroup; devUser: string
         {group.samples.map((s) => <li key={s.row_number}>row {s.row_number}: {sample(s.values, group.elements)}</li>)}
       </ul>
       <Text fw={600} mt="md">Fix</Text>
-      {group.fix ? <Text size="sm">{fixText(group.fix)}</Text> : <Text size="sm" className="muted">No fix proposed yet.</Text>}
+      {group.fix ? <Text size="sm">{fixText(group.fix, name)}</Text> : <Text size="sm" className="muted">No fix proposed yet.</Text>}
       <Text fw={600} mt="md">Decisions so far</Text>
       {group.decisions.length === 0 ? <Text size="sm" className="muted">None yet.</Text> : (
         <ul style={{ margin: 0, paddingLeft: 18 }}>

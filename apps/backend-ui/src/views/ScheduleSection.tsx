@@ -8,8 +8,9 @@ import ScheduleForm, { describeSchedule, scheduleBody, scheduleValid, valueOf, t
 
 // Phase 7.21: the schedule in force on the feed page, "Change schedule" (a new version; who and when are recorded), and every
 // version. A feed made before the question existed shows "Schedule not set" and a button to set it.
-export default function ScheduleSection({ feedId, schedule, schedules, me, devUser, onChanged, needed = true, onAttention }: {
+export default function ScheduleSection({ feedId, schedule, schedules, me, devUser, onChanged, needed = true, onAttention, people = {} }: {
   feedId: string; schedule: FeedScheduleT | null; schedules: FeedScheduleT[]; me: User | null; devUser: string; onChanged: () => void;
+  people?: Record<string, string>; // phase 7.42: user id -> display name, for "set by"
   needed?: boolean; // phase 7.28: false for a feed that never needs one (a rejected feed)
   onAttention?: (needed: boolean) => void; // phase 7.28: a "!" when the feed has no schedule and this user may give it
 }) {
@@ -52,7 +53,7 @@ export default function ScheduleSection({ feedId, schedule, schedules, me, devUs
       )}
       {schedule && (
         <p className="muted" data-testid="schedule-who">
-          Version {schedule.version}, set by {schedule.decided_by} on {formatWhen(schedule.created_at)}
+          Version {schedule.version}, set by {people[schedule.decided_by] ?? schedule.decided_by} on {formatWhen(schedule.created_at)}
         </p>
       )}
       {note && <Text role="status" data-testid="schedule-note">{note}</Text>}
@@ -81,7 +82,7 @@ export default function ScheduleSection({ feedId, schedule, schedules, me, devUs
           <ul data-testid="schedule-versions" style={{ margin: 0, paddingLeft: 18 }}>
             {[...schedules].reverse().map((s) => (
               <li key={s.id}>
-                Version {s.version}: {describeSchedule(s)}; {s.decided_by}, {formatWhen(s.created_at)}
+                Version {s.version}: {describeSchedule(s)}; {people[s.decided_by] ?? s.decided_by}, {formatWhen(s.created_at)}
               </li>
             ))}
           </ul>

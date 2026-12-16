@@ -185,7 +185,8 @@ def rules_input(session: Session, *, feed_id: UUID, catalogue: SourceCatalogue) 
         elements.append(RuleCandidateElement(
             source_field=mapping.source_field, key=mapping.element_key, data_type=data_type,
             null_rate=column.null_rate if column else None, distinct_count=column.distinct_count if column else None,
-            templates=element_offers(mapping.element_key, data_type)))
+            templates=element_offers(mapping.element_key, data_type, complete=(
+                None if column is None or column.null_rate is None else column.null_count == 0))))
     entry = catalogue.get(feed.source_code) if feed.source_code else None
     fetch = SourceFetchRepository(session).latest_fetched(feed_id)
     return RuleRecommenderInput(

@@ -33,9 +33,16 @@ class FileColumn(BaseModel):
     all_empty: bool = False  # every row is null or a placeholder
     constant: bool = False  # one distinct real value, in at least two rows
     samples: list[str] = []  # at most 5 distinct real values, sorted, each cut to 64 characters
+    # Phase 7.42, T1 (plan assumptions A1 and A2): facts found by code; defaults keep earlier stored profiles loading.
+    repeats: str | None = None  # this column is X_<n> (a repeated header) and equals the earlier column X in every row
+    usual_length: int | None = None  # a text column: the length at least 95% of its non-empty values have, if some differ
+    length_outlier_rows: list[int] = []  # the 1-based data rows whose value has another length (at most MAX_OUTLIER_ROWS)
+    length_outlier_count: int = 0  # how many rows that is, all of them
 
 
-IssueKind = Literal["duplicate_key", "placeholder_only", "placeholders", "date_as_text", "all_empty", "constant"]
+MAX_OUTLIER_ROWS = 20
+IssueKind = Literal["duplicate_key", "placeholder_only", "placeholders", "date_as_text", "all_empty", "constant",
+                    "repeated_column", "length_outlier"]
 
 
 class ProfileIssue(BaseModel):
@@ -79,6 +86,16 @@ def issues_of(row_count: int | None, columns: list[FileColumn]) -> list[ProfileI
         if c.constant:
             value = c.samples[0] if c.samples else ""
             issue("constant", rows, f"Every row holds the same value: {value!r}.")
+        if c.repeats:  # 7.42: the repeated column first, then the one it repeats
+            found.append(ProfileIssue(kind="repeated_column", columns=[c.name, c.repeats], count=rows,
+                                      detail=f"{c.name} repeats {c.repeats}: every row holds the same value in both."))
+        if c.usual_length is not None and c.length_outlier_count:
+            named = ", ".join(str(n) for n in c.length_outlier_rows)
+            more = f" and {c.length_outlier_count - len(c.length_outlier_rows)} more" if (
+                c.length_outlier_count > len(c.length_outlier_rows)) else ""
+            issue("length_outlier", c.length_outlier_count,
+                  f"Values have {c.usual_length} characters except {'row' if c.length_outlier_count == 1 else 'rows'} "
+                  f"{named}{more}.")
     return found
 
 

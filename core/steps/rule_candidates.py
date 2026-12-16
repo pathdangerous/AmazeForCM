@@ -9,6 +9,8 @@ not_negative   an integer or decimal element is zero or more
 in_whole_lots  the traded volume is a multiple of 100
 not_in_future  a datetime element is not later than now
 one_row_per_key an identifier and the price date together appear once
+fixed_length   (phase 7.42) an identifier of known length has that many characters (a blank passes)
+one_row_per    (phase 7.42) each security identifier a feed with no price date maps appears once (blanks excluded)
 exists_in_feed (phase 7.32b) a value of the element is in another feed's released data; offered to people only
                (core/steps/rule_references.py), never in the agent's input
 """
@@ -21,6 +23,16 @@ from core.engine.curate import quoted
 IDENTIFIERS = ("instrument_id", "isin", "cusip", "sedol", "figi", "ticker")
 LOT_ELEMENTS = ("volume",)
 KEY_DATE = "price_date"
+# Phase 7.42, T2 (plan assumptions A4 to A6)
+FIXED_LENGTHS = {"figi": 12, "isin": 12, "cusip": 9, "sedol": 7, "issuer_lei": 20}
+ONE_ROW_PER = ("figi", "id_bb_unique", "isin", "cusip", "parsekyable_des")  # a security master's own identifiers
+CODE_ELEMENTS = ("market_sector",)
+
+
+def is_identifier_or_code(key: str) -> bool:
+    """An element whose number is a label, not a quantity: never offered not_negative."""
+    return (key in IDENTIFIERS or key in FIXED_LENGTHS or key in ONE_ROW_PER or key in CODE_ELEMENTS
+            or key.startswith("id_") or key.endswith("_id"))
 
 
 def _words(key: str) -> str:
@@ -31,17 +43,22 @@ def _select(where: str) -> str:
     return f"SELECT _row FROM curated WHERE {where}"
 
 
-def element_offers(key: str, data_type: str) -> list[RuleTemplateOffer]:
-    """The templates that fit this element's type, in a fixed order, at most MAX_TEMPLATES."""
+def element_offers(key: str, data_type: str, *, complete: bool | None = None) -> list[RuleTemplateOffer]:
+    """The templates that fit this element's type, in a fixed order, at most MAX_TEMPLATES. complete (7.42): whether the
+    element's column has no empty cell in the feed's latest profile; None (not known) keeps the old offer."""
     column, offers = quoted(key), []
 
     def offer(template: str, suffix: str, description: str, sql: str) -> None:
         offers.append(RuleTemplateOffer(template=template, rule_key=f"{key}_{suffix}", description=description,
                                         sql=sql, element_keys=[key]))
 
-    if data_type in ("string", "date", "datetime"):
+    if data_type in ("string", "date", "datetime") and complete is not False:
         offer("present", "present", f"{_words(key)} is present.", _select(f"{column} IS NULL"))
-    if data_type in ("integer", "decimal"):
+    if data_type == "string" and key in FIXED_LENGTHS:
+        n = FIXED_LENGTHS[key]
+        offer("fixed_length", "fixed_length", f"{_words(key)} has {n} characters.",
+              _select(f"{column} IS NOT NULL AND length({column}) <> {n}"))
+    if data_type in ("integer", "decimal") and not is_identifier_or_code(key):
         offer("not_negative", "not_negative", f"{_words(key)} is not negative.", _select(f"{column} < 0"))
     if data_type == "integer" and key in LOT_ELEMENTS:
         offer("in_whole_lots", "in_whole_lots", f"{_words(key)} is a multiple of 100.", _select(f"{column} % 100 <> 0"))
@@ -63,7 +80,14 @@ def exists_in_feed_offer(ref: RuleReference) -> RuleTemplateOffer:
 
 
 def feed_offers(element_keys: list[str]) -> list[RuleTemplateOffer]:
-    """One row per key: the first identifier the feed maps, with the price date when it maps one."""
+    """A feed with no price date that maps any of ONE_ROW_PER (7.42): one_row_per each of them, a blank never repeats.
+    Otherwise one row per key: the first identifier the feed maps, with the price date when it maps one."""
+    own = [k for k in ONE_ROW_PER if k in element_keys]
+    if own and KEY_DATE not in element_keys:
+        return [RuleTemplateOffer(
+            template="one_row_per", rule_key=f"one_row_per_{k}", description=f"There is one row per {_words(k).lower()}.",
+            sql=f"SELECT _row FROM (SELECT _row, count(*) OVER (PARTITION BY {quoted(k)}) AS n FROM curated "
+                f"WHERE {quoted(k)} IS NOT NULL) WHERE n > 1", element_keys=[k]) for k in own]
     identifier = next((k for k in IDENTIFIERS if k in element_keys), None)
     if identifier is None:
         return []

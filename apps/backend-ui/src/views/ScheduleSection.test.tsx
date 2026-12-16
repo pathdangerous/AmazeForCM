@@ -88,3 +88,13 @@ test("7.30: the field is called the wait period, never grace", () => {
   expect(screen.getByLabelText("Wait period (minutes)")).toBeTruthy();
   expect(document.body.textContent?.toLowerCase()).not.toContain("grace");
 });
+
+test("phase 7.42: who set each version is shown by name, never by dev id", () => {
+  const people = { "dev-operator": "Olive Operator", "dev-backend-team": "Bea Backend" };
+  renderWithTheme(<ScheduleSection feedId={FEED_ID} schedule={version(2, { decided_by: "dev-operator" })}
+                                   schedules={[version(2, { decided_by: "dev-operator" }), version(1)]} me={TEAM}
+                                   devUser={TEAM.id} onChanged={vi.fn()} people={people} />);
+  expect(screen.getByTestId("schedule-who").textContent).toContain("Version 2, set by Olive Operator");
+  expect(screen.getByTestId("schedule-versions").textContent).toContain("Bea Backend");
+  expect(document.body.textContent).not.toContain("dev-");
+});

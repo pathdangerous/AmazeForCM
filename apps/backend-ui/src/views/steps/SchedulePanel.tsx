@@ -39,7 +39,7 @@ export default function SchedulePanel({ ws, me, devUser, people, onChanged }: {
       <h3 style={{ margin: "8px 0 4px" }}>Schedule</h3>
       {schedule && (
         <ScheduleSection feedId={feedId} schedule={schedule.current} schedules={schedule.versions} me={me} devUser={devUser}
-                         onChanged={changed} />
+                         onChanged={changed} people={people} />
       )}
       <SlaPanel feedId={feedId} me={me} devUser={devUser} people={people} scheduleKind={schedule?.current?.kind ?? null}
                 onSaved={changed} />

@@ -6,6 +6,7 @@ import { asList, asRecord, asText, type PanelProps } from "./shared";
 const ISSUE_WORDS: Record<ProfileIssue["kind"], string> = {
   duplicate_key: "Repeated key", placeholder_only: "Only placeholders", placeholders: "Placeholder values",
   date_as_text: "Dates stored as text", all_empty: "Empty column", constant: "Constant column",
+  repeated_column: "Repeated column", length_outlier: "Unusual length",
 };
 const OUTCOME_WORDS: Record<string, string> = { meets: "Meets", meets_with_gaps: "Meets with gaps", rejected: "Rejected" };
 

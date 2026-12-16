@@ -425,7 +425,8 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
 
       <Section name="schedule" title="Schedule" result={result}>
         <ScheduleSection feedId={feedId} schedule={page.schedule ?? null} schedules={page.schedules ?? []} me={me}
-                         devUser={devUser} onChanged={onChange} needed={feed.stage !== "rejected"} onAttention={attend("schedule")} />
+                         devUser={devUser} onChanged={onChange} needed={feed.stage !== "rejected"} onAttention={attend("schedule")}
+                         people={people} />
         {feed.stage !== "rejected" && (  /* phase 7.31: SLAs by event, with escalation */
           <SlaPanel key={changed} feedId={feedId} me={me} devUser={devUser} people={people} scheduleKind={page.schedule?.kind ?? null} />
         )}
@@ -725,7 +726,7 @@ function FeedViewOf({ feedId, devUser, me, people, canAct, canRun, canMap, chang
             <RunsSection key={`runs-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser} />)}
           <ExceptionsSection key={`exceptions-${page.loads.length}-${page.loads[0]?.id}`} feedId={feedId} devUser={devUser}
                              roles={me?.roles ?? []} userId={myId} fourEyes={fourEyes} waits={page.exception_waits ?? []}
-                             onAttention={attend("exceptions")} />
+                             onAttention={attend("exceptions")} people={people} />
         </>
       )}
 

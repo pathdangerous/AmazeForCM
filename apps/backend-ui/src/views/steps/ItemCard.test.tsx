@@ -136,3 +136,16 @@ test("while editing, the kind's form shows instead of the buttons", () => {
   expect(screen.getByRole("button", { name: "Save edit" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
 });
+
+test("phase 7.42: a rule card says who added and who edited it by name, never by dev id", () => {
+  const people = { "dev-operator": "Olive Operator", "dev-data-steward": "Sam Steward" };
+  const rule = { kind: "rule" as const, column: "br_12_parsekyable_des", payload: { rule_key: "br_12_parsekyable_des" } };
+  renderWithTheme(<ItemCard item={onboardingItem({ ...rule, origin: "manual", author: "dev-operator" })}
+                            actions={itemActions({ people })}>body</ItemCard>);
+  expect(screen.getByTestId("item-badge-manual").textContent).toBe("added by Olive Operator");
+  cleanup();
+  renderWithTheme(<ItemCard item={onboardingItem({ ...rule, edited: true, edited_by: "dev-data-steward" })}
+                            actions={itemActions({ people })}>body</ItemCard>);
+  expect(screen.getByTestId("item-badge-edited").textContent).toBe("edited by Sam Steward");
+  expect(document.body.textContent).not.toContain("dev-");
+});

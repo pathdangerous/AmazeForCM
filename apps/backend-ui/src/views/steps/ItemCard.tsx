@@ -46,7 +46,7 @@ export default function ItemCard({ item, actions, choices, children }: {
             text={acceptedBy ? `accepted by ${actions.people?.[acceptedBy] ?? acceptedBy}` : "Pre-accepted"} />}
           {pending && item.needs_decision && <Tag id="needs_decision" text="needs decision" fill="var(--amz-warning)" />}
           {item.origin === "manual" && <Tag id="manual" text={`added by ${actions.people?.[item.author ?? ""] ?? item.author}`} fill="var(--amz-subtle)" />}
-          {item.edited && <Tag id="edited" text={item.edited_by ? `edited by ${item.edited_by}` : "edited"} fill="var(--amz-marker)" />}
+          {item.edited && <Tag id="edited" text={item.edited_by ? `edited by ${actions.people?.[item.edited_by] ?? item.edited_by}` : "edited"} fill="var(--amz-marker)" />}
           {!pending && <Tag id="status" text={item.status} fill="var(--amz-subtle)" />}
         </div>
       </div>

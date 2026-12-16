@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from core.seed import load_seed_elements
 from ports.config import REPO_ROOT, Settings
 from ports.connectors.catalogue import DEFAULT_CATALOGUE, SourceCatalogue, UnknownSource
-from tests.test_glossary_seed import _strings, find_real_data
+from tests.test_glossary_seed import _strings, find_real_data, outside_bbg
 
 SOURCES = REPO_ROOT / "fixtures" / "sources"
 ENTRY = {
@@ -146,6 +146,15 @@ def test_a_source_without_history_has_an_empty_list(tmp_path):
 def test_channels_each_once_with_their_visibility(catalogue):
     assert catalogue.channels() == [("exchanges", "public"), ("market_data_vendors", "public"),
                                     ("public_websites", "public"), ("internal_systems", "private")]
+
+
+def scanned(catalogue) -> list:
+    """Phase 7.42, T6: the files the "no real data" check reads: the catalogue and each source's file."""
+    return [DEFAULT_CATALOGUE, *(SOURCES / s.source_ref for s in catalogue.entries if (SOURCES / s.source_ref).is_file())]
+
+
+def test_the_check_reads_only_the_sources_fixture_folder(catalogue):
+    assert len(scanned(catalogue)) > 1 and outside_bbg(scanned(catalogue), SOURCES) == []
 
 
 def test_catalogue_and_files_have_no_real_data(catalogue):

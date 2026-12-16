@@ -144,6 +144,20 @@ def _strings(value):
             yield from _strings(v)
 
 
+BBG_FIXTURES = SEED_FILE.parent.parent / "bbg"  # phase 7.42, T6: Bhupen's real files, which these checks never read
+SCANNED = [SEED_FILE]  # the files the "no real data" check below reads
+
+
+def outside_bbg(scanned: list, own: object) -> list[str]:
+    """Phase 7.42, T6: every scanned file that is not under its own fixture folder, or is under fixtures/bbg."""
+    return [str(p) for p in scanned
+            if not p.resolve().is_relative_to(own.resolve()) or p.resolve().is_relative_to(BBG_FIXTURES.resolve())]
+
+
+def test_the_check_reads_only_the_glossary_fixture_folder():
+    assert outside_bbg(SCANNED, SEED_FILE.parent) == []
+
+
 def test_the_original_elements_have_no_real_identifier_values_vendor_names_or_field_codes():
     raw = [e for e in json.loads(SEED_FILE.read_text(encoding="utf-8"))["elements"] if e["key"] in ORIGINAL]
     offending = {s: find_real_data(s) for s in _strings(raw) if find_real_data(s)}

@@ -1,0 +1,54 @@
+key,name,domain,data_type,definition,aliases
+figi,FIGI,security_master,string,Financial Instrument Global Identifier (FIGI): Bloomberg's open 12-character security ID.,figi_code;figi_id;id_bb_global
+id_bb_unique,ID_BB_UNIQUE,security_master,string,Bloomberg's legacy unique security identifier.,
+id_bb_company,ID_BB_COMPANY,security_master,integer,Bloomberg's numeric identifier for the issuing company.,
+id_bb_sec_num_des,ID_BB_SEC_NUM_DES,security_master,string,"Bloomberg security number description, usually the ticker symbol.",
+id_bb_sec_num_src,ID_BB_SEC_NUM_SRC,security_master,string,Source of the security number description.,
+isin,ISIN,security_master,string,International Securities Identification Number (ISO 6166): 12-character global security ID.,isin_code;isin_id;id_isin
+cusip,CUSIP,security_master,string,9-character CUSIP identifier for US and Canadian securities.,cusip_code;cusip_id;id_cusip
+sedol,SEDOL,security_master,string,Primary SEDOL: 7-character identifier assigned by the London Stock Exchange.,sedol_code;sedol_id;id_sedol1
+id_sedol2,ID_SEDOL2,security_master,string,Secondary SEDOL for an additional listing or line of the security.,
+id_common,ID_COMMON,security_master,string,Common Code: 9-digit identifier assigned by Euroclear and Clearstream.,
+id_wertpapier,ID_WERTPAPIER,security_master,string,Wertpapierkennnummer (WKN): 6-character German securities identifier.,
+id_cins,ID_CINS,security_master,string,CUSIP International Numbering System code for non-US/Canadian issuers.,
+id_bb_parent_co,ID_BB_PARENT_CO,security_master,integer,Bloomberg company identifier of the immediate parent company.,
+id_bb_ultimate_parent_co,ID_BB_ULTIMATE_PARENT_CO,security_master,integer,Bloomberg company identifier of the top-level parent in the ownership chain.,
+issuer_lei,Issuer LEI,security_master,string,Legal Entity Identifier (ISO 17442): 20-character global ID for the issuing entity.,lei;issuer_lei_code;id_lei
+exchange_mic,Exchange MIC,security_master,string,ISO 10383 Market Identifier Code of the primary exchange.,mic;venue_mic;market_identifier_code;id_mic_prim_exch
+name,NAME,security_master,string,Short security or issuer name in Bloomberg format.,common_name
+long_comp_name,LONG_COMP_NAME,security_master,string,Full legal name of the company.,org_name
+short_name,SHORT_NAME,security_master,string,Abbreviated security name.,
+ticker,Ticker,security_master,string,Exchange trading symbol of the security.,ticker_symbol;trading_symbol
+instrument_type,Instrument type,security_master,string,"Bloomberg security type, e.g. Common Stock or ADR.",security_type;product_type;security_typ
+security_typ2,SECURITY_TYP2,security_master,string,Broader secondary security type classification.,
+asset_class,Asset class,security_master,string,"Bloomberg market sector (yellow key) description, e.g. Equity.",asset_category;asset_group;market_sector_des
+market_sector,MARKET_SECTOR,security_master,integer,Numeric code of the Bloomberg market sector.,
+security_des,SECURITY_DES,security_master,string,Security description: ticker plus exchange code.,
+issuer,ISSUER,security_master,string,Issuer name in Bloomberg short format.,
+issuer_name,Issuer name,security_master,string,Full name of the issuing entity.,issuer_legal_name
+id_bb_company,ID_BB_COMPANY,security_master,integer,Bloomberg company identifier of the issuer (repeated field).,
+parsekyable_des,PARSEKYABLE_DES,security_master,string,"Full Bloomberg lookup key: ticker, exchange code and market sector.",
+feed_source,FEED_SOURCE,security_master,string,Exchange or pricing source code that supplies the data.,
+country,COUNTRY,security_master,string,ISO code of the country of incorporation.,exchange_country
+country_iso,COUNTRY_ISO,security_master,string,ISO 3166 two-letter country code.,
+country_full_name,COUNTRY_FULL_NAME,security_master,string,Full name of the country of incorporation.,
+country_of_domicile,COUNTRY_OF_DOMICILE,security_master,string,Country where the issuer is legally domiciled.,
+country_of_risk,Country of risk,security_master,string,Country where the issuer's main economic risk exposure lies.,risk_country;country_of_exposure
+exch_code,EXCH_CODE,security_master,string,"Bloomberg exchange code of the listing, e.g. UW or UN.",
+exchange_mic,Exchange MIC,security_master,string,Primary exchange MIC (repeated field).,mic;venue_mic;market_identifier_code;id_mic_prim_exch
+primary_exchange_name,PRIMARY_EXCHANGE_NAME,security_master,string,Name of the primary listing exchange.,
+currency,Currency,security_master,string,Currency the security is priced in.,denomination_currency;instrument_currency;ccy;crncy
+price_currency,Price currency,pricing,string,Currency the security is quoted in on the exchange.,pricing_currency;quote_currency;quote_crncy
+settle_crncy,SETTLE_CRNCY,security_master,string,Currency used to settle trades.,
+eqy_prim_security_comp_exch,EQY_PRIM_SECURITY_COMP_EXCH,security_master,string,Composite exchange code of the primary equity security.,
+industry_sector,INDUSTRY_SECTOR,security_master,string,Bloomberg industry classification: sector level.,
+industry_group,INDUSTRY_GROUP,security_master,string,Bloomberg industry classification: group level.,
+industry_subgroup,INDUSTRY_SUBGROUP,security_master,string,Bloomberg industry classification: subgroup level.,
+gics_sector_name,GICS_SECTOR_NAME,security_master,string,GICS level 1: sector.,gics_sector
+gics_industry_group_name,GICS_INDUSTRY_GROUP_NAME,security_master,string,GICS level 2: industry group.,
+gics_industry_name,GICS_INDUSTRY_NAME,security_master,string,GICS level 3: industry.,
+gics_sub_industry_name,GICS_SUB_INDUSTRY_NAME,security_master,string,GICS level 4: sub-industry.,
+bics_level_1_sector_name,BICS_LEVEL_1_SECTOR_NAME,security_master,string,Bloomberg Industry Classification System (BICS) level 1: sector.,
+bics_level_2_industry_group_name,BICS_LEVEL_2_INDUSTRY_GROUP_NAME,security_master,string,BICS level 2: industry group.,
+bics_level_3_industry_name,BICS_LEVEL_3_INDUSTRY_NAME,security_master,string,BICS level 3: industry.,
+bics_level_4_sub_industry_name,BICS_LEVEL_4_SUB_INDUSTRY_NAME,security_master,string,BICS level 4: sub-industry.,

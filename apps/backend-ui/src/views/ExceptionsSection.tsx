@@ -23,10 +23,10 @@ export function sample(values: Record<string, unknown>, elements: string[]): str
   return keys.map((k) => `${k}=${values[k] === null || values[k] === undefined ? "" : String(values[k])}`).join(", ");
 }
 
-function FixText({ fix }: { fix: GroupFix }) {
+function FixText({ fix, people }: { fix: GroupFix; people: Record<string, string> }) {
   const what = fix.action === "transformation"
     ? `Transformation ${fix.steps.map((s) => String(s.op)).join(", ")}` : `${ACTION[fix.action] ?? fix.action}: ${fix.reason}`;
-  const by = fix.origin === "manual" ? `added by ${fix.author}` : "agent";
+  const by = fix.origin === "manual" ? `added by ${people[fix.author ?? ""] ?? fix.author}` : "agent";
   const next = fix.status === "pending" ? ROLE[fix.required_approver_roles[fix.approvals]] : null;
   return (
     <span data-testid="exception-fix">
@@ -74,8 +74,9 @@ export function waitIsMine(w: ExceptionWaitT, roles: string[], userId: string, f
   return roles.includes(w.role) && (w.role !== "data_owner" || w.person === userId) && !(fourEyes && w.decided_by.includes(userId));
 }
 
-export default function ExceptionsSection({ feedId, devUser, roles = [], userId = "", fourEyes = true, waits = [], onAttention }: {
+export default function ExceptionsSection({ feedId, devUser, roles = [], userId = "", fourEyes = true, waits = [], onAttention, people = {} }: {
   feedId: string; devUser: string; roles?: string[]; userId?: string; fourEyes?: boolean;
+  people?: Record<string, string>; // phase 7.42: user id -> display name, for "added by"
   waits?: ExceptionWaitT[]; // what waits on each role in ALL the feed's held loads, as the feed page says
   onAttention?: (needed: boolean) => void; // phase 7.28b: any of it waits on this user, whichever load is shown below
 }) {
@@ -223,7 +224,7 @@ export default function ExceptionsSection({ feedId, devUser, roles = [], userId 
                       {g.samples.map((s) => <li key={s.row_number}>row {s.row_number}: {sample(s.values, g.elements)}</li>)}
                     </ul></Table.Td>
                     <Table.Td>{words(g.state)}</Table.Td>
-                    <Table.Td>{g.fix ? <FixText fix={g.fix} /> : <span className="muted">-</span>}</Table.Td>
+                    <Table.Td>{g.fix ? <FixText fix={g.fix} people={people} /> : <span className="muted">-</span>}</Table.Td>
                     {view.can_fix && (
                       <Table.Td>
                         <RaiseDefect devUser={devUser} source={{

@@ -11,7 +11,9 @@ import pytest
 from core.repositories.products import ProductRepository
 from core.seed import DEMO_FILE, DemoNeedsGlossary, load_demo_products, main, seed_demo, seed_glossary
 from ports.identity.dev import DevIdentity
-from tests.test_glossary_seed import _strings, find_real_data
+from tests.test_glossary_seed import _strings, find_real_data, outside_bbg
+
+SCANNED = [DEMO_FILE]  # phase 7.42, T6: the files the "no real data" check reads
 
 PRODUCT = {"code": "demo_x", "name": "X", "domain": "pricing", "visibility": "open", "owner_id": "dev-data-owner",
            "description": "Synthetic.", "element_keys": ["close_price"]}
@@ -44,6 +46,10 @@ def test_keys_domains_and_owners_exist():
         assert set(product["element_keys"]) <= set(elements), product["code"]
         assert product["domain"] in set(elements.values()), product["code"]
         assert product["owner_id"] in users, product["code"]
+
+
+def test_the_check_reads_only_the_demo_fixture_folder():
+    assert outside_bbg(SCANNED, DEMO_FILE.parent) == []
 
 
 def test_demo_file_has_no_real_data():

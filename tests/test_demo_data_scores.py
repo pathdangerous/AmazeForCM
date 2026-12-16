@@ -39,7 +39,7 @@ def generate(folder: Path) -> Path:
     return folder
 
 
-@pytest.mark.parametrize("code, expected", [("syn_eod_prices", ["99.2", "88.6"]),
+@pytest.mark.parametrize("code, expected", [("syn_eod_prices", ["100.0", "88.6"]),
                                             ("syn_bond_reference", ["98.8", "86.6"])])
 async def test_the_demo_files_score_what_the_script_says(own_schema, tmp_path, code, expected):  # noqa: F811
     first, second, schedule = FEEDS[code]

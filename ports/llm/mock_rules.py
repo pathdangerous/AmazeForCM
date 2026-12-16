@@ -113,6 +113,8 @@ def _plural(count: int, noun: str) -> str:
 
 def _issue_sentence(issue: dict[str, Any]) -> str:
     columns = issue["columns"]
+    if issue["kind"] in ("repeated_column", "length_outlier"):  # 7.42: the detail names the other column or the rows
+        return f"Column {columns[0]}: {issue['detail']}"
     several = len(columns) > 1
     singular, plural = _ISSUE_WORDS.get(issue["kind"], (issue["kind"], issue["kind"]))
     return (f"{'Columns' if several else 'Column'} {', '.join(columns)} {plural if several else singular} "
@@ -177,6 +179,12 @@ def _profile_actions(issues: list[dict[str, Any]], key_columns: list[str]) -> li
         elif issue["kind"] == "constant":
             actions.append({"action": "add_rule", "columns": columns, "applied_by": "manual", "params": {},
                             "reason": f"{columns[0]} is the same in every row: a rule would notice when it changes."})
+        elif issue["kind"] == "repeated_column":  # 7.42: the copy is left out, as Mapping's "leave it out"
+            actions.append({"action": "exclude_column", "columns": columns[:1], "applied_by": "manual", "params": {},
+                            "reason": f"{columns[0]} repeats {columns[1]} in every row, so it is better left out."})
+        elif issue["kind"] == "length_outlier":
+            actions.append({"action": "add_rule", "columns": columns, "applied_by": "manual", "params": {},
+                            "reason": f"{columns[0]}: {detail} A rule on its length would flag them."})
     if key_columns:
         actions.append({"action": "key_policy", "columns": key_columns, "applied_by": "manual",
                         "params": {"policy": "flag"},
@@ -248,6 +256,10 @@ _PLAIN_COLUMNS: dict[str, tuple[str, str, str, str, list[str]]] = {  # column wo
     "f_period": ("fiscal_period", "Fiscal period", "string", "The fiscal period the estimates refer to, as given by "
                  "the source.", ["f_period"]),
     "record_date": ("record_date", "Record date", "date", "The date of the record, as given by the source.", []),
+    # Phase 7.42: the next day's file of Bhupen's security master; not figi, which ID_BB_GLOBAL already is
+    "id_bb_global_share_class_level": ("share_class_figi", "Share class FIGI", "string", "The FIGI of the share class "
+                                       "the instrument belongs to, as given by the source.",
+                                       ["id_bb_global_share_class_level"]),
 }
 _ABBREVIATIONS = (  # two-word entries first: the longest match from the left wins
     ("px_bps", "price to book"), ("net_gaap", "GAAP net income"), ("esp_gaap", "GAAP earnings per share"),
@@ -427,10 +439,19 @@ def transformation(data: dict[str, Any]) -> dict[str, Any]:
 TRANSFORM_ORDER = ("trim", "placeholder_to_null", "parse_date", "cast", "rename")
 
 
+def _minor_currency(pattern: str, elements: list[str]) -> bool:
+    """7.42: every element of the group is a currency (its key says so) and the pattern is letter codes (a run of capitals
+    is A, core/engine/pattern.py), one at least with its last letter in lower case ("A | Aa | A": USd, the minor unit)."""
+    parts = pattern.split(" | ")
+    return (len(parts) == len(elements) > 0 and all("currency" in e or "crncy" in e for e in elements)
+            and all(p in ("A", "Aa", "<empty>") for p in parts) and "Aa" in parts)
+
+
 def exception_fix(data: dict[str, Any]) -> dict[str, Any]:
     """Phase 7.14 (plan, assumption 18), from the pattern only: a one-column pattern with spaces at the ends is a trim of
     that column (added to its current steps); a pattern that starts with a minus and a digit is a waiver (negative
-    values are real); anything else is referred to the provider. A fix a person rejected for the group: none."""
+    values are real); 7.42: a currency code in the minor unit (USd) is a waiver too; anything else is referred to the
+    provider. A fix a person rejected for the group: none."""
     fixes = []
     for group in data.get("groups", []):
         pattern, fields = group["pattern"], group.get("source_fields", {})
@@ -445,6 +466,10 @@ def exception_fix(data: dict[str, Any]) -> dict[str, Any]:
         elif pattern.startswith("-9"):
             fix = {"action": "waive", "confidence": 0.7,
                    "reason": f"{group['exceptions']} negative value(s): credits or corrections are real for this field."}
+        elif _minor_currency(pattern, elements):
+            fix = {"action": "waive", "confidence": 0.7,
+                   "reason": f"{group['exceptions']} currency code(s) end in a lower-case letter (as USd or GBp): the price is "
+                             "quoted in the minor unit, cents or pence, which is real for this field."}
         else:
             fix = {"action": "refer", "confidence": 0.6,
                    "reason": f"Only the provider can say whether the {group['exceptions']} value(s) shaped {pattern} are right."}
@@ -623,6 +648,15 @@ def query_builder(data: dict[str, Any]) -> dict[str, Any]:
     meta = [(c, _qb_words(c["label"]), _qb_words(c["key"].replace("_", " ")), set(_qb_words(c["definition"])))
             for c in columns]
     head, colon, tail = request.partition(":")
+    # 7.42: "...: ticker, name, with a market cap above 100" -- a phrase after the colon that starts with "with" is a filter
+    # phrase, read with the words before the colon
+    kept = []
+    for phrase in re.split(r"\s*,\s*", tail) if colon else []:
+        if re.match(r"(?i)with\s", phrase):
+            head = f"{head} {phrase}"
+        else:
+            kept.append(phrase)
+    tail = ", ".join(kept)
     tokens = [{"start": m.start(), "end": m.end(), "raw": m.group(), "low": m.group().lower(),
                "stem": _qb_stem(m.group()) if not _QB_NUMBER.fullmatch(m.group()) else m.group().lower()}
               for m in _QB_TOKEN.finditer(head)]
@@ -695,25 +729,36 @@ def query_builder(data: dict[str, Any]) -> dict[str, Any]:
             break
 
     hits: list[tuple[int, dict, str, str, int]] = []  # (first token, column, op, value, tokens used)
-    for column in columns:
+
+    def hit(i: int, n: int, column: dict, value: str) -> None:  # tokens[i:i + n] are the value of the column
+        first, op = i, "="
+        if i > 0 and tokens[i - 1]["low"] in _QB_NEGATORS and i - 1 not in taken:
+            first, op = i - 1, "!="
+        taken.update(range(first, i + n))
         label_words = set(_qb_words(column["label"]))
-        for value in sorted(column["values"], key=lambda v: -len(v)):
-            words = _qb_words(value)
-            if not words or all(w in _QB_STOP for w in words):
-                continue  # a value like "ALL" is also an ordinary word: never matched
-            for i in range(len(tokens) - len(words) + 1):
-                if [t["stem"] for t in tokens[i:i + len(words)]] != words or any(
-                        k in taken for k in range(i, i + len(words))):
-                    continue
-                first, op = i, "="
-                if i > 0 and tokens[i - 1]["low"] in _QB_NEGATORS and i - 1 not in taken:
-                    first, op = i - 1, "!="
-                taken.update(range(first, i + len(words)))
-                for near in (first - 1, i + len(words)):  # "sector Technology", "Technology sector"
-                    if 0 <= near < len(tokens) and near not in taken and tokens[near]["stem"] in label_words:
-                        taken.add(near)
-                hits.append((first, column, op, value, len(words)))
-                break
+        for near in (first - 1, i + n):  # "sector Technology", "Technology sector"
+            if 0 <= near < len(tokens) and near not in taken and tokens[near]["stem"] in label_words:
+                taken.add(near)
+        hits.append((first, column, op, value, n))
+
+    # 7.42: the longest value of any column first, so "Information Technology" of one column wins over "Technology" of another
+    listed = [(column, value, _qb_words(value)) for column in columns for value in column["values"]]
+    for column, value, words in sorted(listed, key=lambda item: -len(item[1])):
+        if not words or all(w in _QB_STOP for w in words):
+            continue  # a value like "ALL" is also an ordinary word: never matched
+        for i in range(len(tokens) - len(words) + 1):
+            if [t["stem"] for t in tokens[i:i + len(words)]] != words or any(
+                    k in taken for k in range(i, i + len(words))):
+                continue
+            hit(i, len(words), column, value)
+            break
+    # 7.42: one word that starts exactly one listed value of several words ("NASDAQ" for "NASDAQ GS") is that value
+    for i, token in enumerate(tokens):
+        if i in taken or token["stem"] in _QB_STOP or token["low"] in _QB_CONNECTORS or _QB_NUMBER.fullmatch(token["raw"]):
+            continue
+        starting = [(column, value) for column, value, words in listed if len(words) > 1 and words[0] == token["stem"]]
+        if len(starting) == 1:
+            hit(i, 1, *starting[0])
     by_column: dict[str, list[tuple[int, str]]] = {}
     for first, column, op, value, _ in sorted(hits, key=lambda h: h[0]):
         if op == "=":
@@ -770,7 +815,20 @@ _RB_SHAPES = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("present", r"(?P<col>.+?) must be present"),
     ("multiple_of", rf"(?P<col>.+?) is a multiple of (?P<n>{_RB_NUMBER})"),
     ("exists_in", r"(?P<col>.+?) exists in (?P<feed>[a-z][a-z0-9_]*)"),
+    ("all_equal", r"(?P<cols>.+?) are all (?P<val>[^\s,]+)"),  # 7.42: "A, B and C are all USD"
 )]
+
+
+def _rb_prefix_column(words: list[str], meta: list[tuple[dict, list[str], list[str], set[str]]]) -> dict | None:
+    """7.42: the one element whose name, key or definition has, for every word, a word that starts it or that it starts
+    ("quote" and "quoted", "settlement" and "settle"); None when no element or several do."""
+    def near(w: str, x: str) -> bool:
+        return min(len(w), len(x)) >= 4 and (w.startswith(x) or x.startswith(w))
+
+    wanted = [w for w in words if w not in _QB_STOP]
+    found = [e for e, label, key, definition in meta
+             if wanted and all(any(near(w, x) for x in {*label, *key, *definition}) for w in wanted)]
+    return found[0] if len(found) == 1 else None
 
 
 def _rb_condition(kind="value", column=None, op=None, value=None, value2=None, values=(), other_column=None, columns=(),
@@ -791,7 +849,7 @@ def rule_builder(data: dict[str, Any]) -> dict[str, Any]:
             for e in data["elements"]]
 
     def column(words: str) -> str | None:
-        found = _qb_find_column(_qb_words(words), meta)
+        found = _qb_find_column(_qb_words(words), meta) or _rb_prefix_column(_qb_words(words), meta)
         return found["key"] if found else None
 
     def answer(condition: dict[str, Any], key: str) -> dict[str, Any]:
@@ -838,6 +896,14 @@ def rule_builder(data: dict[str, Any]) -> dict[str, Any]:
             if ref is not None:
                 return answer(_rb_condition(kind="exists_in", column=key, feed_code=ref["feed_code"],
                                             element_key=ref["element_key"]), f"{key}_exists_in_{ref['feed_code']}")
+        if shape == "all_equal":
+            keys = [column(part) for part in re.split(r"\s*(?:,|\band\b)\s*", found["cols"]) if part.strip()]
+            if len(keys) > 1 and all(keys) and len(set(keys)) == len(keys):
+                value = found["val"]
+                return {"spec": {"combine": "all",
+                                 "conditions": [_rb_condition(column=k, op="=", value=value) for k in keys]},
+                        "rule_key": re.sub(r"[^a-z0-9]+", "_", f"{'_'.join(keys)}_all_{value.lower()}"),
+                        "description": _rb_sentence(text), "notes": []}
         break
     return {"spec": {"combine": "all", "conditions": []}, "rule_key": "", "description": _rb_sentence(text),
             "notes": [f'Could not map: "{request}"']}

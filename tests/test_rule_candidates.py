@@ -59,3 +59,45 @@ def test_every_offered_sql_is_a_plain_select_that_returns_the_rows_that_break_it
     assert flagged["volume_in_whole_lots"] == [2, 3]
     assert flagged["created_at_present"] == [3] and flagged["created_at_not_in_future"] == [2]
     assert flagged["one_row_per_instrument_id_and_price_date"] == [1, 3]  # rows 1 and 3 share a key
+
+
+# ---------------------------------------------------------------- phase 7.42, T2 (plan assumptions A4 to A6)
+
+
+@pytest.mark.parametrize(("key", "length"), [("figi", 12), ("isin", 12), ("cusip", 9), ("sedol", 7), ("issuer_lei", 20)])
+def test_an_identifier_of_known_length_is_offered_fixed_length(key, length):
+    offer = next(o for o in element_offers(key, "string") if o.template == "fixed_length")
+    assert offer.rule_key == f"{key}_fixed_length" and f"{length} characters" in offer.description
+    connection = duckdb.connect(":memory:")
+    connection.execute(f'CREATE TABLE curated AS SELECT * FROM (VALUES (1, \'{"x" * length}\'), (2, NULL), '
+                       f'(3, \'{"x" * (length - 1)}\')) t(_row, "{key}")')
+    check_rule_sql(offer.sql)
+    assert sorted(r[0] for r in connection.execute(offer.sql).fetchall()) == [3]  # a blank passes
+
+
+def test_present_only_for_a_complete_column_and_unknown_keeps_it():
+    assert keys(element_offers("isin", "string", complete=False)) == ["isin_fixed_length"]
+    assert keys(element_offers("isin", "string", complete=True)) == ["isin_present", "isin_fixed_length"]
+    assert keys(element_offers("ticker", "string")) == ["ticker_present"]
+
+
+@pytest.mark.parametrize("key", ["id_bb_company", "id_bb_parent_co", "market_sector", "perm_id", "instrument_id"])
+def test_no_not_negative_on_an_identifier_or_code_element(key):
+    assert [o.template for o in element_offers(key, "integer")] == []
+
+
+def test_one_row_per_each_mapped_security_identifier_blanks_excluded():
+    offers = feed_offers(["ticker", "figi", "id_bb_unique", "isin", "cusip", "parsekyable_des", "sedol"])
+    assert keys(offers) == ["one_row_per_figi", "one_row_per_id_bb_unique", "one_row_per_isin", "one_row_per_cusip",
+                            "one_row_per_parsekyable_des"]
+    isin = offers[2]
+    assert (isin.template, isin.element_keys) == ("one_row_per", ["isin"])
+    connection = duckdb.connect(":memory:")
+    connection.execute("CREATE TABLE curated AS SELECT * FROM (VALUES (1, 'A'), (2, NULL), (3, NULL), (4, 'A'), (5, 'B'))"
+                       " t(_row, isin)")
+    check_rule_sql(isin.sql)
+    assert sorted(r[0] for r in connection.execute(isin.sql).fetchall()) == [1, 4]
+
+
+def test_a_price_feed_keeps_one_row_per_identifier_and_date():
+    assert keys(feed_offers(["isin", "price_date", "close_price"])) == ["one_row_per_isin_and_price_date"]

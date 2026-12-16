@@ -95,9 +95,10 @@ async def test_the_isin_rule_between_the_demo_feeds_flags_the_unmatched_rows_and
                                      "FROM load_certifications c JOIN loads l ON l.id = c.load_id "
                                      "JOIN feeds f ON f.id = l.feed_id WHERE f.code = 'syn_eod_prices' "
                                      "ORDER BY l.received_at")
-        # The prices' first load: 1 row without a price source + the 40 rows no bond has = 41 of 120, 65.8: held (below 90).
+        # The prices' first load: the 40 rows no bond has = 40 of 120, 66.7: held (below 90). (7.42: PRICE_SOURCE is blank on
+        # one row, so price_source_present is no longer offered.)
         # The second file: 53 of 123 flagged, 56.9: held. Each load's rule flags are counted from its own records.
-        assert scored == [("held", "held_consumers_warned", 120, 1 + UNMATCHED, "65.8"),
+        assert scored == [("held", "held_consumers_warned", 120, UNMATCHED, "66.7"),
                           ("held", "held_consumers_warned", 123, 53, "56.9")]
         by_rule = committed(r.engine, "SELECT count(*) FROM standard_records s JOIN loads l ON l.id = s.load_id "
                                       "JOIN feeds f ON f.id = l.feed_id WHERE f.code = 'syn_eod_prices' "
