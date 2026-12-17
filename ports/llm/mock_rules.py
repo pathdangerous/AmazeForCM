@@ -113,6 +113,8 @@ def _plural(count: int, noun: str) -> str:
 
 def _issue_sentence(issue: dict[str, Any]) -> str:
     columns = issue["columns"]
+    if issue["kind"] == "no_identifier":  # 7.42c: the detail already names the codes and the rows
+        return issue["detail"]
     if issue["kind"] in ("repeated_column", "length_outlier"):  # 7.42: the detail names the other column or the rows
         return f"Column {columns[0]}: {issue['detail']}"
     several = len(columns) > 1

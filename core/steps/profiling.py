@@ -27,6 +27,7 @@ from core.domain.profiling import (
     ProfileIssue,
     RequirementCoverage,
     SourceSpec,
+    identifier_code,
     issues_of,
 )
 from core.domain.requirement import Requirement
@@ -111,6 +112,7 @@ def profile_csv(path: Path) -> FileProfile:
         except duckdb.Error as exc:
             raise NotATable(" ".join(str(exc).splitlines()[:2])) from None  # DuckDB's own first two lines
         rows = counts[0]
+        no_code = _no_code(connection, [d[0] for d in described], rows)
         at = 1
         columns = []
         for name, type_ in ((row[0], row[1]) for row in described):
@@ -136,7 +138,8 @@ def profile_csv(path: Path) -> FileProfile:
                 text_date_format=fmt, date_format_ambiguous=ambiguous, all_empty=all_empty,
                 constant=real == 1 and rows >= 2, samples=samples,
                 repeats=_repeats(connection, name, [d[0] for d in described], rows),
-                usual_length=usual, length_outlier_rows=outliers, length_outlier_count=outlier_count))
+                usual_length=usual, length_outlier_rows=outliers, length_outlier_count=outlier_count,
+                **(no_code[1] if no_code and no_code[0] == name else {})))
     finally:
         connection.close()
     return FileProfile(row_count=rows, columns=columns, engine=ENGINE, issues=issues_of(rows, columns))
@@ -155,6 +158,27 @@ def _repeats(connection, name: str, names: list[str], rows: int) -> str | None:
     differ = connection.execute(
         f"SELECT count(*) FILTER (WHERE {_quoted(name)} IS DISTINCT FROM {_quoted(original)}) FROM r").fetchone()[0]
     return original if differ == 0 else None
+
+
+def _no_code(connection, names: list[str], rows: int) -> tuple[str, dict] | None:
+    """7.42c: with at least two of ISIN, CUSIP and CINS among the columns (found by name, the first of each code), the 1-based
+    data rows where every one of them is blank on the raw text (a null or only spaces; a placeholder is not blank). Returns the
+    first of those columns and the three FileColumn fields, or None when there is no fact to state."""
+    by_code: dict[str, str] = {}
+    for name in names:
+        code = identifier_code(name)
+        if code:
+            by_code.setdefault(code, name)
+    if len(by_code) < 2 or rows == 0:
+        return None
+    found = [n for n in names if n in by_code.values()]
+    blank = " AND ".join(f"({_quoted(n)} IS NULL OR trim({_quoted(n)}) = '')" for n in found)
+    count = connection.execute(f"SELECT count(*) FROM r WHERE {blank}").fetchone()[0]
+    if count == 0:
+        return None
+    listed = [r[0] for r in connection.execute(
+        f"SELECT rowid + 1 FROM r WHERE {blank} ORDER BY rowid LIMIT {MAX_OUTLIER_ROWS}").fetchall()]
+    return found[0], {"no_code_columns": found, "no_code_rows": listed, "no_code_count": count}
 
 
 def _length_outliers(connection, name: str) -> tuple[int | None, list[int], int]:

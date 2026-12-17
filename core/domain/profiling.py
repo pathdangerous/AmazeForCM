@@ -38,11 +38,26 @@ class FileColumn(BaseModel):
     usual_length: int | None = None  # a text column: the length at least 95% of its non-empty values have, if some differ
     length_outlier_rows: list[int] = []  # the 1-based data rows whose value has another length (at most MAX_OUTLIER_ROWS)
     length_outlier_count: int = 0  # how many rows that is, all of them
+    # Phase 7.42c: on the first identifier column (ISIN, CUSIP, CINS) in file order, when the file has at least two of them:
+    no_code_columns: list[str] = []  # the identifier columns, in file order
+    no_code_rows: list[int] = []  # the 1-based data rows where every one of them is blank (at most MAX_OUTLIER_ROWS)
+    no_code_count: int = 0  # how many rows that is, all of them
 
 
 MAX_OUTLIER_ROWS = 20
+IDENTIFIER_CODES = ("ISIN", "CUSIP", "CINS")  # the order the detail names them
+
+
+def identifier_code(name: str) -> str | None:
+    """7.42c: ISIN, CUSIP or CINS when the column's name, upper-cased, with a leading ID_ removed and every character that is
+    not a letter or digit removed, is exactly that (ID_ISIN, isin, Id_Cusip; not ISIN2 or ID_ISIN_OLD)."""
+    upper = name.upper()
+    squeezed = "".join(ch for ch in upper.removeprefix("ID_") if ch.isalnum())
+    return squeezed if squeezed in IDENTIFIER_CODES else None
+
+
 IssueKind = Literal["duplicate_key", "placeholder_only", "placeholders", "date_as_text", "all_empty", "constant",
-                    "repeated_column", "length_outlier"]
+                    "repeated_column", "length_outlier", "no_identifier"]
 
 
 class ProfileIssue(BaseModel):
@@ -71,31 +86,40 @@ def issues_of(row_count: int | None, columns: list[FileColumn]) -> list[ProfileI
 
         if c.all_empty and c.placeholder_count == 0:
             issue("all_empty", rows, "Every row is empty.")
-            continue
-        if c.all_empty:
+        elif c.all_empty:
             issue("placeholder_only", c.placeholder_count,
                   f"Every value is empty or a placeholder: {_spellings(c.placeholder_values)}.")
-            continue
-        if c.placeholder_count:
-            issue("placeholders", c.placeholder_count,
-                  f"{c.placeholder_count} of {rows} rows hold a placeholder: {_spellings(c.placeholder_values)}.")
-        if c.text_date_format:
-            note = " (ambiguous: day first assumed, month first fits too)" if c.date_format_ambiguous else ""
-            issue("date_as_text", rows - c.null_count,
-                  f"Dates held as text, format {c.text_date_format}{note}.")
-        if c.constant:
-            value = c.samples[0] if c.samples else ""
-            issue("constant", rows, f"Every row holds the same value: {value!r}.")
-        if c.repeats:  # 7.42: the repeated column first, then the one it repeats
-            found.append(ProfileIssue(kind="repeated_column", columns=[c.name, c.repeats], count=rows,
-                                      detail=f"{c.name} repeats {c.repeats}: every row holds the same value in both."))
-        if c.usual_length is not None and c.length_outlier_count:
-            named = ", ".join(str(n) for n in c.length_outlier_rows)
-            more = f" and {c.length_outlier_count - len(c.length_outlier_rows)} more" if (
-                c.length_outlier_count > len(c.length_outlier_rows)) else ""
-            issue("length_outlier", c.length_outlier_count,
-                  f"Values have {c.usual_length} characters except {'row' if c.length_outlier_count == 1 else 'rows'} "
-                  f"{named}{more}.")
+        else:
+            if c.placeholder_count:
+                issue("placeholders", c.placeholder_count,
+                      f"{c.placeholder_count} of {rows} rows hold a placeholder: {_spellings(c.placeholder_values)}.")
+            if c.text_date_format:
+                note = " (ambiguous: day first assumed, month first fits too)" if c.date_format_ambiguous else ""
+                issue("date_as_text", rows - c.null_count,
+                      f"Dates held as text, format {c.text_date_format}{note}.")
+            if c.constant:
+                value = c.samples[0] if c.samples else ""
+                issue("constant", rows, f"Every row holds the same value: {value!r}.")
+            if c.repeats:  # 7.42: the repeated column first, then the one it repeats
+                found.append(ProfileIssue(kind="repeated_column", columns=[c.name, c.repeats], count=rows,
+                                          detail=f"{c.name} repeats {c.repeats}: every row holds the same value in both."))
+            if c.usual_length is not None and c.length_outlier_count:
+                named = ", ".join(str(n) for n in c.length_outlier_rows)
+                more = f" and {c.length_outlier_count - len(c.length_outlier_rows)} more" if (
+                    c.length_outlier_count > len(c.length_outlier_rows)) else ""
+                issue("length_outlier", c.length_outlier_count,
+                      f"Values have {c.usual_length} characters except {'row' if c.length_outlier_count == 1 else 'rows'} "
+                      f"{named}{more}.")
+        if c.no_code_count:  # 7.42c: after the column's own issues, an all-empty column included
+            codes = [code for code in IDENTIFIER_CODES if code in {identifier_code(n) for n in c.no_code_columns}]
+            named = f"{', '.join(codes[:-1])} or {codes[-1]}" if len(codes) > 1 else codes[0]
+            one = c.no_code_count == 1
+            listed = ", ".join(str(n) for n in c.no_code_rows)
+            more = f" and {c.no_code_count - len(c.no_code_rows)} more" if c.no_code_count > len(c.no_code_rows) else ""
+            found.append(ProfileIssue(
+                kind="no_identifier", columns=list(c.no_code_columns), count=c.no_code_count,
+                detail=f"{c.no_code_count} {'row has' if one else 'rows have'} no {named}: "
+                       f"{'row' if one else 'rows'} {listed}{more}."))
     return found
 
 

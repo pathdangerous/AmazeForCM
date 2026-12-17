@@ -876,7 +876,7 @@ export type OnboardingJob = {
 export type StepView = { name: StepName; state: StepState; detail: string | null };
 export type ProfileIssue = {
   kind: "duplicate_key" | "placeholder_only" | "placeholders" | "date_as_text" | "all_empty" | "constant"
-    | "repeated_column" | "length_outlier"; // 7.42
+    | "repeated_column" | "length_outlier" | "no_identifier"; // 7.42, 7.42c
   columns: string[]; count: number; detail: string;
 };
 export type InputFact = { label: string; value: string };

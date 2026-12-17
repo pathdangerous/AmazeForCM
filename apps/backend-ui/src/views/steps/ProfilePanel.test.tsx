@@ -52,6 +52,17 @@ test("the issues are a table: kind in words, columns, rows affected, detail", ()
   expect(rows[2].textContent).toContain("Repeated key");
 });
 
+test("a row with no identifier is an issue in words, with its columns, count and detail (7.42c)", () => {
+  const detail = "23 rows have no ISIN, CUSIP or CINS: rows 12, 17 and 21 more.";
+  show({ inputs: stepInputs({ issues: [{ kind: "no_identifier", columns: ["ID_ISIN", "ID_CUSIP", "ID_CINS"], count: 23, detail }] }) });
+  const rows = within(screen.getByRole("table", { name: "Issues found in the file" })).getAllByRole("row");
+  expect(rows.length).toBe(2);
+  expect(rows[1].textContent).toContain("No identifier");
+  expect(rows[1].textContent).toContain("ID_ISIN, ID_CUSIP, ID_CINS");
+  expect(rows[1].textContent).toContain("23");
+  expect(rows[1].textContent).toContain(detail);
+});
+
 test("no issues: no table, a sentence instead", () => {
   show({ inputs: stepInputs() });
   expect(screen.queryByRole("table")).toBeNull();

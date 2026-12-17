@@ -70,6 +70,11 @@ const hooks: StepHooks = {
     await expect(outliers.filter({ hasText: "ID_ISIN" })).toContainText("except row 32");
     await expect(outliers.filter({ hasText: "ID_CUSIP" })).toContainText("except row 75");
     await expect(outliers.filter({ hasText: "ID_BB_GLOBAL" })).toContainText("except rows 122, 156");
+    // 7.42c: the 23 rows with no ISIN, CUSIP or CINS (the rows 7.42b's rule flags on every load)
+    const noCode = issues.getByRole("row").filter({ hasText: "No identifier" });
+    await expect(noCode).toHaveCount(1);
+    await expect(noCode).toContainText("ID_ISIN");
+    await expect(noCode).toContainText("23");
   },
   // T2: the agent's rules are approved as they are (the identifier lengths flag the four bad rows); four of Bhupen's rules are
   // added as SQL and one is described in words. No ticker-length rule.
