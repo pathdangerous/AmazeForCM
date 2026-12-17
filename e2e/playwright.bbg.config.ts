@@ -17,5 +17,5 @@ export default defineConfig({
     video: replitChromium ? "off" : "on",
     ...(replitChromium ? { launchOptions: { executablePath: replitChromium } } : {}),
   },
-  webServer: servers(false),
+  webServer: servers(false, { TRUST_RELEASE_THRESHOLD: "80" }), // 7.42b: the product default (90) is unchanged
 });

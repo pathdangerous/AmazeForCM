@@ -11,6 +11,7 @@ not_in_future  a datetime element is not later than now
 one_row_per_key an identifier and the price date together appear once
 fixed_length   (phase 7.42) an identifier of known length has that many characters (a blank passes)
 one_row_per    (phase 7.42) each security identifier a feed with no price date maps appears once (blanks excluded)
+one_identifier (phase 7.42b) a row has an ISIN, a CUSIP or a CINS: the ones the feed maps, at least two; blank flags
 exists_in_feed (phase 7.32b) a value of the element is in another feed's released data; offered to people only
                (core/steps/rule_references.py), never in the agent's input
 """
@@ -27,6 +28,7 @@ KEY_DATE = "price_date"
 FIXED_LENGTHS = {"figi": 12, "isin": 12, "cusip": 9, "sedol": 7, "issuer_lei": 20}
 ONE_ROW_PER = ("figi", "id_bb_unique", "isin", "cusip", "parsekyable_des")  # a security master's own identifiers
 CODE_ELEMENTS = ("market_sector",)
+ONE_OF_IDENTIFIERS = {"isin": "an ISIN", "cusip": "a CUSIP", "id_cins": "a CINS"}  # phase 7.42b, in this order
 
 
 def is_identifier_or_code(key: str) -> bool:
@@ -79,21 +81,36 @@ def exists_in_feed_offer(ref: RuleReference) -> RuleTemplateOffer:
         element_keys=[ref.element_key], references=[ref])
 
 
+def one_identifier_offer(element_keys: list[str]) -> list[RuleTemplateOffer]:
+    """(7.42b) A row has at least one of the ISIN, CUSIP and CINS the feed maps (blank: empty or only spaces). Offered when
+    the feed maps two or more of them; the description names only the mapped ones."""
+    mapped = [k for k in ONE_OF_IDENTIFIERS if k in element_keys]
+    if len(mapped) < 2:
+        return []
+    names = [ONE_OF_IDENTIFIERS[k] for k in mapped]
+    blank = " AND ".join(f"({quoted(k)} IS NULL OR trim({quoted(k)}) = '')" for k in mapped)
+    return [RuleTemplateOffer(
+        template="one_identifier", rule_key="one_identifier",
+        description=f"Every row has {', '.join(names[:-1])} or {names[-1]}.", sql=_select(blank), element_keys=mapped)]
+
+
 def feed_offers(element_keys: list[str]) -> list[RuleTemplateOffer]:
     """A feed with no price date that maps any of ONE_ROW_PER (7.42): one_row_per each of them, a blank never repeats.
-    Otherwise one row per key: the first identifier the feed maps, with the price date when it maps one."""
+    Otherwise one row per key: the first identifier the feed maps, with the price date when it maps one. Both end with
+    one_identifier (7.42b) when the feed maps two or more of the ISIN, CUSIP and CINS."""
     own = [k for k in ONE_ROW_PER if k in element_keys]
     if own and KEY_DATE not in element_keys:
         return [RuleTemplateOffer(
             template="one_row_per", rule_key=f"one_row_per_{k}", description=f"There is one row per {_words(k).lower()}.",
             sql=f"SELECT _row FROM (SELECT _row, count(*) OVER (PARTITION BY {quoted(k)}) AS n FROM curated "
-                f"WHERE {quoted(k)} IS NOT NULL) WHERE n > 1", element_keys=[k]) for k in own]
+                f"WHERE {quoted(k)} IS NOT NULL) WHERE n > 1", element_keys=[k]) for k in own
+        ] + one_identifier_offer(element_keys)
     identifier = next((k for k in IDENTIFIERS if k in element_keys), None)
-    if identifier is None:
+    if identifier is None:  # no ISIN or CUSIP is mapped, so never two of the three
         return []
     keys = [identifier] + ([KEY_DATE] if KEY_DATE in element_keys else [])
     partition = ", ".join(quoted(k) for k in keys)
     sql = f"SELECT _row FROM (SELECT _row, count(*) OVER (PARTITION BY {partition}) AS n FROM curated) WHERE n > 1"
     return [RuleTemplateOffer(template="one_row_per_key", rule_key="one_row_per_" + "_and_".join(keys),
                               description=f"There is one row per {' and '.join(_words(k).lower() for k in keys)}.",
-                              sql=sql, element_keys=keys)]
+                              sql=sql, element_keys=keys)] + one_identifier_offer(element_keys)

@@ -6,7 +6,7 @@ import { defineConfig } from "@playwright/test";
 // 127.0.0.1, not localhost, as the Vite configs: Node would otherwise pick IPv6 while uvicorn listens on IPv4.
 // Each config sets REQUIRE_FOUR_EYES itself (phase 7.8 verification): the PoC story and the screens run with true,
 // the operator story and the workspace shots with false. Never taken from the shell.
-export function servers(fourEyes: boolean) {
+export function servers(fourEyes: boolean, apiEnv: Record<string, string> = {}) {
   return [
     {
       command: (process.platform === "win32"
@@ -17,7 +17,7 @@ export function servers(fourEyes: boolean) {
       reuseExistingServer: false,
       timeout: 120_000,
       stdout: "pipe" as const,
-      env: { REQUIRE_FOUR_EYES: fourEyes ? "true" : "false" },
+      env: { REQUIRE_FOUR_EYES: fourEyes ? "true" : "false", ...apiEnv },
     },
     {
       command: "npm run dev",

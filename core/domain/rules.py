@@ -20,6 +20,7 @@ from core.domain.transformation import Transformation
 
 Verdict = Literal["kept", "returned", "refused"]
 MAX_TEMPLATES = 5  # per element
+MAX_FEED_TEMPLATES = 6  # phase 7.42b: a security master's five one_row_per offers and one_identifier
 MAX_KNOWN_KEYS = 20  # the keys of the feed's current and pending rules sent to the agent
 MAX_SHARE = 0.5  # a rule that flags more than this share of the history is returned (assumption 10)
 
@@ -87,7 +88,7 @@ class RuleRecommenderInput(BaseModel):
     feed_code: str
     source_name: str
     elements: list[RuleCandidateElement]
-    feed_templates: list[RuleTemplateOffer] = Field(max_length=MAX_TEMPLATES)  # rules over several elements
+    feed_templates: list[RuleTemplateOffer] = Field(max_length=MAX_FEED_TEMPLATES)  # rules over several elements
     existing_keys: list[str] = Field(max_length=MAX_KNOWN_KEYS)  # current and pending rules: keys only
     # Phase 7.13: every current and pending key, for code's own refusal (existing_keys is cut to MAX_KNOWN_KEYS for the
     # model); left out of what the model is sent and what is stored, as transformations is.

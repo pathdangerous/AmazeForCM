@@ -22,6 +22,7 @@ pytestmark = pytest.mark.anyio
 BBG = Path(__file__).resolve().parent.parent / "fixtures" / "bbg"
 V1 = BBG / "BBG_Security_master.xlsx"
 GLOSSARY = BBG / "bbg_glossary_upload.csv"
+NO_IDENTIFIER = [12, 17, 35, 38, 53, 54, 55, 57, 79, 93, 97, 103, 107, 108, 138, 141, 159, 160, 162, 174, 180, 186, 199]
 OWNER = {"X-Dev-User": "dev-glossary-owner"}
 
 
@@ -60,11 +61,12 @@ async def test_the_agent_rules_flag_exactly_the_four_real_errors(own_schema, tmp
         rules = [i for i in (await workspace_of(r, oid))["items"] if i["kind"] == "rule"]
         flagged = {i["payload"]["rule_key"]: i["payload"]["backtest"]["flagged_rows"] for i in rules}
         assert not [i for i in rules if i["needs_decision"]]
-        assert max(flagged.values()) <= 10, flagged
+        assert max(n for k, n in flagged.items() if k != "one_identifier") <= 10, flagged  # 7.42b: the one named exception
         assert {k: n for k, n in flagged.items() if n} == {"figi_fixed_length": 2, "isin_fixed_length": 1,
-                                                           "cusip_fixed_length": 1}
+                                                           "cusip_fixed_length": 1, "one_identifier": 23}
         assert {"one_row_per_figi", "one_row_per_id_bb_unique", "one_row_per_isin", "one_row_per_cusip",
-                "one_row_per_parsekyable_des", "sedol_fixed_length", "issuer_lei_fixed_length"} <= set(flagged)
+                "one_row_per_parsekyable_des", "sedol_fixed_length", "issuer_lei_fixed_length",
+                "one_identifier"} <= set(flagged)
         assert not [k for k in flagged if k.endswith("_not_negative")]
         assert not {"isin_present", "cusip_present", "country_present", "id_cins_present"} & set(flagged)
 
@@ -74,6 +76,7 @@ async def test_the_agent_rules_flag_exactly_the_four_real_errors(own_schema, tmp
         r.worker.drain()  # the first load
         rows = committed(r.engine, "SELECT s.row_number FROM standard_records s JOIN load_certifications c "
                                    "ON c.load_id = s.load_id WHERE cardinality(s.flags) > 0 ORDER BY s.row_number")
-        assert [n for (n,) in rows] == [32, 75, 122, 156]
+        # the four real errors and the 23 rows with no ISIN, CUSIP or CINS (7.42b); none of the 23 is one of the four
+        assert [n for (n,) in rows] == sorted([32, 75, 122, 156, *NO_IDENTIFIER])
         assert committed(r.engine, "SELECT trust_score::text, rows, flagged_rows FROM load_certifications") == [
-            ("98.0", 200, 4)]
+            ("86.5", 200, 27)]

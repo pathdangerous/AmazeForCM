@@ -8,8 +8,11 @@ import { BACKEND, CONSUMER, EXCEPTIONS, OPERATOR, REPO, RILEY, signIn, walk, typ
 // which drifts and is held, and works its exceptions to a released rerun; 3 the consumer finds the product and asks for a part of
 // it. Mock provider (e2e/serve_api.py), one operator who holds every role (REQUIRE_FOUR_EYES=false), schema e2e_story.
 //   cd e2e; npx playwright test -c playwright.bbg.config.ts
-// The figures are counted from the fixtures: 200 rows; the first load flags rows 32 (ISIN of 11 characters), 75 (CUSIP of 8),
-// 122 and 156 (FIGI of 10 and 9), trust 98.0; the next day's file adds USd on 24 rows and two copied PARSEKYABLE_DES.
+// The figures are counted from the fixtures, with the release threshold at 80 (playwright.bbg.config.ts; the product's is 90):
+// 200 rows; the first load flags rows 32 (ISIN of 11 characters), 75 (CUSIP of 8), 122 and 156 (FIGI of 10 and 9) and the 23 rows
+// with no ISIN, CUSIP or CINS (one_identifier): 27 rows, trust 86.5, released. The next day's file adds USd on 24 rows (rows 38, 54
+// and 174 are also among the 23) and two copied PARSEKYABLE_DES (4 rows, row 180 is also among the 23): 51 rows, trust 74.5, held.
+// After the USd waiver (21 rows waived: 38, 54 and 174 still fail one_identifier) the rerun flags 30 rows (4 + 4 + 23, less row 180): trust 85.0, released.
 
 const BBG = `${REPO}fixtures/bbg/`;
 const FILE = `${BBG}BBG_Security_master.xlsx`;
@@ -76,7 +79,11 @@ const hooks: StepHooks = {
     await expect(cards(page).filter({ hasText: "isin_fixed_length" })).toContainText("Flags 1 of 200 rows on this file");
     await expect(cards(page).filter({ hasText: "cusip_fixed_length" })).toContainText("Flags 1 of 200 rows on this file");
     await expect(cards(page).filter({ hasText: /ticker_is_short|ticker.*length/ })).toHaveCount(0);
+    // 7.42b: the rows with no ISIN, CUSIP or CINS; approveAll() approves it with the others
+    await expect(cards(page).filter({ hasText: "one_identifier" })).toHaveCount(1);
+    await expect(cards(page).filter({ hasText: "one_identifier" })).toContainText("Flags 23 of 200 rows on this file");
     await approveAll(page);
+    await expect(cards(page).filter({ hasText: "one_identifier" }).filter({ hasText: "Pre-accepted" })).toHaveCount(1);
     for (const rule of OWN_RULES) {
       await page.getByRole("button", { name: "Add rule" }).click();
       const form = page.getByRole("group", { name: "Add rule" });
@@ -165,15 +172,14 @@ test("operator: the glossary file, the onboarding of version 1 and its first loa
   await expect(page).toHaveURL(/#\/onboarding\//, { timeout: 60_000 });
   await walk(page, undefined, hooks);
 
-  // the feed page: the first load is released at trust 98.0, rows 32, 75, 122 and 156 flagged
+  // the feed page: the first load is released at trust 86.5 (threshold 80), rows 32, 75, 122 and 156 and the 23 with no identifier flagged
   await page.goto(`${BACKEND}#/feeds`);
   await page.getByTestId(`feed-link-${FEED_CODE}`).click();
   await expect(page).toHaveURL(/#\/feed\//);
   feedId = page.url().split("/feed/")[1];
   const certification = page.getByTestId("section-loads").getByTestId("certification").first();
-  await expect(certification).toContainText("trust 98.0", { timeout: 60_000 });
-  await expect(certification).toContainText("(threshold 90.0): released");
-  await expect(certification).toContainText("4 of 200 rows flagged");
+  await expect(certification).toContainText("trust 86.5 (threshold 80.0): released", { timeout: 60_000 });
+  await expect(certification).toContainText("27 of 200 rows flagged");
   await expect(page.getByTestId("section-code").getByTestId("code-meta")).toContainText("Version 1, approved by");
   // 7.23: Riley is a consumer of the product (the owner granted access), so a change to it reaches Riley's bell
   expect(execFileSync(PYTHON, ["-m", "e2e.demo_consumer", FEED_CODE], { cwd: REPO, encoding: "utf-8" })).toContain("granted dev-requester");
@@ -246,13 +252,14 @@ test("exception manager: version 2 drifts, is held, and its exceptions are worke
   await expect(page.getByTestId("go-live-latest")).toContainText("2", { timeout: 60_000 });
 
   // the first Load now of v2 failed its cast (MARKET_SECTOR's "Equity" under code version 1); Eden loads the stored file again
-  // under code version 2: it is held, its trust below 90
+  // under code version 2: it is held, its trust below 80
   await signIn(page, EXCEPTIONS);
   await page.reload();
   await page.getByTestId("load-now").click();
   const latest = page.getByTestId("section-loads").getByTestId("certification").first();
-  await expect(latest).toContainText("trust 84.0 (threshold 90.0): held", { timeout: 120_000 });
-  await expect(latest).toContainText("32 of 200 rows flagged"); // 24 USd, 2 copied PARSEKYABLE_DES (4 rows), the 4 of v1
+  await expect(latest).toContainText("trust 74.5 (threshold 80.0): held", { timeout: 120_000 });
+  // 24 USd, 2 copied PARSEKYABLE_DES (4 rows), the 4 of v1 and the 23 with no identifier, less 4 rows two rules flag (38, 54, 174, 180)
+  await expect(latest).toContainText("51 of 200 rows flagged");
 
   // version 2 is held: Monitoring shows the feed red
   await page.goto(`${BACKEND}#/monitoring`);
@@ -260,7 +267,8 @@ test("exception manager: version 2 drifts, is held, and its exceptions are worke
   await expect(watched.getByTestId("severity")).toContainText("Red", { timeout: 60_000 });
   await expect(watched).toContainText("Latest load held");
 
-  // the Exception manager, filtered to the feed and its held load: the USd group, the copied PARSEKYABLE_DES, the identifier lengths
+  // the Exception manager, filtered to the feed and its held load: the USd group, the copied PARSEKYABLE_DES, the identifier
+  // lengths and the 23 rows with no identifier
   const loadOptions = page.getByLabel("Load", { exact: true }).locator("option");
   async function openManager() {
     await page.goto(`${BACKEND}#/exceptions`);
@@ -276,6 +284,8 @@ test("exception manager: version 2 drifts, is held, and its exceptions are worke
   await expect(usd).toContainText("24");
   await expect(manager.locator("tbody tr").filter({ hasText: "one_row_per_parsekyable_des" })).toHaveCount(1);
   await expect(manager.locator("tbody tr").filter({ hasText: "figi_fixed_length" })).toHaveCount(1);
+  await expect(manager.locator("tbody tr").filter({ hasText: "one_identifier" })).toHaveCount(1);
+  await expect(manager.locator("tbody tr").filter({ hasText: "one_identifier" })).toContainText("23");
 
   // a defect from the USd group: the agent drafts it, the person raises it
   await usd.click();
@@ -300,10 +310,15 @@ test("exception manager: version 2 drifts, is held, and its exceptions are worke
   const figi = manager.locator("tbody tr").filter({ hasText: "figi_fixed_length" });
   await expect(usd).toContainText("fix proposed", { timeout: 30_000 }); // the list is read again after the proposals
   await expect(figi).toContainText("fix proposed");
+  const noIdentifier = manager.locator("tbody tr").filter({ hasText: "one_identifier" });
+  await expect(noIdentifier).toContainText("fix proposed");
   await usd.click();
   await expect(groupDetail).toContainText("Waive:");
   await page.keyboard.press("Escape");
   await figi.click();
+  await expect(groupDetail).toContainText("Refer to the provider:");
+  await page.keyboard.press("Escape");
+  await noIdentifier.click(); // the provider must send an identifier for these rows: referred, like the lengths
   await expect(groupDetail).toContainText("Refer to the provider:");
   await page.keyboard.press("Escape");
   await all.check();
@@ -325,8 +340,9 @@ test("exception manager: version 2 drifts, is held, and its exceptions are worke
   await all.check();
   await page.getByLabel("Reason for the rerun").fill("The USd waiver is approved.");
   await page.getByRole("button", { name: "Rerun held load" }).click();
-  await expect(page.getByTestId("manager-results")).toContainText( // 8 of 200 flagged: the 4 of v1 and the 4 rows of the copied PARSEKYABLE_DES
-    "Rerun released: trust 96.0 (it was 84.0); 24 rows waived", { timeout: 120_000 });
+  await expect(page.getByTestId("manager-results")).toContainText( // 30 of 200 flagged: the 4 of v1, the 4 rows of the copied PARSEKYABLE_DES and the 23 with no identifier, less row 180
+    // 21 rows waived, not 24: a waived row has no flag left, and rows 38, 54 and 174 (USd) still fail one_identifier
+    "Rerun released: trust 85.0 (it was 74.5); 21 rows waived", { timeout: 120_000 });
   await page.goto(`${BACKEND}#/monitoring`);
   await expect(async () => {
     const red = /Red/.test(await watched.getByTestId("severity").innerText());
